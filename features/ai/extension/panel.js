@@ -488,7 +488,7 @@ function setPage(page) {
   const render = (pdf) => {
     if (revision !== state.pageRevision) return;
     state.pageKnown = true;
-    state.page = pdf ? { tabId: page.tabId, title: 'Current PDF', pdf: true }
+    state.page = pdf ? { tabId: page.tabId, title: 'Current PDF', pdf: true, url: page.url }
       : page?.url && /^https?:\/\//i.test(page.url) ? page : null;
     if (!state.page) {
       state.includeContext = false;
@@ -989,6 +989,8 @@ async function send(automatic = false) {
   const includeContext = !fullChat && !browserTask && !research.size && state.includeContext;
   const control = !fullChat && !browserTask && !research.size && state.control;
   const tabId = state.page?.tabId;
+  // Consent covers the page the chip shows, not whatever this tab loads next.
+  const pageUrl = state.page?.url;
   const text = $('prompt').value.trim() || (state.attachments.length ? 'Review the attached files.' : '');
   const selected = selectedModel();
   if (text && !selected) {
@@ -1072,6 +1074,8 @@ async function send(automatic = false) {
       const captured = await pdf;
       if (state.running?.id !== id) return;
       if (captured?.isPdf) {
+        // The chip showed a web page; a PDF that replaced it needs a new Send.
+        if (!expectsPdf) throw new Error('The page changed. Send again from the page you want to share.');
         if (!captured.imageDataUrl) throw new Error('Scroll to the PDF content and try again.');
         pdfView = captured.imageDataUrl;
       } else if (!await allowed) {
@@ -1090,7 +1094,7 @@ async function send(automatic = false) {
     ...(selected.provider.id === 'codex' ? { speed: settings.speed } : {}),
     message: text, attachments: userMessage.attachments, history, profile: state.profile,
     contextTitle: userMessage.contextTitle, includeContext, control,
-    ...(includeContext || control ? { tabId } : {}),
+    ...(includeContext || control ? { tabId, ...(pageUrl ? { pageUrl } : {}) } : {}),
     ...(browserTask ? { browserTask } : {}),
     ...(sources ? { researchSources: sources } : {}),
     ...(pdfView ? { pdfView } : {}),
@@ -1514,6 +1518,8 @@ document.addEventListener('click', (event) => {
 });
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
+    // A native dialog handles its own Escape; it must not also stop the reply.
+    if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
     if (!$('model-menu').hidden) dismissModelMenu();
     else if (state.running) stop();
   }

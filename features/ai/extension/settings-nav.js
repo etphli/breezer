@@ -382,6 +382,8 @@ export function mountSettingsNav({ api, document: doc = globalThis.document, loc
 
   search.addEventListener('input', render);
   search.addEventListener('keydown', (event) => {
+    // Keys during IME composition belong to the input method, not the results list.
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape') {
       if (searching()) { event.preventDefault(); clearSearch(); }
       return;

@@ -1,4 +1,4 @@
-import { PROVIDERS, TRANSLATION_KEY, translationPreferences, providerRequest } from './translation-provider.js';
+import { PROVIDERS, TRANSLATION_KEY, translationPreferences, providerRequest, updateTranslationPreferences } from './translation-provider.js';
 
 export function installTranslation(api) {
   // The menu/command grants activeTab; opening settings never reads a page.
@@ -30,7 +30,15 @@ export function installTranslation(api) {
     const stop = () => { generation++; running = false; controller?.abort(); };
     const error = failure => {
       if (Number.isFinite(failure?.retryAt)) retryAt = Math.max(retryAt, failure.retryAt);
-      post({ type: 'status', state: 'error', message: typeof failure === 'string' ? failure : failure.message, retryAt });
+      post({ type: 'status', state: 'error', message: typeof failure === 'string' ? failure : failure.message, retryAt, ...(failure?.unavailable && { unavailable: true }) });
+    };
+    const unavailable = message => Object.assign(new Error(message), { unavailable: true });
+    // Settings may change the provider or key while this window is open. Never
+    // write a cached copy back; a provider change needs a fresh consent window.
+    const currentPreferences = async () => {
+      const stored = translationPreferences((await api.storage.local.get(TRANSLATION_KEY))[TRANSLATION_KEY]);
+      if (stored.provider !== prefs.provider) throw unavailable('Translation settings changed. Open Translate page again.');
+      return stored;
     };
     const init = (async () => {
       const tab = await api.tabs.get(tabId);
@@ -61,7 +69,7 @@ export function installTranslation(api) {
           if (run === generation) { stop(); error(failure); }
         }).finally(() => { inFlight = null; });
       });
-      content.onDisconnect.addListener(() => { void api.runtime.lastError; stop(); error('Page connection closed. Open Translate page again after navigation.'); });
+      content.onDisconnect.addListener(() => { void api.runtime.lastError; content = null; stop(); error(unavailable('Page connection closed. Open Translate page again after navigation.')); });
     })().catch(failure => post({ type: 'status', state: 'error', unavailable: true, message: `${failure.message} Use the page context menu or translation shortcut to grant access.` }));
     let commands = Promise.resolve();
     ui.onMessage.addListener(message => {
@@ -71,12 +79,14 @@ export function installTranslation(api) {
       const requestedGeneration = generation;
       commands = commands.then(async () => {
         await init;
-        if (closed || !prefs || !content || requestedGeneration !== generation) return;
+        if (closed || !prefs || requestedGeneration !== generation) return;
+        if (!content) throw unavailable('Page connection closed. Open Translate page again after navigation.');
         if (Date.now() < retryAt && ['languages', 'start'].includes(message.type)) {
           error('Translation rate limit reached. Wait before retrying.');
           return;
         }
         if (message.type === 'languages') {
+          prefs = { ...await currentPreferences(), source: prefs.source, target: prefs.target, dynamic: prefs.dynamic };
           if (!await api.permissions.contains({ origins: [PROVIDERS[prefs.provider].origin] })) throw new Error('Allow the translation provider connection first.');
           languages = await providerRequest(prefs, 'languages');
           post({ type: 'languages', languages }); return;
@@ -90,12 +100,19 @@ export function installTranslation(api) {
         if (!languages.some(l => l.code === target) || (source !== 'auto' && !languages.some(l => l.code === source && l.targets.includes(target))) || source === target) throw new Error('Choose a supported source and target language.');
         const tab = await api.tabs.get(tabId);
         if (tab.url !== tabURL) throw new Error('Page changed. Open Translate page again.');
-        prefs = { ...prefs, source, target, dynamic: message.dynamic === true };
         const run = generation;
-        await api.storage.local.set({ [TRANSLATION_KEY]: prefs });
+        const provider = prefs.provider;
+        prefs = await updateTranslationPreferences(api, current => {
+          if (current.provider !== provider) throw unavailable('Translation settings changed. Open Translate page again.');
+          return { ...current, source, target, dynamic: message.dynamic === true };
+        });
         if (closed || run !== generation) return;
+        if (!content) throw unavailable('Page connection closed. Open Translate page again after navigation.');
         controller = new AbortController(); generation++; running = true;
-        content.postMessage({ type: 'start', dynamic: prefs.dynamic });
+        try { content.postMessage({ type: 'start', dynamic: prefs.dynamic }); } catch {
+          stop(); content = null;
+          throw unavailable('Page connection closed. Open Translate page again after navigation.');
+        }
         post({ type: 'status', state: 'loading', total: 0, message: 'Translating page…' });
       }).catch(failure => error(failure));
     });

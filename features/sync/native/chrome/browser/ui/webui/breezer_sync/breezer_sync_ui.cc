@@ -2,6 +2,7 @@
 #include "chrome/browser/ui/webui/breezer_sync/breezer_sync_ui.h"
 
 #include <algorithm>
+#include <atomic>
 #include <optional>
 #include <utility>
 
@@ -48,6 +49,8 @@ using Service = extensions::SyncVaultProviderService;
 using Repository = browser_sync::private_sync::Repository;
 namespace provider_api = extensions::api::sync_vault_provider;
 namespace prefs = browser_sync::private_sync_prefs;
+// SyncVaultProviderService rejects longer vault display names.
+constexpr size_t kMaximumVaultNameBytes = 128;
 
 struct SetupResult {
   std::optional<prefs::Configuration> configuration;
@@ -134,7 +137,20 @@ class Handler final : public content::WebUIMessageHandler, public Service::Obser
   void OnSyncVaultProviderConfigurationStateChanged(provider_api::ProviderConfigurationState state) override {
     if (waiting_for_provider_ && !active_request_.empty()) Progress(active_request_, state);
   }
+  // A provider sign-in that can no longer finish settles the waiting page.
+  void OnSyncVaultProviderSelectionChanged(const std::optional<extensions::ExtensionId>& extension_id) override {
+    if (!extension_id || *extension_id != provider_) ProviderLost();
+  }
+  void OnSyncVaultProviderAvailabilityChanged(bool available) override {
+    if (!available || !StillSelected(provider_)) ProviderLost();
+  }
  private:
+  void ProviderLost() {
+    if (!waiting_for_provider_ || active_request_.empty()) return;
+    waiting_for_provider_ = false;
+    configuration_session_.reset();
+    Error(active_request_, "The sync provider changed or became unavailable. Restart setup.");
+  }
   Service* service() { return profile_ ? extensions::SyncVaultProviderServiceFactory::GetForBrowserContext(profile_.get()) : nullptr; }
   void Reply(const std::string& id, base::DictValue value) {
     if (IsJavascriptAllowed()) web_ui()->CallJavascriptFunctionUnsafe("breezerSyncReply", base::Value(id), base::Value(std::move(value)));
@@ -160,9 +176,12 @@ class Handler final : public content::WebUIMessageHandler, public Service::Obser
   void Abort() {
     weak_.InvalidateWeakPtrs();
     if (cancel_) cancel_->Signal();
+    // Provider requests already queued on UI check this before dispatch.
+    if (transport_active_) transport_active_->store(false);
+    transport_active_.reset();
     waiting_for_provider_ = false;
     cancel_.reset(); configuration_session_.reset(); pending_.reset();
-    provider_ready_ = false;
+    provider_ready_ = false; installing_ = false;
     busy_ = false; active_request_.clear();
   }
   bool StillSelected(const std::string& provider) {
@@ -176,6 +195,8 @@ class Handler final : public content::WebUIMessageHandler, public Service::Obser
     const auto& data = args[2].GetDict();
     if (!profile_ || profile_->IsOffTheRecord()) { Error(id, "Sync is unavailable in this profile."); return; }
     if (action == "cancel") {
+      // The configuration is already installed and being saved; leave it to finish.
+      if (installing_) { Reply(id, base::DictValue().Set("error", "Setup is already saving this connection and can't be cancelled. Disconnect after it finishes.")); return; }
       if (!active_request_.empty()) Reply(active_request_, IsConfigured(profile_.get()) ? Status() : base::DictValue().Set("error", "Setup cancelled. Local data is preserved."));
       Abort(); Reply(id, Status()); return;
     }
@@ -199,7 +220,16 @@ class Handler final : public content::WebUIMessageHandler, public Service::Obser
       return;
     }
     if (action == "retry") {
-      if (auto* repository = Repository::Get(profile_.get())) repository->ClearDiagnostics();
+      // Clear only the blocking error; the last confirmed vault contact stays.
+      if (auto* repository = Repository::Get(profile_.get())) {
+        std::optional<prefs::Diagnostics> kept = repository->diagnostics();
+        if (repository->configuration() && kept && kept->vault_uuid == repository->configuration()->vault_uuid) {
+          kept->last_error.reset();
+          repository->WriteDiagnostics(*repository->configuration(), std::move(*kept));
+        } else {
+          repository->ClearDiagnostics();
+        }
+      }
       sync->ReconfigureBackend(); Notify(); Reply(id, Status()); return;
     }
     if (IsConfigured(profile_.get())) { Error(id, "This profile is already connected. Disconnect before changing vaults."); return; }
@@ -225,7 +255,9 @@ class Handler final : public content::WebUIMessageHandler, public Service::Obser
     std::vector<uint8_t> key(syncer::SyncVaultCryptographer::kVaultKeySize);
     if (create) {
       const auto* name = data.FindString("displayName");
-      if (!name || name->empty() || name->size() > 256) { Error(id, "Enter a vault name of up to 256 bytes."); return; }
+      // The provider broker accepts display names of up to 128 UTF-8 bytes.
+      if (!name || name->empty()) { Error(id, "Enter a vault name."); return; }
+      if (name->size() > kMaximumVaultNameBytes) { Error(id, "Vault names can be up to 128 bytes. Use a shorter name."); return; }
       vault = base::Uuid::GenerateRandomV4().AsLowercaseString();
       crypto::RandBytes(key);
       service()->CreateVault(vault, *name, base::BindOnce(&Handler::Created, weak_.GetWeakPtr(), id, provider_, vault, std::move(key)));
@@ -279,12 +311,13 @@ class Handler final : public content::WebUIMessageHandler, public Service::Obser
   void Encrypted(std::string id, std::string provider, std::string vault, std::vector<uint8_t> key, bool create, scoped_refptr<os_crypt_async::Encryptor> encryptor) {
     if (!encryptor || !encryptor->IsEncryptionAvailable() || !StillSelected(provider)) { std::fill(key.begin(), key.end(), 0); Error(id, "This device cannot protect a sync key. Sync remains disconnected."); return; }
     cancel_ = std::make_shared<syncer::CancelationSignal>();
+    transport_active_ = std::make_shared<std::atomic<bool>>(true);
     base::ThreadPool::PostTaskAndReplyWithResult(FROM_HERE, {base::MayBlock(), base::WithBaseSyncPrimitives(), base::TaskPriority::USER_VISIBLE},
-        base::BindOnce(&PrepareVault, CreateProviderTransport(service()->GetWeakPtr(), provider, vault), cancel_, encryptor, provider, vault, std::move(key), create),
+        base::BindOnce(&PrepareVault, CreateProviderTransport(service()->GetWeakPtr(), provider, vault, transport_active_), cancel_, encryptor, provider, vault, std::move(key), create),
         base::BindOnce(&Handler::Prepared, weak_.GetWeakPtr(), id, provider, create));
   }
   void Prepared(std::string id, std::string provider, bool create, SetupResult result) {
-    cancel_.reset();
+    cancel_.reset(); transport_active_.reset();
     if (!StillSelected(provider) || IsConfigured(profile_.get())) { Error(id, "Sync configuration changed. Reopen setup."); return; }
     if (!result.configuration) { Error(id, std::move(result.error)); return; }
     pending_ = std::move(result.configuration);
@@ -301,6 +334,7 @@ class Handler final : public content::WebUIMessageHandler, public Service::Obser
     if (spaces_) types.Put(syncer::UserSelectableType::kPreferences);
     if (passwords_) types.Put(syncer::UserSelectableType::kPasswords);
     auto setup_handle = sync->GetSetupInProgressHandle();
+    installing_ = true;
     profile_->GetPrefs()->ClearPref(kWorkspacePref);
     repository->InstallConfiguration(std::move(*pending_)); pending_.reset();
     sync->ReconfigureBackend();
@@ -318,6 +352,7 @@ class Handler final : public content::WebUIMessageHandler, public Service::Obser
         }, profile_, weak_.GetWeakPtr(), std::move(setup_handle), id));
   }
   void Installed(std::string id) {
+    installing_ = false;
     if (!profile_) { Error(id, "This profile is no longer available."); return; }
     busy_ = false; active_request_.clear(); Notify(); Reply(id, Status());
   }
@@ -325,12 +360,14 @@ class Handler final : public content::WebUIMessageHandler, public Service::Obser
   bool busy_ = false;
   bool provider_ready_ = false;
   bool waiting_for_provider_ = false;
+  bool installing_ = false;
   bool spaces_ = true;
   bool passwords_ = true;
   std::string active_request_;
   std::string provider_;
   std::optional<prefs::Configuration> pending_;
   std::shared_ptr<syncer::CancelationSignal> cancel_;
+  std::shared_ptr<std::atomic<bool>> transport_active_;
   std::unique_ptr<Service::ConfigurationSession> configuration_session_;
   base::ScopedObservation<Service, Service::Observer> provider_observation_{this};
   base::WeakPtrFactory<Handler> weak_{this};

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 import fcntl
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import queue
@@ -381,8 +382,10 @@ def main():
     parser.add_argument('--retry-delay', type=float, default=300)
     parser.add_argument('--stop-grace', type=float, default=15)
     args = parser.parse_args()
-    if args.checkpoint_interval < 1 or not 0 <= args.max_retries <= 10 or args.retry_delay < 0 or args.stop_grace <= 0:
-        parser.error('Use positive interval/stop grace, 0..10 retries and nonnegative retry delay')
+    if (args.checkpoint_interval < 1 or not 0 <= args.max_retries <= 10
+            or not math.isfinite(args.retry_delay) or args.retry_delay < 0
+            or not math.isfinite(args.stop_grace) or args.stop_grace <= 0):
+        parser.error('Use positive interval, finite positive stop grace, 0..10 retries and finite nonnegative retry delay')
     return run(args)
 
 

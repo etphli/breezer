@@ -15,6 +15,19 @@ export function translationPreferences(value = {}) {
   };
 }
 
+// Settings and every open translation window change different fields of one
+// record. Each write re-reads it under one lock so none restores another's
+// stale provider, key or language choice.
+export async function updateTranslationPreferences(api, change) {
+  const write = async () => {
+    const next = translationPreferences(change(translationPreferences((await api.storage.local.get(TRANSLATION_KEY))[TRANSLATION_KEY])));
+    await api.storage.local.set({ [TRANSLATION_KEY]: next });
+    return next;
+  };
+  const locks = globalThis.navigator?.locks;
+  return typeof locks?.request === 'function' ? locks.request('breezer.translation.settings', write) : write();
+}
+
 export async function providerRequest(prefs, path, { texts, source, target, signal, fetcher = fetch } = {}) {
   const provider = PROVIDERS[prefs.provider];
   if (!provider || !['languages', 'translate'].includes(path)) throw new Error('Unknown translation provider.');

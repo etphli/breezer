@@ -1558,6 +1558,19 @@ function collapseColorEditor(editor) {
   more?.focus();
 }
 
+// The row's sound button and its menu item share this toggle.
+function toggleMuted(tab) {
+  return api.tabs.update(tab.id, { muted: !tab.mutedInfo?.muted });
+}
+
+// Mute or Unmute for a live tab that is playing sound or muted, so the keyboard
+// reaches what the row's sound button does.
+function soundEntries(tab) {
+  if (!tab || !(tab.audible || tab.mutedInfo?.muted)) return [];
+  const muted = Boolean(tab.mutedInfo?.muted);
+  return [{ label: muted ? 'Unmute tab' : 'Mute tab', icon: muted ? 'sound' : 'muted', run: () => toggleMuted(tab).catch((error) => showToast(errorText(error))) }];
+}
+
 function openItemMenu(found, rect) {
   const item = found?.item;
   if (!item) return;
@@ -1567,6 +1580,7 @@ function openItemMenu(found, rect) {
     entries = [
       { label: 'Pin tab', icon: 'pin', run: () => pinTab(tab) },
       { label: 'Add to favorites', icon: 'star', disabled: state.store.favorites.length >= MAX_FAVORITES, run: () => favoriteTab(tab) },
+      ...soundEntries(tab),
       { label: 'Duplicate', icon: 'duplicate', run: () => api.tabs.duplicate(tab.id).catch((error) => showToast(errorText(error))) },
       ...(isOpenableUrl(urlOf(tab)) ? [{ label: 'Copy link', icon: 'link', run: () => copyLink(urlOf(tab)) }] : []),
       ...spaceTargets((spaceId) => moveTabToSpace(tab, spaceId), tab),
@@ -1588,6 +1602,7 @@ function openItemMenu(found, rect) {
       { label: 'Copy link', icon: 'link', run: () => copyLink(entry.url) },
       ...spaceTargets((spaceId) => mutate((store) => moveNode(store, entry.id, { spaceId })).catch(() => {}), tab),
       ...splitViewEntries(tab),
+      ...soundEntries(tab),
       { label: 'Unpin', icon: 'pin', run: () => unpinEntry(entry, tab) },
       ...(tab ? ['-', { label: 'Close tab', icon: 'close', danger: true, run: () => closeTabs([tab.id]) }] : []),
     ];
@@ -1597,6 +1612,7 @@ function openItemMenu(found, rect) {
       { label: 'Rename', icon: 'edit', run: () => startRenameFor(found) },
       { label: 'Copy link', icon: 'link', run: () => copyLink(entry.url) },
       ...splitViewEntries(tab),
+      ...soundEntries(tab),
       ...(tab ? ['-', { label: 'Close tab', icon: 'close', run: () => closeTabs([tab.id]) }] : ['-']),
       { label: 'Remove from favorites', icon: 'star', danger: true, run: () => unpinEntry(entry, tab) },
     ];
@@ -2295,7 +2311,7 @@ function bindSidebar() {
     const sound = event.target.closest('.row-sound');
     const found = itemFromNode(event.target);
     if (sound && found?.item?.tab) {
-      void api.tabs.update(found.item.tab.id, { muted: !found.item.tab.mutedInfo?.muted });
+      void toggleMuted(found.item.tab);
       return;
     }
     if (action && found?.item) {
@@ -2347,6 +2363,12 @@ function bindSidebar() {
   for (const name of TREES) $(name).addEventListener('keydown', onTreeKey);
   $('favorites').addEventListener('keydown', onFavoritesKey);
   $('menu').addEventListener('keydown', onMenuKey);
+  // Tabbing out of the space editor closes it, as a click outside does, so the
+  // sidebar's keys work again. Focus stays where it went.
+  $('menu').addEventListener('focusout', (event) => {
+    const next = event.relatedTarget;
+    if ($('menu').getAttribute('role') === 'dialog' && next && !$('menu').contains(next)) closeMenu(false);
+  });
   if (PLATFORM === 'windows') $('new-tab').title = 'New tab (Ctrl+T)';
   $('new-tab').addEventListener('click', () => void newTab());
   $('new-tab').addEventListener('keydown', (event) => {

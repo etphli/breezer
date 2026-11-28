@@ -3,7 +3,7 @@ import { pageContext } from './page-context.js';
 export const isWebURL = value => { try { return ['http:', 'https:'].includes(new URL(value).protocol); } catch { return false; } };
 export const CONTROL_WORLD = 'breezer-ai';
 export const STOP_BINDING = '__breezerAIStop';
-const pageOperations = new Set(['snapshot', 'bind-editor', 'editor-focus', 'resolve', 'resolve-point', 'pointer', 'check-focus', 'select-content', 'control-check', 'overlay-start', 'overlay-stop', 'screenshot-mask', 'screenshot-mask-stop']);
+const pageOperations = new Set(['snapshot', 'bind-editor', 'editor-focus', 'resolve', 'resolve-point', 'pointer', 'check-focus', 'select-content', 'control-check', 'overlay-start', 'overlay-stop', 'screenshot-mask', 'screenshot-mask-stop', 'screenshot-mask-check', 'scroll-point']);
 const keyCodes = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, PageUp: 33, PageDown: 34 };
 const keyParams = key => {
   if (key === 'Space') return { key: ' ', code: 'Space', windowsVirtualKeyCode: 32 };
@@ -44,6 +44,10 @@ export class BrowserTools {
     this.onStop = onStop;
     this.grants = new Map();
     this.session = null;
+    // captureVisibleTab reads whichever tab is active in the window, so count
+    // activations to discard pixels when the user switched tabs during capture.
+    this.activations = 0;
+    api.tabs?.onActivated?.addListener(() => { this.activations++; });
   }
 
   authorize(tab) {
@@ -90,9 +94,14 @@ export class BrowserTools {
     return this.activeTab(session);
   }
 
-  async protocol(session, method, params = {}, onResult = () => {}) {
+  async protocol(session, method, params = {}, onResult = () => {}, guard) {
     await this.activeTab(session);
+    // A page check (such as a hit test) runs after a tab query, and a fresh query
+    // still comes right before the command.
+    if (guard?.verify) { await guard.verify(); await this.activeTab(session); }
+    // The final checks are synchronous, so nothing can run between them and the send.
     this.assertSession(session);
+    guard?.check?.();
     const pending = this.api.debugger.sendCommand({ tabId: session.tab.id }, method, params).then(result => { onResult(result); return result; });
     session.pending.add(pending);
     if (method === 'Page.addScriptToEvaluateOnNewDocument') session.installing = pending;
@@ -140,9 +149,14 @@ export class BrowserTools {
     return results[0].result;
   }
 
-  async snapshot(tab, session = null, screenshot = true, isActive = () => true) {
+  async snapshot(tab, session = null, screenshot = true, isActive = () => true, origin) {
     const assertActive = () => { if (!isActive()) throw new Error('Request stopped.'); };
-    const active = () => session ? this.check(session) : this.current(tab.windowId);
+    const active = async () => {
+      const latest = await (session ? this.check(session) : this.current(tab.windowId));
+      // A shared page stays bound to the origin the user chose to share.
+      if (origin !== undefined && latest.id === tab.id && (!isWebURL(latest.url) || new URL(latest.url).origin !== origin)) throw new Error('The page changed. Send again from the page you want to share.');
+      return latest;
+    };
     const inject = (operation, args) => session ? this.injectControl(session, operation, args) : this.inject(tab.id, operation, args);
     assertActive();
     if ((await active()).id !== tab.id) throw new Error('The active page changed.');
@@ -150,22 +164,35 @@ export class BrowserTools {
     const documentKey = session?.world?.documentKey;
     assertActive();
     if (screenshot) {
+      // Throttle before masking, so the mask is as fresh as possible when the pixels are taken.
+      if (!session) {
+        const delay = 550 - (Date.now() - (this.lastCapture || 0));
+        if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+      }
       if ((await active()).id !== tab.id) throw new Error('The active page changed.');
-      await inject('screenshot-mask');
+      const mask = await inject('screenshot-mask');
       try {
         await active();
-        if (session) {
+        // Without a confirmed redaction mask, share the page text only.
+        if (mask?.ok !== true) {
+          // No screenshot.
+        } else if (session) {
           assertActive();
           const capture = await this.protocol(session, 'Page.captureScreenshot', { format: 'jpeg', quality: 65, captureBeyondViewport: false });
           context.screenshot = `data:image/jpeg;base64,${capture.data}`;
         } else {
-          const delay = 550 - (Date.now() - (this.lastCapture || 0));
-          if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
-          if ((await active()).id !== tab.id) throw new Error('The active page changed.');
+          const before = await active();
+          if (before.id !== tab.id) throw new Error('The active page changed.');
           assertActive();
           this.lastCapture = Date.now();
-          context.screenshot = await this.api.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 65 });
+          const activations = this.activations;
+          const screenshot = await this.api.tabs.captureVisibleTab(tab.windowId, { format: 'jpeg', quality: 65 });
+          const after = await active();
+          // Any activation during capture may have put another tab's pixels in the image.
+          if (after.id === tab.id && after.lastAccessed === before.lastAccessed && this.activations === activations) context.screenshot = screenshot;
         }
+        // Drop the image if the mask no longer matched the page when it was taken.
+        if (context.screenshot && (await inject('screenshot-mask-check'))?.ok !== true) delete context.screenshot;
       } finally {
         if (!session?.stopped) await inject('screenshot-mask-stop').catch(() => {});
       }
@@ -295,7 +322,7 @@ export class BrowserTools {
     if (!session || session.stopped || source.tabId !== session.tab.id) return;
     if (method === 'Runtime.executionContextCreated' && params.context?.name === CONTROL_WORLD && params.context.auxData?.frameId === session.mainFrameId) session.contextIds.add(params.context.id);
     else if (method === 'Runtime.executionContextDestroyed') session.contextIds.delete(params.executionContextId);
-    else if (method === 'Runtime.executionContextsCleared') { session.contextIds.clear(); session.world = null; }
+    else if (method === 'Runtime.executionContextsCleared') { session.contextIds.clear(); session.world = null; session.generation = (session.generation || 0) + 1; }
     else if (method === 'Runtime.bindingCalled' && params.name === STOP_BINDING && session.contextIds.has(params.executionContextId)) {
       try {
         const message = JSON.parse(params.payload);
@@ -303,17 +330,27 @@ export class BrowserTools {
         if (message.kind === 'ready') void this.injectControl(session, 'overlay-start', { sessionId: session.id }).catch(() => {});
         else void this.stop(session);
       } catch {}
-    } else if (method === 'Page.frameStartedLoading' && params.frameId === session.mainFrameId) this.navigationStarted(session);
+    } else if (method === 'Page.frameStartedLoading' && params.frameId === session.mainFrameId) {
+      session.generation = (session.generation || 0) + 1;
+      this.navigationStarted(session);
+    }
     else if (method === 'Page.loadEventFired') void this.navigationComplete(session);
   }
 
-  async command(session, method, params, focus = {}) {
+  async command(session, method, params, focus = {}, documentKey, verify) {
     await this.check(session);
     try { await this.injectControl(session, 'control-check', { sessionId: session.id }); }
     catch (error) { await this.stop(session, error.message); throw error; }
     await this.check(session);
     if (focus.focusId || focus.elementId) await this.injectControl(session, 'check-focus', focus);
-    await this.protocol(session, method, params);
+    // Coordinates resolved in one document must not land in the next one.
+    // Recorded before the frame-tree read, so a navigation reported while it is in flight is caught.
+    const generation = session.generation;
+    if (documentKey !== undefined && (await this.world(session)).documentKey !== documentKey) throw new Error('The page changed. Take a new snapshot.');
+    await this.protocol(session, method, params, undefined, documentKey === undefined && !verify ? undefined : {
+      verify,
+      check: () => { if (documentKey !== undefined && session.generation !== generation) throw new Error('The page changed. Take a new snapshot.'); },
+    });
     await this.check(session);
   }
 
@@ -334,11 +371,12 @@ export class BrowserTools {
     if (['click', 'down'].includes(action) && session.buttons.has(button)) throw new Error('This mouse button is already held. Release it first.');
     const point = { x, y };
     await this.injectControl(session, 'resolve-point', point);
+    const documentKey = session.world?.documentKey;
     await this.injectControl(session, 'pointer', { sessionId: session.id, ...point });
     const buttons = () => [...session.buttons.keys()].reduce((mask, button) => mask | mouseButtons[button], 0);
     const send = async params => {
       await this.injectControl(session, 'resolve-point', point);
-      await this.command(session, 'Input.dispatchMouseEvent', params);
+      await this.command(session, 'Input.dispatchMouseEvent', params, {}, documentKey);
     };
     try {
       await send({ type: 'mouseMoved', ...point, buttons: buttons() });
@@ -378,6 +416,8 @@ export class BrowserTools {
     const action = args.action ?? 'press';
     if (!['press', 'down', 'up'].includes(action) || (args.holdMs !== undefined && (action !== 'press' || !Number.isInteger(args.holdMs) || args.holdMs < 0 || args.holdMs > maxHoldMs))) throw new Error('Choose press, down or up; a press can hold for 0 to 5000 ms.');
     const focus = await this.injectControl(session, 'check-focus');
+    // Keys pressed for one document must not reach the next one. Releasing a held key always goes through.
+    const documentKey = session.world?.documentKey;
     if (action === 'up') {
       if (!session.keys.has(params.code)) throw new Error('This key is not held by Breezer.');
       await this.command(session, 'Input.dispatchKeyEvent', { type: 'keyUp', ...params }, focus);
@@ -390,7 +430,7 @@ export class BrowserTools {
     const held = { params, persistent: action === 'down' || args.holdMs > 0, timer: setTimeout(() => { void this.stop(session); }, action === 'down' ? maxHoldMs : maxHoldMs + 750) };
     session.keys.set(params.code, held);
     try {
-      await this.command(session, 'Input.dispatchKeyEvent', { type: 'keyDown', ...params, ...(params.key.length === 1 ? { text: params.key, unmodifiedText: params.key } : {}) }, focus);
+      await this.command(session, 'Input.dispatchKeyEvent', { type: 'keyDown', ...params, ...(params.key.length === 1 ? { text: params.key, unmodifiedText: params.key } : {}) }, focus, documentKey);
       if (action === 'down') return;
       if (args.holdMs) await this.waitForRelease(session, args.holdMs);
       await this.injectControl(session, 'check-focus', focus);
@@ -415,13 +455,14 @@ export class BrowserTools {
         return this.snapshot(session.tab, session);
       }
       const point = await this.injectControl(session, 'resolve', { elementId: args.elementId, typing: name === 'browser_type' });
+      const documentKey = session.world?.documentKey;
       await this.check(session);
       await this.injectControl(session, 'pointer', { sessionId: session.id, ...point });
-      await this.command(session, 'Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+      await this.command(session, 'Input.dispatchMouseEvent', { type: 'mouseMoved', ...point }, {}, documentKey);
       const currentPoint = await this.injectControl(session, 'resolve', { elementId: args.elementId, typing: name === 'browser_type' });
       if (currentPoint.x !== point.x || currentPoint.y !== point.y) throw new Error('This element moved. Take a new snapshot.');
-      await this.command(session, 'Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
-      await this.command(session, 'Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+      await this.command(session, 'Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 }, {}, documentKey);
+      await this.command(session, 'Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 }, {}, documentKey);
       await this.injectControl(session, 'bind-editor', { elementId: args.elementId });
       if (name === 'browser_type') {
         const focus = await this.injectControl(session, 'select-content', { elementId: args.elementId });
@@ -430,8 +471,13 @@ export class BrowserTools {
       }
     } else if (name === 'browser_scroll') {
       if (!['up', 'down'].includes(args.direction) || (args.amount !== undefined && (!Number.isFinite(args.amount) || args.amount <= 0))) throw new Error('Choose up or down and a positive scroll amount.');
-      await this.injectControl(session, 'pointer', { sessionId: session.id, x: 120, y: 120 });
-      await this.command(session, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: 120, y: 120, deltaX: 0, deltaY: Math.min(args.amount || 600, 3000) * (args.direction === 'up' ? -1 : 1) });
+      // Wheel input goes to whatever is under the pointer; never an embedded frame.
+      const point = await this.injectControl(session, 'scroll-point');
+      const documentKey = session.world?.documentKey;
+      await this.injectControl(session, 'pointer', { sessionId: session.id, ...point });
+      // Recheck this exact point as close to dispatch as possible: a frame can move under it.
+      await this.command(session, 'Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0, deltaY: Math.min(args.amount || 600, 3000) * (args.direction === 'up' ? -1 : 1) }, {}, documentKey,
+        () => this.injectControl(session, 'scroll-point', point));
     } else if (name === 'browser_mouse') {
       await this.mouse(session, args);
     } else if (name === 'browser_key') {
@@ -442,9 +488,20 @@ export class BrowserTools {
       await this.injectControl(session, 'control-check', { sessionId: session.id });
       await this.check(session);
       this.assertSession(session);
+      const pageLoading = session.ready;
       this.navigationStarted(session);
       this.assertSession(session);
-      await this.api.tabs.update(session.tab.id, { url: args.url });
+      const ready = session.ready;
+      try { await this.api.tabs.update(session.tab.id, { url: args.url }); }
+      catch (error) {
+        // This load never started, so release the wait that later tools share.
+        if (!pageLoading && ready && session.ready === ready) {
+          clearTimeout(session.navigationTimeout);
+          session.resolveReady();
+          session.ready = null;
+        }
+        throw error;
+      }
       await this.check(session);
     } else throw new Error('This browser action is not allowed.');
     return this.snapshot(session.tab, session);

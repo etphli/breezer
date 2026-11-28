@@ -317,7 +317,7 @@ def build_browser(build_dir, core, platform, expected, jobs, gen_only, *, use_ni
     )
     if not gen_only:
         stage_breezer_ai.stage(source / stage_breezer_ai.GN_PAYLOAD_DIRECTORY,
-                               build_dir / "cache/breezer-ai-runtime")
+                               build_dir / "cache/breezer-ai-runtime", root=source)
     run(source / "buildtools/win/gn.exe", "gen", "out/Default", "--fail-on-unused-args",
         f"--script-executable={sys.executable}", cwd=source, env=env)
     if gen_only:

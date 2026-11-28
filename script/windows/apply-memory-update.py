@@ -13,12 +13,16 @@ def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def replace_bytes(path, content):
+def replace_bytes(path, content, expected=None):
     temporary = path.with_suffix(path.suffix + '.memory-update.tmp')
     with temporary.open('wb') as stream:
         stream.write(content)
         stream.flush()
         os.fsync(stream.fileno())
+    # Staging and syncing take time; an edit made meanwhile is preserved.
+    if expected is not None and path.read_bytes() != expected:
+        temporary.unlink()
+        raise ValueError('Source changed during update; preserve and inspect: ' + path.name)
     temporary.replace(path)
 
 
@@ -50,11 +54,16 @@ def apply(source, plan_path, packet):
     if not plan_backup.exists():
         replace_bytes(plan_backup, plan_path.read_bytes())
     for target, replacement, record, update in migrations:
+        # Recheck just before writing: a source edit after validation is preserved.
+        current = target.read_bytes()
+        digest = hashlib.sha256(current).hexdigest()
+        if digest not in (update['before'], update['after']):
+            raise ValueError('Source changed during update; preserve and inspect: ' + target.relative_to(source).as_posix())
         backup = target.with_suffix(target.suffix + '.before-memory-update.bak')
-        if not backup.exists() and sha(target) == update['before']:
-            replace_bytes(backup, target.read_bytes())
-        if sha(target) != update['after']:
-            replace_bytes(target, replacement)
+        if not backup.exists() and digest == update['before']:
+            replace_bytes(backup, current)
+        if digest != update['after']:
+            replace_bytes(target, replacement, expected=current)
         record['after'] = update['after']
     content = (json.dumps(plan, indent=2) + '\n').encode()
     if plan_path.read_bytes() != content:

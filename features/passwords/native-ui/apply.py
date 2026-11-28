@@ -62,6 +62,21 @@ def patch(tree, section, reverse=False, dry_run=False):
     return subprocess.run(command, input=section, text=True, capture_output=True)
 
 
+def preimages(section):
+    """The original lines each hunk replaces, in order."""
+    result = []
+    for hunk in re.split(r"^@@ [^\n]*\n", section, flags=re.MULTILINE)[1:]:
+        lines = hunk.splitlines(keepends=True)
+        result.append("".join(line[1:] for line in lines if line[:1] in " -").encode())
+    return result
+
+
+def unique_anchors(content, section):
+    """patch picks one copy of a repeated anchor; refuse repeated anchors instead."""
+    text = b"\n" + content
+    return all(text.count(b"\n" + image) == 1 for image in preimages(section) if image)
+
+
 def source_file(tree, name):
     path = tree / name
     if any(parent.is_symlink() for parent in [path, *path.parents]):
@@ -86,6 +101,8 @@ def apply(tree, check=False):
             forward = patch(staged, section, dry_run=True)
             reverse = patch(staged, section, reverse=True, dry_run=True)
             if forward.returncode == 0 and reverse.returncode != 0:
+                if not unique_anchors(originals[name], section):
+                    raise ValueError(f"Ambiguous overlay anchor in {name}; use a freshly prepared tree.")
                 if check:
                     raise ValueError(f"Password overlay is missing from {name}")
                 result = patch(staged, section)

@@ -3,7 +3,9 @@
 from pathlib import Path
 import filecmp
 import json
+import os
 import shutil
+import stat
 import sys
 import tempfile
 from zipfile import ZipFile
@@ -32,8 +34,35 @@ def package_files():
     return {LAUNCHER, NODE, LICENSE, MANIFEST, *host_files()}
 
 
-def stage(output, cache):
-    """Stage exactly the first-party script files and pinned Node distribution."""
+def linked(path):
+    """True for a symlink, or a Windows junction or other reparse point."""
+    if os.path.islink(path):
+        return True
+    try:
+        attributes = os.lstat(path).st_file_attributes
+    except (FileNotFoundError, AttributeError):
+        return False
+    return bool(attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def check_destination(output, name):
+    """Refuse a destination whose path under the output directory is a link."""
+    path = output
+    for part in name.parts:
+        path = path / part
+        if linked(path):
+            raise ValueError(f"Refusing to stage through a linked path: {path}")
+
+
+def stage(output, cache, root=None):
+    """Stage exactly the first-party script files and pinned Node distribution.
+
+    With root, the directories from root down to output must not be links either.
+    """
+    if root is not None:
+        if linked(Path(root)):
+            raise ValueError(f"Refusing to stage through a linked path: {root}")
+        check_destination(Path(root), Path(output).relative_to(root))
     lock = json.loads((FEATURE / "runtime.lock.json").read_text(encoding="utf-8"))
     distribution = lock["distributions"]["win-x64"]
     archive = download_runtime(distribution, cache)
@@ -52,6 +81,8 @@ def stage(output, cache):
                 with source.open(member) as data, (staged / name).open("wb") as target:
                     shutil.copyfileobj(data, target)
         verify_archive(staged / NODE, distribution["exe_sha256"])
+        for name in (*cp, NODE, LICENSE):
+            check_destination(output, name)
         for name in (*cp, NODE, LICENSE):
             target = output / name
             if target.is_file() and filecmp.cmp(staged / name, target, shallow=False):

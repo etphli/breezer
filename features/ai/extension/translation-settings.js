@@ -1,4 +1,4 @@
-import { PROVIDERS, TRANSLATION_KEY, translationPreferences } from './translation-provider.js';
+import { PROVIDERS, TRANSLATION_KEY, translationPreferences, updateTranslationPreferences } from './translation-provider.js';
 
 export async function mountTranslationSettings({ container, api }) {
   if (!container) return { dispose() {} };
@@ -84,11 +84,21 @@ export async function mountTranslationSettings({ container, api }) {
     busy = true;
     updateControls();
     try {
-      const next = { ...prefs, apiKey: '' };
-      await api.storage.local.set({ [TRANSLATION_KEY]: next }); prefs = next;
+      const shown = prefs;
+      prefs = await updateTranslationPreferences(api, current => {
+        // Another Settings window may have saved a different provider or key since this one loaded.
+        if (current.provider !== shown.provider || current.apiKey !== shown.apiKey) throw Object.assign(new Error('changed'), { current });
+        return { ...current, apiKey: '' };
+      });
       updateProviderHelp();
       status.textContent = 'Saved API key removed.';
-    } catch { status.textContent = 'Could not remove the saved key. Try again.'; }
+    } catch (error) {
+      if (error.current) {
+        prefs = error.current; provider.value = prefs.provider; key.value = '';
+        updateProviderHelp();
+        status.textContent = 'Translation settings changed in another window. Review them and try again.';
+      } else status.textContent = 'Could not remove the saved key. Try again.';
+    }
     finally { busy = false; updateControls(); }
   }, { signal: events.signal });
   save.addEventListener('click', async () => {
@@ -98,7 +108,7 @@ export async function mountTranslationSettings({ container, api }) {
     busy = true;
     updateControls();
     try {
-      await api.storage.local.set({ [TRANSLATION_KEY]: next }); prefs = next;
+      prefs = await updateTranslationPreferences(api, current => ({ ...current, provider: next.provider, apiKey: next.apiKey }));
       key.value = '';
       updateProviderHelp();
       status.textContent = 'Saved. Reopen the translation window to use these settings.';

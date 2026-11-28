@@ -13,7 +13,9 @@ class Event {
   removeListener = listener => this.listeners.delete(listener);
   emit = value => { for (const listener of this.listeners) listener(value); };
 }
+// `root` may be a function, so one client can follow a restarted server's new port.
 function client(root, token, fetchImpl = fetch) {
+  const base = typeof root === 'function' ? root : () => root;
   const events = ['Configure', 'ListVaults', 'CreateVault', 'ReadObject', 'WriteObject', 'RenameVault', 'CollectEpochs', 'Cancel'];
   const api = { storage: { local: { get: async () => ({ testProviderToken: token }) } }, syncVaultProvider: {} };
   for (const name of events) api.syncVaultProvider[`on${name}Requested`] = new Event();
@@ -24,7 +26,7 @@ function client(root, token, fetchImpl = fetch) {
     waiting.delete(response.requestId);
     if (request) { clearTimeout(request.timer); request.resolve(response); }
   };
-  const provider = installTestProvider({ api, fetchImpl: (url, options) => fetchImpl(String(url).replace('http://127.0.0.1:18765', root), options) });
+  const provider = installTestProvider({ api, fetchImpl: (url, options) => fetchImpl(String(url).replace('http://127.0.0.1:18765', base()), options) });
   return {
     api, dispose() {
       if (disposed) return;
@@ -106,7 +108,7 @@ test('two independent provider clients enforce CAS, preserve opaque bytes and re
   });
   server = await launch(directory);
   const token = await readFile(join(directory, 'provider-token.txt'), 'utf8');
-  const a = client(server.root, token), b = client(server.root, token);
+  const a = client(() => server.root, token), b = client(server.root, token);
   clients.push(a, b);
   assert.deepEqual((await a.request('Configure')).success, { configurationState: 'READY' });
   assert.deepEqual((await b.request('Configure')).success, { configurationState: 'READY' });
@@ -137,10 +139,12 @@ test('two independent provider clients enforce CAS, preserve opaque bytes and re
   await server.stop();
   assert.equal((await a.request('Configure')).failure.error, 'NETWORK_ERROR');
   server = await launch(directory, true);
-  const c = client(server.root, token); clients.push(c);
-  const reloaded = (await c.request('ReadObject', { vaultUuid, objectId: 'head', maxBytes: 1024 })).success;
+  // The same client reconfigures against the restarted server and reads the committed bytes.
+  assert.deepEqual((await a.request('Configure')).success, { configurationState: 'READY' });
+  const reloaded = (await a.request('ReadObject', { vaultUuid, objectId: 'head', maxBytes: 1024 })).success;
   assert.deepEqual(new Uint8Array(reloaded.data), winner);
   assert.equal(reloaded.revision, beforeRestart);
+  assert.deepEqual((await a.request('ListVaults')).success.vaults, [{ vaultUuid, displayName: 'Disposable vault' }]);
   assert.equal((await stat(join(directory, 'ciphertext.sqlite'))).mode & 0o077, 0);
   assert.equal((await stat(join(directory, 'provider-token.txt'))).mode & 0o077, 0);
   const unauthorized = client(server.root, 'wrong-test-token'); clients.push(unauthorized);
