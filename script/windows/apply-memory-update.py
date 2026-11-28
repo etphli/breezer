@@ -59,6 +59,9 @@ def apply(source, plan_path, packet):
         if not backup.exists() and digest == update['before']:
             replace_bytes(backup, current)
         if digest != update['after']:
+            # Writing the backup takes time; an edit made meanwhile is preserved too.
+            if target.read_bytes() != current:
+                raise ValueError('Source changed during update; preserve and inspect: ' + target.relative_to(source).as_posix())
             replace_bytes(target, replacement)
         record['after'] = update['after']
     content = (json.dumps(plan, indent=2) + '\n').encode()

@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { TRANSLATION_KEY } from '../../features/ai/extension/translation-provider.js';
+import { TRANSLATION_KEY, updateTranslationPreferences } from '../../features/ai/extension/translation-provider.js';
 import { installTranslation } from '../../features/ai/extension/translation-background.js';
 let chromium;
 try { ({ chromium } = await import(process.env.BREEZER_PLAYWRIGHT_MODULE || 'playwright')); } catch {}
@@ -47,7 +47,7 @@ function harness(initial) {
   installTranslation(api);
   const ui = port('breezer-translation-ui', getURL('translation.html?tab=7'));
   api.runtime.onConnect.fire(ui);
-  return { data, page, ui, requests, restore: () => { globalThis.fetch = fetcher; } };
+  return { api, data, page, ui, requests, restore: () => { globalThis.fetch = fetcher; } };
 }
 
 test('an open popup never writes back a removed key or a provider Settings changed', async t => {
@@ -78,6 +78,31 @@ test('an open popup never writes back a removed key or a provider Settings chang
     assert.match(h.ui.messages.at(-1).message, /settings changed/i);
     h.restore();
   }
+});
+
+test('a key removed in Settings while a popup starts is never written back', async t => {
+  const queue = [];
+  let held = Promise.resolve();
+  const locks = { request: (_name, fn) => { const run = held.then(fn); held = run.catch(() => {}); return run; } };
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: { locks }, configurable: true });
+  t.after(() => original ? Object.defineProperty(globalThis, 'navigator', original) : delete globalThis.navigator);
+  const h = harness({ provider: 'hosted', apiKey: 'old-key' });
+  t.after(h.restore);
+  await settle();
+  h.ui.onMessage.fire({ type: 'languages' }); await settle();
+  // Settings removes the key at the moment the popup reads the record to save its choices.
+  const get = h.api.storage.local.get;
+  let removal;
+  h.api.storage.local.get = async key => {
+    const value = await get(key);
+    if (!removal) removal = updateTranslationPreferences(h.api, current => ({ ...current, apiKey: '' }));
+    return value;
+  };
+  h.ui.onMessage.fire(start); await settle();
+  await removal; await settle();
+  assert.equal(h.data[TRANSLATION_KEY].apiKey, '');
+  assert.equal(h.data[TRANSLATION_KEY].target, 'en');
 });
 
 test('a closed page port makes the popup unavailable and retries never hang', async t => {
@@ -156,7 +181,7 @@ test('page script: visibility, revalidation, traversal, debounce and restore', {
   });
 
   await t.test('hidden text is withheld and display:contents text is sent', async () => {
-    const p = await fixture('<p>Normal fixture</p><p style="opacity:0">Transparent fixture</p><div style="content-visibility:hidden"><p>Hidden subtree fixture</p></div><span style="display:contents">Visible boxless fixture</span><details><summary>Visible summary</summary><p>Closed details fixture</p></details>');
+    const p = await fixture('<p>Normal fixture</p><p style="opacity:0">Transparent fixture</p><div style="content-visibility:hidden"><p>Hidden subtree fixture</p></div><span style="display:contents">Visible boxless fixture</span><details><summary>Visible summary</summary><p>Closed details fixture</p>Direct closed details fixture</details>');
     await p.evaluate(() => window.send('start'));
     await batch(p);
     const texts = await p.evaluate(() => window.batches()[0].texts);

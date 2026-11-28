@@ -164,7 +164,7 @@ test('private cache-owner timeout settles after page closes and next read recove
  // New Tab Organato stages share one 60 s budget, so their timers start just under 60 s.
  const timers=[];globalThis.setTimeout=(fn,ms,...args)=>{const id=original(fn,ms,...args);if(ms>55000&&ms<=60000){timeouts.push(fn);timers.push(id)}return id};
  const p=h.open();p.postMessage({id:'closing',type:'view'});
- try{await until(()=>h.fetches.length===1);p.disconnect();assert.ok(timeouts.length>=2);timeouts.at(-1)();await tick();}
+ try{await until(()=>h.fetches.length===1);p.disconnect();assert.ok(timeouts.length>=2);for(const fire of timeouts)fire();await tick();}
  finally{globalThis.setTimeout=original;for(const timer of timers)clearTimeout(timer);}
  await h.state({defer:false});await h.release(1);await tick();assert.deepEqual(titles(await h.view()),['Fixture 1']);assert.equal(h.fetches.length,2);
 });

@@ -182,7 +182,7 @@ jobs:
           BREEZER_SITE_EVIDENCE: ${{ runner.temp }}/breezer-site-evidence
         run: |
           # Run the website checks while the translation test waits for Chromium's idle deadline.
-          node --test tests/ai/translation.test.mjs tests/ai/translation-browser.test.mjs &
+          node --test tests/ai/translation.test.mjs tests/ai/translation-browser.test.mjs tests/ai/translation-regressions.test.mjs &
           translation_pid=$!
           website_status=0
           (npm ci --ignore-scripts --prefix site && npm test --prefix site) || website_status=$?

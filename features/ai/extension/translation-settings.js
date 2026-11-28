@@ -1,4 +1,4 @@
-import { PROVIDERS, TRANSLATION_KEY, translationPreferences } from './translation-provider.js';
+import { PROVIDERS, TRANSLATION_KEY, translationPreferences, updateTranslationPreferences } from './translation-provider.js';
 
 export async function mountTranslationSettings({ container, api }) {
   if (!container) return { dispose() {} };
@@ -84,8 +84,7 @@ export async function mountTranslationSettings({ container, api }) {
     busy = true;
     updateControls();
     try {
-      const next = { ...prefs, apiKey: '' };
-      await api.storage.local.set({ [TRANSLATION_KEY]: next }); prefs = next;
+      prefs = await updateTranslationPreferences(api, current => ({ ...current, apiKey: '' }));
       updateProviderHelp();
       status.textContent = 'Saved API key removed.';
     } catch { status.textContent = 'Could not remove the saved key. Try again.'; }
@@ -98,7 +97,7 @@ export async function mountTranslationSettings({ container, api }) {
     busy = true;
     updateControls();
     try {
-      await api.storage.local.set({ [TRANSLATION_KEY]: next }); prefs = next;
+      prefs = await updateTranslationPreferences(api, current => ({ ...current, provider: next.provider, apiKey: next.apiKey }));
       key.value = '';
       updateProviderHelp();
       status.textContent = 'Saved. Reopen the translation window to use these settings.';

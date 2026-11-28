@@ -54,8 +54,13 @@ def check_destination(output, name):
             raise ValueError(f"Refusing to stage through a linked path: {path}")
 
 
-def stage(output, cache):
-    """Stage exactly the first-party script files and pinned Node distribution."""
+def stage(output, cache, root=None):
+    """Stage exactly the first-party script files and pinned Node distribution.
+
+    With root, the directories from root down to output must not be links either.
+    """
+    if root is not None:
+        check_destination(Path(root), Path(output).relative_to(root))
     lock = json.loads((FEATURE / "runtime.lock.json").read_text(encoding="utf-8"))
     distribution = lock["distributions"]["win-x64"]
     archive = download_runtime(distribution, cache)

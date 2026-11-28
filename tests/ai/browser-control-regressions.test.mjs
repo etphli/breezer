@@ -135,6 +135,31 @@ test('R3: coordinate mouse input stops when the document changes after resolutio
   } finally { await tools.stop(); }
 });
 
+for (const [label, name, args, trigger] of [
+  ['a key press', 'browser_key', { key: 'Enter' }, 'check-focus'],
+  ['a scroll', 'browser_scroll', { direction: 'down' }, 'pointer'],
+]) {
+  test(`R3: ${label} stops when the document changes before dispatch`, async () => {
+    const fake = fakeChrome();
+    let loaderId = 'first-document';
+    const send = fake.api.debugger.sendCommand;
+    fake.api.debugger.sendCommand = async (target, method, params) => {
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'main', loaderId, url: fake.tab.url } } };
+      const result = await send(target, method, params);
+      if (method === 'Runtime.callFunctionOn' && params.arguments[0].value === trigger) loaderId = 'second-document';
+      return result;
+    };
+    const tools = new BrowserTools(fake.api);
+    tools.authorize(fake.tab);
+    const session = await tools.start('input', fake.tab);
+    try {
+      await assert.rejects(tools.execute(session, name, args), /page changed/i);
+      // Releasing a held key on stop is allowed; nothing is pressed or scrolled in the new document.
+      assert.equal(fake.calls.filter(call => call[0] === 'input' && ['keyDown', 'mouseWheel'].includes(call[3]?.type)).length, 0);
+    } finally { await tools.stop(); }
+  });
+}
+
 // R7: a rejected tabs.update used to leave session.ready pending forever.
 test('R7: a rejected navigation settles readiness so later tools run', async () => {
   const fake = fakeChrome();
@@ -207,12 +232,45 @@ test('R4: without a confirmed mask the snapshot sends text only', async () => {
   }
 });
 
+test('R4: a field that enters the top layer after masking fails the post-capture check', async () => {
+  const field = otpField(false);
+  const { world } = pageWorld({ fields: [field] });
+  assert.equal((await invoke(world, 'screenshot-mask')).ok, true);
+  assert.equal(invoke(world, 'screenshot-mask-check').ok, true, 'an unchanged page keeps its screenshot');
+  field.closest = selector => (/dialog|popover|fullscreen/.test(selector) ? {} : null);
+  assert.equal(invoke(world, 'screenshot-mask-check').ok, false);
+});
+
+test('R4: a failed post-capture mask check drops the screenshot', async () => {
+  const fake = fakeChrome();
+  const execute = fake.api.scripting.executeScript;
+  fake.api.scripting.executeScript = async options => options.args?.[0] === 'screenshot-mask-check' ? [{ result: { ok: false } }] : execute(options);
+  const tools = new BrowserTools(fake.api);
+  tools.authorize(fake.tab);
+  try {
+    const context = await tools.snapshot(fake.tab);
+    assert.equal(context.screenshot, undefined);
+    assert.equal(context.text, 'Visible content');
+  } finally { await tools.stop(); }
+});
+
 test('R6: focusable embedded frames are never snapshot targets', () => {
   const frames = ['IFRAME', 'FRAME', 'OBJECT', 'EMBED'].map(tagName => element({ tagName, attributes: { tabindex: '0' }, matches: selector => selector.includes(tagName.toLowerCase()) }));
   const button = element({ tagName: 'BUTTON', matches: selector => selector.includes('button') });
   const { world } = pageWorld({ fields: [...frames, button] });
   const snapshot = invoke(world, 'snapshot');
   assert.deepEqual([...snapshot.elements.map(item => item.tag)], ['button']);
+});
+
+test('R6: scrolling never targets an embedded frame under the default point', () => {
+  const frame = element({ tagName: 'IFRAME', matches: selector => selector.includes('iframe') });
+  const page = element({ tagName: 'DIV' });
+  const { world } = pageWorld();
+  world.document.elementFromPoint = (x, y) => (x === 120 && y === 120 ? frame : page);
+  const point = invoke(world, 'scroll-point');
+  assert.notDeepEqual(point, { x: 120, y: 120 });
+  world.document.elementFromPoint = () => frame;
+  assert.throws(() => invoke(world, 'scroll-point'), /Embedded content/);
 });
 
 test('R6: a click that would land on an embedded frame is refused at dispatch time', () => {

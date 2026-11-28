@@ -53,24 +53,37 @@ export function pageContext(operation, args = {}) {
     state.mask = undefined;
     return { ok: true };
   }
+  // What the redaction mask must cover: null when a protected field sits in the
+  // top layer, which paints above the mask.
+  const maskTargets = () => {
+    const rects = [];
+    for (const el of document.querySelectorAll('input,textarea,[contenteditable="true"],iframe,frame')) {
+      if ((!sensitive(el) && !el.matches('iframe,frame')) || !visible(el)) continue;
+      try { if (el.closest('dialog:modal,:popover-open,:fullscreen')) return null; } catch { return null; }
+      const rect = el.getBoundingClientRect();
+      rects.push([rect.left, rect.top, rect.width, rect.height]);
+    }
+    return rects;
+  };
+  if (operation === 'screenshot-mask-check') {
+    // A field that moved or entered the top layer during capture is not covered.
+    const rects = maskTargets();
+    return { ok: Boolean(state.mask) && rects !== null && JSON.stringify(rects) === state.maskRects };
+  }
   if (operation === 'screenshot-mask') {
     state.mask?.remove();
     const host = document.createElement('div');
     host.dataset.breezerAi = 'redaction';
     host.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none';
     const shadow = host.attachShadow({ mode: 'closed' });
-    // The mask paints in the ordinary stacking order, under the top layer.
-    const topLayer = el => {
-      try { return Boolean(el.closest('dialog:modal,:popover-open,:fullscreen')); } catch { return true; }
-    };
-    for (const el of document.querySelectorAll('input,textarea,[contenteditable="true"],iframe,frame')) {
-      if ((!sensitive(el) && !el.matches('iframe,frame')) || !visible(el)) continue;
-      if (topLayer(el)) return { ok: false, reason: 'top-layer' };
-      const rect = el.getBoundingClientRect();
+    const rects = maskTargets();
+    if (rects === null) return { ok: false, reason: 'top-layer' };
+    for (const [left, top, width, height] of rects) {
       const mask = document.createElement('div');
-      mask.style.cssText = `position:fixed;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;background:#172033;border-radius:3px`;
+      mask.style.cssText = `position:fixed;left:${left}px;top:${top}px;width:${width}px;height:${height}px;background:#172033;border-radius:3px`;
       shadow.append(mask);
     }
+    state.maskRects = JSON.stringify(rects);
     state.mask = host;
     document.documentElement.append(host);
     return new Promise(resolve => {
@@ -165,6 +178,15 @@ export function pageContext(operation, args = {}) {
     const focus = state.editor ? editorFocus() : bindFocusedEditor(editor);
     if (!focus) throw new Error('Click the document editor to place the cursor before inserting text.');
     return focus;
+  }
+  if (operation === 'scroll-point') {
+    for (const [x, y] of [[120, 120], [innerWidth / 2, innerHeight / 2], [40, innerHeight - 40], [innerWidth - 40, innerHeight / 2]]) {
+      const point = { x: Math.floor(x), y: Math.floor(y) };
+      if (point.x < 0 || point.y < 0 || point.x >= innerWidth || point.y >= innerHeight) continue;
+      const hit = document.elementFromPoint(point.x, point.y);
+      if (hit && !frameElement(hit) && !hit.closest('[data-breezer-ai]')) return point;
+    }
+    throw new Error('Embedded content covers the page. Use a key such as PageDown to scroll.');
   }
   if (operation === 'resolve-point') {
     const { x, y } = args;

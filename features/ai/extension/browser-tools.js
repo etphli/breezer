@@ -3,7 +3,7 @@ import { pageContext } from './page-context.js';
 export const isWebURL = value => { try { return ['http:', 'https:'].includes(new URL(value).protocol); } catch { return false; } };
 export const CONTROL_WORLD = 'breezer-ai';
 export const STOP_BINDING = '__breezerAIStop';
-const pageOperations = new Set(['snapshot', 'bind-editor', 'editor-focus', 'resolve', 'resolve-point', 'pointer', 'check-focus', 'select-content', 'control-check', 'overlay-start', 'overlay-stop', 'screenshot-mask', 'screenshot-mask-stop']);
+const pageOperations = new Set(['snapshot', 'bind-editor', 'editor-focus', 'resolve', 'resolve-point', 'pointer', 'check-focus', 'select-content', 'control-check', 'overlay-start', 'overlay-stop', 'screenshot-mask', 'screenshot-mask-stop', 'screenshot-mask-check', 'scroll-point']);
 const keyCodes = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, PageUp: 33, PageDown: 34 };
 const keyParams = key => {
   if (key === 'Space') return { key: ' ', code: 'Space', windowsVirtualKeyCode: 32 };
@@ -159,6 +159,11 @@ export class BrowserTools {
     const documentKey = session?.world?.documentKey;
     assertActive();
     if (screenshot) {
+      // Throttle before masking, so the mask is as fresh as possible when the pixels are taken.
+      if (!session) {
+        const delay = 550 - (Date.now() - (this.lastCapture || 0));
+        if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
+      }
       if ((await active()).id !== tab.id) throw new Error('The active page changed.');
       const mask = await inject('screenshot-mask');
       try {
@@ -171,8 +176,6 @@ export class BrowserTools {
           const capture = await this.protocol(session, 'Page.captureScreenshot', { format: 'jpeg', quality: 65, captureBeyondViewport: false });
           context.screenshot = `data:image/jpeg;base64,${capture.data}`;
         } else {
-          const delay = 550 - (Date.now() - (this.lastCapture || 0));
-          if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
           const before = await active();
           if (before.id !== tab.id) throw new Error('The active page changed.');
           assertActive();
@@ -183,6 +186,8 @@ export class BrowserTools {
           // Any activation during capture may have put another tab's pixels in the image.
           if (after.id === tab.id && after.lastAccessed === before.lastAccessed && this.activations === activations) context.screenshot = screenshot;
         }
+        // Drop the image if the mask no longer matched the page when it was taken.
+        if (context.screenshot && (await inject('screenshot-mask-check'))?.ok !== true) delete context.screenshot;
       } finally {
         if (!session?.stopped) await inject('screenshot-mask-stop').catch(() => {});
       }
@@ -398,6 +403,8 @@ export class BrowserTools {
     const action = args.action ?? 'press';
     if (!['press', 'down', 'up'].includes(action) || (args.holdMs !== undefined && (action !== 'press' || !Number.isInteger(args.holdMs) || args.holdMs < 0 || args.holdMs > maxHoldMs))) throw new Error('Choose press, down or up; a press can hold for 0 to 5000 ms.');
     const focus = await this.injectControl(session, 'check-focus');
+    // Keys pressed for one document must not reach the next one. Releasing a held key always goes through.
+    const documentKey = session.world?.documentKey;
     if (action === 'up') {
       if (!session.keys.has(params.code)) throw new Error('This key is not held by Breezer.');
       await this.command(session, 'Input.dispatchKeyEvent', { type: 'keyUp', ...params }, focus);
@@ -410,7 +417,7 @@ export class BrowserTools {
     const held = { params, persistent: action === 'down' || args.holdMs > 0, timer: setTimeout(() => { void this.stop(session); }, action === 'down' ? maxHoldMs : maxHoldMs + 750) };
     session.keys.set(params.code, held);
     try {
-      await this.command(session, 'Input.dispatchKeyEvent', { type: 'keyDown', ...params, ...(params.key.length === 1 ? { text: params.key, unmodifiedText: params.key } : {}) }, focus);
+      await this.command(session, 'Input.dispatchKeyEvent', { type: 'keyDown', ...params, ...(params.key.length === 1 ? { text: params.key, unmodifiedText: params.key } : {}) }, focus, documentKey);
       if (action === 'down') return;
       if (args.holdMs) await this.waitForRelease(session, args.holdMs);
       await this.injectControl(session, 'check-focus', focus);
@@ -451,8 +458,11 @@ export class BrowserTools {
       }
     } else if (name === 'browser_scroll') {
       if (!['up', 'down'].includes(args.direction) || (args.amount !== undefined && (!Number.isFinite(args.amount) || args.amount <= 0))) throw new Error('Choose up or down and a positive scroll amount.');
-      await this.injectControl(session, 'pointer', { sessionId: session.id, x: 120, y: 120 });
-      await this.command(session, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x: 120, y: 120, deltaX: 0, deltaY: Math.min(args.amount || 600, 3000) * (args.direction === 'up' ? -1 : 1) });
+      // Wheel input goes to whatever is under the pointer; never an embedded frame.
+      const point = await this.injectControl(session, 'scroll-point');
+      const documentKey = session.world?.documentKey;
+      await this.injectControl(session, 'pointer', { sessionId: session.id, ...point });
+      await this.command(session, 'Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0, deltaY: Math.min(args.amount || 600, 3000) * (args.direction === 'up' ? -1 : 1) }, {}, documentKey);
     } else if (name === 'browser_mouse') {
       await this.mouse(session, args);
     } else if (name === 'browser_key') {

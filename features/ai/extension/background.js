@@ -395,6 +395,14 @@ export function installBackground(api) {
           // stage shares one shorter budget and the fallback still reaches it.
           const deadline = Date.now() + NEWTAB_ORGANATO_BUDGET_MS;
           const remaining = () => Math.max(0, deadline - Date.now());
+          // Top Sites and a shared cache read started by another tab are not bound
+          // by this budget, so the response waits for them only until it runs out.
+          const byDeadline = (promise, onTimeout) => {
+            let timer;
+            return Promise.race([promise, new Promise((resolve, reject) => {
+              timer = setTimeout(() => { try { resolve(onTimeout()); } catch (error) { reject(error); } }, remaining());
+            })]).finally(() => clearTimeout(timer));
+          };
           // Saved master-off always skips the helper; dashboard-off does so except on refresh.
           // Settings and setup own the saved copy; a new tab only fills it in once
           // (profiles from before it existed), so a slow read never overwrites a newer choice.
@@ -414,7 +422,7 @@ export function installBackground(api) {
             ? Promise.resolve(saved) : ask('organato-view', { dashboardCache: 1 }, undefined, remaining());
           try { config = await getConfig(); } catch (error) {
             dashboardCache.invalidate();
-            const topSites = await sites.catch(() => []);
+            const topSites = await byDeadline(sites.catch(() => []), () => []);
             if (!closed) port.postMessage({ type: 'view', id: message.id, topSites, organato: { error: error.message } });
             return;
           }
@@ -468,12 +476,12 @@ export function installBackground(api) {
           if (!list) { dashboardCache.invalidate(); valid = dashboardCache.fence(); }
           // Sites errors retain priority, even if the concurrent list fails first.
           void list?.catch(() => {});
-          const topSites = await sites;
+          const topSites = await byDeadline(sites, () => []);
           // Off carries no account state or items, so nothing stale can be drawn.
           const dashboard = config.enabled === false ? { enabled: false } : { ...config, exams: [], assignments: [], todos: [] };
           if (list) {
             try {
-              const loaded = await list;
+              const loaded = await byDeadline(list, () => { throw new Error('Organato timed out. Try again.'); });
               const result = loaded.value;
               if (loaded.stale) { dashboard.stale = true; dashboard.updatedAt = loaded.updatedAt; dashboard.error = loaded.error; }
               if (!active()) throw Object.assign(new Error('Organato dashboard context changed.'), { code: 'DASHBOARD_CHANGED' });
@@ -751,6 +759,9 @@ export function installBackground(api) {
         if (active?.id !== message.tabId || active.incognito !== false) {
           throw new Error('The active PDF tab changed before sending.');
         }
+        // The PDF must still be the document the page chip showed.
+        const shownPdf = pageIdentity(message.pageUrl);
+        if (shownPdf && shownPdf !== pageIdentity(active.url)) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
         context = { kind: 'pdf-view', screenshot: pdfView };
       } else if (run.includeContext) {
         const tab = await currentPage(panel);

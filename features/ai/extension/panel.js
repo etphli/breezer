@@ -990,7 +990,7 @@ async function send(automatic = false) {
   const control = !fullChat && !browserTask && !research.size && state.control;
   const tabId = state.page?.tabId;
   // Consent covers the page the chip shows, not whatever this tab loads next.
-  const pageUrl = state.page?.pdf ? undefined : state.page?.url;
+  const pageUrl = state.page?.url;
   const text = $('prompt').value.trim() || (state.attachments.length ? 'Review the attached files.' : '');
   const selected = selectedModel();
   if (text && !selected) {
@@ -1074,6 +1074,8 @@ async function send(automatic = false) {
       const captured = await pdf;
       if (state.running?.id !== id) return;
       if (captured?.isPdf) {
+        // The chip showed a web page; a PDF that replaced it needs a new Send.
+        if (!expectsPdf) throw new Error('The page changed. Send again from the page you want to share.');
         if (!captured.imageDataUrl) throw new Error('Scroll to the PDF content and try again.');
         pdfView = captured.imageDataUrl;
       } else if (!await allowed) {

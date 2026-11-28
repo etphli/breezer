@@ -11,7 +11,16 @@
   const post = message => { try { port?.postMessage(message); } catch { stop(); } };
   // Closed <details>, opacity:0 and content-visibility:hidden text is not visible.
   // A display:contents parent has no box, so its text is measured directly.
+  // Text placed directly in a closed <details> keeps a visible parent, so only
+  // text inside its own <summary> counts as shown.
+  const inClosedDetails = node => {
+    for (let details = node.parentElement?.closest('details:not([open])'); details; details = details.parentElement?.closest('details:not([open])')) {
+      if (!details.querySelector(':scope > summary')?.contains(node)) return true;
+    }
+    return false;
+  };
   const visible = node => {
+    if (inClosedDetails(node)) return false;
     let box = node.parentElement;
     while (box && getComputedStyle(box).display === 'contents') box = box.parentElement;
     if (!box?.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || getComputedStyle(node.parentElement).visibility !== 'visible') return false;

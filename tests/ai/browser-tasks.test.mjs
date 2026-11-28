@@ -184,4 +184,9 @@ test('a captured PDF viewport reaches the provider as a read-only image without 
   port.onMessage.emit({ ...request, id: 'different-tab', tabId: 8 });
   await tick();
   assert.match(port.sent.at(-1).error, /active PDF tab changed/);
+
+  // A PDF capture for a document other than the one the page chip showed is refused.
+  port.onMessage.emit({ ...request, id: 'different-document', pageUrl: 'https://elsewhere.example/other.pdf' });
+  await tick();
+  assert.match(port.sent.at(-1).error, /page changed/);
 });

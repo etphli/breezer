@@ -1,4 +1,4 @@
-import { PROVIDERS, TRANSLATION_KEY, translationPreferences, providerRequest } from './translation-provider.js';
+import { PROVIDERS, TRANSLATION_KEY, translationPreferences, providerRequest, updateTranslationPreferences } from './translation-provider.js';
 
 export function installTranslation(api) {
   // The menu/command grants activeTab; opening settings never reads a page.
@@ -101,8 +101,11 @@ export function installTranslation(api) {
         const tab = await api.tabs.get(tabId);
         if (tab.url !== tabURL) throw new Error('Page changed. Open Translate page again.');
         const run = generation;
-        prefs = { ...await currentPreferences(), source, target, dynamic: message.dynamic === true };
-        await api.storage.local.set({ [TRANSLATION_KEY]: prefs });
+        const provider = prefs.provider;
+        prefs = await updateTranslationPreferences(api, current => {
+          if (current.provider !== provider) throw unavailable('Translation settings changed. Open Translate page again.');
+          return { ...current, source, target, dynamic: message.dynamic === true };
+        });
         if (closed || run !== generation) return;
         if (!content) throw unavailable('Page connection closed. Open Translate page again after navigation.');
         controller = new AbortController(); generation++; running = true;

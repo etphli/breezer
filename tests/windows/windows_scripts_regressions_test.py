@@ -57,6 +57,18 @@ class StagingLinkTest(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in unrelated.iterdir()), ['node.exe'])
         self.assertFalse((self.output / 'breezer_ai/host').exists(), 'nothing is staged before the check')
 
+    def test_linked_directory_above_the_payload_is_refused(self):
+        root = self.work / 'source'
+        unrelated = self.work / 'elsewhere'
+        unrelated.mkdir()
+        (root / 'components').mkdir(parents=True)
+        (root / 'components/breezer_ai_windows').symlink_to(unrelated, target_is_directory=True)
+        with patch.object(stage_breezer_ai, 'FEATURE', self.feature), \
+             patch.object(stage_breezer_ai, 'download_runtime', return_value=self.archive):
+            with self.assertRaisesRegex(ValueError, 'linked path'):
+                stage_breezer_ai.stage(root / stage_breezer_ai.GN_PAYLOAD_DIRECTORY, self.work / 'cache', root=root)
+        self.assertEqual(list(unrelated.iterdir()), [])
+
     def test_unlinked_payload_still_stages(self):
         self.stage()
         self.assertEqual((self.output / stage_breezer_ai.NODE).read_bytes(), self.node)

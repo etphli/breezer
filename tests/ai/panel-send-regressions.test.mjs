@@ -52,7 +52,7 @@ function panelHarness() {
   api.state.messages = [];
   api.state.port = chrome.runtime.connect();
   get('model-menu').hidden = true;
-  return { ...api, posts, get,
+  return { ...api, posts, get, chrome,
     setDialog(value) { openDialog = value; },
     escape(extra = {}) { listeners.keydown({ key: 'Escape', defaultPrevented: false, ...extra }); },
     async start(text = 'question') { get('prompt').value = text; await api.send(); return api.state.running; },
@@ -83,4 +83,13 @@ test('R1: Send carries the URL the page chip showed with the tab ID', async () =
   const chat = h.posts.find(message => message.type === 'chat');
   assert.equal(chat.tabId, 7);
   assert.equal(chat.pageUrl, 'https://example.test/page');
+});
+
+test('A PDF that replaced the web page the chip showed is not sent under the old chip', async () => {
+  const h = panelHarness();
+  h.chrome.breezerPrivate.captureCurrentPdfContext = async () => ({ isPdf: true, imageDataUrl: 'data:image/jpeg;base64,AA==' });
+  h.state.page = { tabId: 7, url: 'https://example.test/page', title: 'Example', pdf: false };
+  h.state.includeContext = true;
+  await h.start('Read this page');
+  assert.equal(h.posts.some(message => message.type === 'chat'), false);
 });
