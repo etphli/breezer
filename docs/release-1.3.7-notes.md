@@ -22,6 +22,22 @@ These notes collect fixes for the next patch after 1.3.6. Nothing here is publis
 - Codex replies made of several messages keep a blank line between them, so headings and lists render.
 - Dashes and other non-English characters in the Codex model list are no longer garbled.
 
+## Page sharing and browser control
+
+- If a page redirects before you press Send, Breezer asks you to send again instead of sharing the new page under the old page's name.
+- A click the assistant planned on one page stops if the page changes first, and it never clicks inside an embedded frame.
+- Screenshots are left out when a protected field sits in a dialog that would cover the redaction, or when you switch tabs during the capture.
+- A failed navigation no longer leaves later browser actions waiting.
+- Pressing Escape in a dialog such as Profile closes only the dialog, not the running reply.
+
+## Translation
+
+- An open translation popup no longer brings back a provider or API key you changed in Settings.
+- Hidden text and text marked not to translate stay out of translation requests.
+- Translation works on ordinary http pages.
+- Pages that change constantly, remove the text being read or reuse translated text are still fully translated, and Restore puts back the original text.
+- Retry after the page reloads no longer hangs.
+
 ## Sidebar and favorites
 
 - Undo after unpinning or removing a favorite now survives workspace sync and keeps a pin's custom name.
@@ -30,6 +46,9 @@ These notes collect fixes for the next patch after 1.3.6. Nothing here is publis
 - Undo after Clear Today restores every closed tab, including repeated pages.
 - When the sidebar's page crashes or closes, the tab list takes the whole sidebar instead of sharing it with an empty band.
 - Cmd+1 to Cmd+8 still switches tabs if the sidebar stops responding.
+
+- Keyboard users can mute and unmute tabs from the tab menu, and tabbing out of the space editor closes it.
+- Trackpad swipes between spaces ignore vertical scrolling.
 
 ## Updates
 
@@ -46,6 +65,11 @@ These notes collect fixes for the next patch after 1.3.6. Nothing here is publis
 - A profile restored from a backup no longer gets stuck on "Conflicting workspace clock".
 - A default space you deleted before your first sync no longer comes back when another device joins.
 
+- Cancel is unavailable while sync is being installed, so it can no longer leave the profile connected.
+- Setup reports an error if the sync provider disappears during sign-in, instead of waiting forever.
+- Setup refreshes the provider list and checks vault names against the provider's length limit.
+- Retry keeps the time of the last successful sync.
+
 ## Settings and New Tab
 
 - Choosing Standard after a personality keeps a colour you picked since.
@@ -54,6 +78,13 @@ These notes collect fixes for the next patch after 1.3.6. Nothing here is publis
 - AI memory counts visits by your local calendar day.
 - New Tab shows a date instead of a weekday for chats from about a week ago.
 - New Tab suggestions use the browser's 8,192-byte limit, so long non-English text no longer sends requests the browser refuses.
+
+- Setup can no longer be restarted by an older setup tab, and stays open with an error if completion can't be saved.
+- Pressing Enter twice no longer skips a setup step.
+- People upgrading from Breezer 1.0 see What's New instead of the setup guide, and the first window never misses it.
+- Activity memory ignores home network (`home.arpa`) pages and sign-in pages that use `#/login` style addresses.
+- Settings search no longer opens a result while you are still typing with an input method.
+- Windows no longer shows a passkeys button that opens a missing page.
 
 ## Organato
 
@@ -80,4 +111,7 @@ These notes collect fixes for the next patch after 1.3.6. Nothing here is publis
   - More test suites run in CI.
   - Compiled-filter staging refuses source trees it can't hook cleanly instead of leaving them failing `--check`.
   - The AI overlay check refuses a Chromium version other than the reviewed pin and caches per version.
+  - Windows staging refuses linked folders, memory updates recheck files right before replacing them, retry delays must be finite, and the unattended launcher fails when WSL is missing.
+  - The password overlay refuses patches whose anchor appears more than once.
+  - The sync test provider commits new vaults before replying.
 - Exit-time cleanup of code-signing clones waits briefly for a busy lock instead of skipping.
