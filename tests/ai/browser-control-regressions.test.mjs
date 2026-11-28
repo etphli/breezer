@@ -182,6 +182,33 @@ test('R3: input stops when Chrome reports a new document after the last document
   } finally { await tools.stop(); }
 });
 
+test('R3: a navigation reported while the last frame-tree read is in flight stops the input', async () => {
+  const fake = fakeChrome();
+  const tools = new BrowserTools(fake.api);
+  let armed = false, fired = false;
+  const send = fake.api.debugger.sendCommand;
+  fake.api.debugger.sendCommand = async (target, method, params) => {
+    // Chrome still answers with the old loader, but reports the navigation meanwhile.
+    if (method === 'Page.getFrameTree' && armed && !fired) {
+      fired = true;
+      const result = await send(target, method, params);
+      tools.debuggerEvent({ tabId: fake.tab.id }, 'Runtime.executionContextsCleared', {});
+      return result;
+    }
+    const result = await send(target, method, params);
+    if (method === 'Runtime.callFunctionOn' && params.arguments[0].value === 'control-check') armed = true;
+    return result;
+  };
+  tools.authorize(fake.tab);
+  const session = await tools.start('in-flight', fake.tab);
+  try {
+    armed = false;
+    await assert.rejects(tools.execute(session, 'browser_key', { key: 'Enter' }), /page changed/i);
+    assert.ok(fired);
+    assert.equal(fake.calls.filter(call => call[0] === 'input' && call[3]?.type === 'keyDown').length, 0);
+  } finally { await tools.stop(); }
+});
+
 test('R6: a frame that moves under the scroll point before dispatch stops the scroll', () => {
   const frame = element({ tagName: 'IFRAME', matches: selector => selector.includes('iframe') });
   const page = element({ tagName: 'DIV' });

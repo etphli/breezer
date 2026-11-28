@@ -94,11 +94,14 @@ export class BrowserTools {
     return this.activeTab(session);
   }
 
-  async protocol(session, method, params = {}, onResult = () => {}, beforeSend) {
+  async protocol(session, method, params = {}, onResult = () => {}, guard) {
     await this.activeTab(session);
+    // A page check (such as a hit test) runs after a tab query, and a fresh query
+    // still comes right before the command.
+    if (guard?.verify) { await guard.verify(); await this.activeTab(session); }
+    // The final checks are synchronous, so nothing can run between them and the send.
     this.assertSession(session);
-    // Last check before Chrome receives the command, after the final tab query.
-    if (beforeSend) await beforeSend();
+    guard?.check?.();
     const pending = this.api.debugger.sendCommand({ tabId: session.tab.id }, method, params).then(result => { onResult(result); return result; });
     session.pending.add(pending);
     if (method === 'Page.addScriptToEvaluateOnNewDocument') session.installing = pending;
@@ -341,12 +344,12 @@ export class BrowserTools {
     await this.check(session);
     if (focus.focusId || focus.elementId) await this.injectControl(session, 'check-focus', focus);
     // Coordinates resolved in one document must not land in the next one.
-    if (documentKey !== undefined && (await this.world(session)).documentKey !== documentKey) throw new Error('The page changed. Take a new snapshot.');
+    // Recorded before the frame-tree read, so a navigation reported while it is in flight is caught.
     const generation = session.generation;
-    await verify?.();
-    // Checked again after protocol()'s final tab query, right before Chrome gets the input.
-    await this.protocol(session, method, params, undefined, documentKey === undefined ? undefined : () => {
-      if (session.generation !== generation) throw new Error('The page changed. Take a new snapshot.');
+    if (documentKey !== undefined && (await this.world(session)).documentKey !== documentKey) throw new Error('The page changed. Take a new snapshot.');
+    await this.protocol(session, method, params, undefined, documentKey === undefined && !verify ? undefined : {
+      verify,
+      check: () => { if (documentKey !== undefined && session.generation !== generation) throw new Error('The page changed. Take a new snapshot.'); },
     });
     await this.check(session);
   }
