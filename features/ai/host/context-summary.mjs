@@ -14,7 +14,7 @@ export function validateContextSummary(message) {
   for (const row of payload.sites) {
     if (!keysAre(row, ['site', 'observations', 'days']) || typeof row.site !== 'string' || row.site.length > 253
         || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(row.site)
-        || /\.(?:local|localhost|internal|test|onion|invalid)$/.test(row.site) || sensitive.test(row.site) || sites.has(row.site)
+        || /\.(?:local|localhost|internal|test|onion|invalid|arpa)$/.test(row.site) || sensitive.test(row.site) || sites.has(row.site)
         || !Number.isInteger(row.days) || row.days < 1 || row.days > 7
         || !Number.isInteger(row.observations) || row.observations < row.days || row.observations > 48 * row.days) throw new Error('Only bounded public site aggregates are permitted.');
     sites.add(row.site);

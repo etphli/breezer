@@ -53,8 +53,11 @@ export function createSpaceSwipe() {
         turns = crossing ? turns + 1 : 0;
         if (turns >= TURN_EVENTS && Math.abs(turn) >= TURN) {
           const next = axis === 'x' ? 'y' : 'x';
+          // A turn to horizontal keeps the signed distance that made the turn.
+          const carried = next === 'x' ? turn : 0;
           start();
           axis = next;
+          dx = carried;
         } else if (axis === 'x' && switched) {
           if (isNewSwipe(x, y, now)) {
             switched = 0;
@@ -62,7 +65,7 @@ export function createSpaceSwipe() {
             trough = Infinity;
             dx = x;
           }
-        } else if (axis === 'x') dx += x;
+        } else if (axis === 'x' && across > along) dx += x; // vertical drift never adds up to a swipe
       }
 
       if (axis === 'y') return { horizontal: false, step: 0, offset: 0 };

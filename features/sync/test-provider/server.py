@@ -113,6 +113,7 @@ def make_server(store, token, port=0):
                             return
                         # Creation by UUID is idempotent; name is display only.
                         connection.execute('INSERT OR IGNORE INTO vaults VALUES (?, ?)', (vault, label))
+                        connection.commit()  # durable before acknowledging creation
                         self.reply(200)
                         return
                     if not connection.execute('SELECT 1 FROM vaults WHERE id=?', (vault,)).fetchone():

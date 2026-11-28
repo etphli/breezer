@@ -51,3 +51,16 @@ test('the list follows the fingers until the space switches', () => {
   assert.ok(results[2].offset < 0 && results[2].offset > -12);
   assert.equal(results.find(r => r.step).offset, 0);
 });
+
+test('turning from vertical to horizontal keeps the horizontal distance that made the turn', () => {
+  const horizontal = [[14, 0], [14, 0], [14, 0]];
+  assert.deepEqual(run(horizontal).steps, [1]);
+  assert.deepEqual(run([[0, 8], ...horizontal]).steps, [1], 'the same 42 px switches after a vertical start');
+  assert.deepEqual(run([[0, 8], ...horizontal.map(([x, y]) => [-x, y])]).steps, [-1], 'and keeps its sign');
+});
+
+test('mostly vertical movement after a horizontal start never switches spaces', () => {
+  const mostlyVertical = [[6, 0], ...Array.from({ length: 6 }, () => [6, 10])];
+  assert.deepEqual(run(mostlyVertical).steps, []);
+  assert.deepEqual(run([[6, 0], ...Array.from({ length: 6 }, () => [-6, 10])]).steps, []);
+});

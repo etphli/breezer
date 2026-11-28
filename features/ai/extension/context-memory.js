@@ -22,7 +22,7 @@ export function safeSite(value) {
   if (typeof value !== 'string' || value.length > 253) return null;
   const site = value.trim().toLowerCase();
   if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(site)
-      || /\.(?:local|localhost|internal|test|onion|invalid)$/.test(site) || sensitive.test(site)) return null;
+      || /\.(?:local|localhost|internal|test|onion|invalid|arpa)$/.test(site) || sensitive.test(site)) return null;
   return site;
 }
 
@@ -30,7 +30,9 @@ function observedSite(tab) {
   if (tab?.active !== true || tab.incognito !== false || typeof tab.url !== 'string' || tab.url.length > 8192) return null;
   try {
     const url = new URL(tab.url);
-    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || sensitive.test(decodeURIComponent(url.pathname))) return null;
+    // Hash routers (#/login, #!/login) carry the route in the fragment.
+    const route = /^#!?\//.test(url.hash) ? url.hash.replace(/^#!?/, '').split('?')[0] : '';
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || sensitive.test(decodeURIComponent(url.pathname + route))) return null;
     return safeSite(url.hostname);
   } catch { return null; }
 }

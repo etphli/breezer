@@ -4,7 +4,7 @@ import { localStorageChanges } from './storage-events.js';
 // breezerProfile (the assistant's profile), and the Organato key through the
 // background helper, which keeps it in Keychain. This page stores only its progress.
 import { APPEARANCE_REV_KEY, TONES, TONE_NAMES, normalizeAppearance, validateAppearancePatch } from './workspace-store.js';
-import { SETUP_KEY, STEPS, normalizeSetup } from './setup-state.js';
+import { SETUP_KEY, STEPS, normalizeSetup, saveSetup } from './setup-state.js';
 import { createPasswordActions } from './passwords.js';
 import { HAS_NATIVE_HELPER, PLATFORM } from './platform.js';
 
@@ -439,7 +439,9 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
     if (focus) (step === 'you' ? nameInput : section.querySelector('h1')).focus({ preventScroll: true });
     if (!setup.completed && setup.step !== step) {
       setup = { ...setup, step };
-      void local.set({ [SETUP_KEY]: { step, completed: false } }).catch(() => {});
+      void saveSetup(local, { step, completed: false })
+        .then((saved) => { if (saved.completed) setup = saved; })
+        .catch(() => {});
     }
   }
 
@@ -447,10 +449,18 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
     $('wl-next').disabled = true;
     $('wl-skip').disabled = true;
     await writes;
-    const values = { [SETUP_KEY]: { step: 'done', completed: true, skipped } };
-    if (!skipped) values[IMPORT_CARD_KEY] = { dismissed: true };
-    await local.set(values).catch(() => {});
-    setup = normalizeSetup(values[SETUP_KEY]);
+    try {
+      setup = await saveSetup(local, { step: 'done', completed: true, skipped }, skipped ? {} : { [IMPORT_CARD_KEY]: { dismissed: true } });
+    } catch (failure) {
+      // Leaving now would bring the guide back next time; stay and say so.
+      const note = $('wl-bridge-note');
+      note.textContent = `Couldn’t save your setup. ${errorText(failure)} Try again.`;
+      note.hidden = false;
+      $('wl-next').disabled = false;
+      $('wl-skip').disabled = false;
+      $(skipped ? 'wl-skip' : 'wl-next').focus({ preventScroll: true });
+      return null;
+    }
     // Turn this tab into a new tab, so closing setup never closes the only window.
     try {
       const current = await api.tabs?.getCurrent?.();
@@ -460,7 +470,15 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
     return 'page';
   }
 
+  // One step at a time: a second Enter while the name saves must not skip a step.
+  let advancing = false;
   async function next() {
+    if (advancing) return;
+    advancing = true;
+    try { await advance(); } finally { advancing = false; }
+  }
+
+  async function advance() {
     const step = steps[index];
     if (step === 'you' && !(await saveName())) return;
     if (step === 'tour' && slide < tourSlides(appearance.layout).length - 1) {

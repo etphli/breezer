@@ -50,10 +50,15 @@ def apply(source, plan_path, packet):
     if not plan_backup.exists():
         replace_bytes(plan_backup, plan_path.read_bytes())
     for target, replacement, record, update in migrations:
+        # Recheck just before writing: a source edit after validation is preserved.
+        current = target.read_bytes()
+        digest = hashlib.sha256(current).hexdigest()
+        if digest not in (update['before'], update['after']):
+            raise ValueError('Source changed during update; preserve and inspect: ' + target.relative_to(source).as_posix())
         backup = target.with_suffix(target.suffix + '.before-memory-update.bak')
-        if not backup.exists() and sha(target) == update['before']:
-            replace_bytes(backup, target.read_bytes())
-        if sha(target) != update['after']:
+        if not backup.exists() and digest == update['before']:
+            replace_bytes(backup, current)
+        if digest != update['after']:
             replace_bytes(target, replacement)
         record['after'] = update['after']
     content = (json.dumps(plan, indent=2) + '\n').encode()

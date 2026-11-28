@@ -9,6 +9,8 @@ export function pageContext(operation, args = {}) {
     const style = getComputedStyle(el);
     return el.isConnected && rect.width > 0 && rect.height > 0 && style.visibility === 'visible' && style.display !== 'none' && Number(style.opacity) !== 0 && (!el.checkVisibility || el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }));
   };
+  // Input at an embedded frame lands in a document this world cannot inspect.
+  const frameElement = el => Boolean(el?.matches('iframe,frame,object,embed'));
   const docsPage = location.origin === 'https://docs.google.com' && /^\/document\/(?:u\/\d+\/)?d\/[^/]+\/edit(?:\/|$)/.test(location.pathname);
   const docsEditor = el => docsPage && el?.matches('.kix-appview-editor') && visible(el) && el.querySelector('canvas');
   const clearEditor = () => {
@@ -57,8 +59,13 @@ export function pageContext(operation, args = {}) {
     host.dataset.breezerAi = 'redaction';
     host.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none';
     const shadow = host.attachShadow({ mode: 'closed' });
+    // The mask paints in the ordinary stacking order, under the top layer.
+    const topLayer = el => {
+      try { return Boolean(el.closest('dialog:modal,:popover-open,:fullscreen')); } catch { return true; }
+    };
     for (const el of document.querySelectorAll('input,textarea,[contenteditable="true"],iframe,frame')) {
       if ((!sensitive(el) && !el.matches('iframe,frame')) || !visible(el)) continue;
+      if (topLayer(el)) return { ok: false, reason: 'top-layer' };
       const rect = el.getBoundingClientRect();
       const mask = document.createElement('div');
       mask.style.cssText = `position:fixed;left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px;background:#172033;border-radius:3px`;
@@ -166,7 +173,7 @@ export function pageContext(operation, args = {}) {
     // Docs uses a hit layer above its painted canvas. Only the recognized editor
     // on an HTTPS document edit URL can use that layer as a coordinate target.
     const editor = hit?.closest('.kix-appview-editor');
-    if (!hit || (hit.tagName !== 'CANVAS' && !docsEditor(editor)) || !visible(hit) || sensitive(hit) || hit.closest('[data-breezer-ai],input,textarea,[contenteditable]')) throw new Error('Coordinate input requires a visible, uncovered canvas in the main page. Use element IDs for other controls.');
+    if (!hit || frameElement(hit) || (hit.tagName !== 'CANVAS' && !docsEditor(editor)) || !visible(hit) || sensitive(hit) || hit.closest('[data-breezer-ai],input,textarea,[contenteditable]')) throw new Error('Coordinate input requires a visible, uncovered canvas in the main page. Use element IDs for other controls.');
     return { x, y };
   }
   if (operation === 'snapshot') {
@@ -178,7 +185,7 @@ export function pageContext(operation, args = {}) {
     for (let index = editorRoot ? -1 : 0; index < candidates.length && elements.length < 180; index++) {
       const el = index < 0 ? editorRoot : candidates[index];
       if (index >= 0 && el === editorRoot) continue;
-      if (!visible(el) || sensitive(el) || el.closest('[data-breezer-ai]')) continue;
+      if (frameElement(el) || !visible(el) || sensitive(el) || el.closest('[data-breezer-ai]')) continue;
       const editor = el.closest('.kix-appview-editor');
       if (editor && docsEditor(editor) && el !== editor) continue;
       if (el.matches('.kix-appview-editor') && !docsEditor(el)) continue;
@@ -228,7 +235,7 @@ export function pageContext(operation, args = {}) {
         const x = (left + right) / 2;
         const y = (top + bottom) / 2;
         const hit = document.elementFromPoint(x, y);
-        if (hit && el.contains(hit) && !hit.closest('[data-breezer-ai],input,textarea,select,button,[contenteditable],[role="button"],[role="menuitem"]') && !sensitive(hit)) return { x, y };
+        if (hit && el.contains(hit) && !frameElement(hit) && !hit.closest('[data-breezer-ai],input,textarea,select,button,[contenteditable],[role="button"],[role="menuitem"]') && !sensitive(hit)) return { x, y };
       }
       throw new Error('No document page is visible to click. Scroll to the page or place the cursor yourself.');
     }
@@ -236,6 +243,7 @@ export function pageContext(operation, args = {}) {
     const y = Math.max(0, Math.min(innerHeight - 1, rect.top + rect.height / 2));
     const hit = document.elementFromPoint(x, y);
     if (!(hit === el || el.contains(hit))) throw new Error('This element is covered or outside the visible page.');
+    if (frameElement(hit)) throw new Error('This element is inside an embedded frame. Browser control works only in the main page.');
     return { x, y };
   }
   if (operation === 'check-focus' || operation === 'select-content') {

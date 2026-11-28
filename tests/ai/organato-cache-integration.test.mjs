@@ -161,7 +161,8 @@ test('page supplied identity cannot select a cache account',async t=>{
 test('private cache-owner timeout settles after page closes and next read recovers',async t=>{
  const h=await fixture(t);await h.state({defer:true});const timeouts=[];const original=setTimeout;
  // Restore even on assertion failure; use real clearTimeout for every intercepted timer.
- const timers=[];globalThis.setTimeout=(fn,ms,...args)=>{const id=original(fn,ms,...args);if(ms===65000){timeouts.push(fn);timers.push(id)}return id};
+ // New Tab Organato stages share one 60 s budget, so their timers start just under 60 s.
+ const timers=[];globalThis.setTimeout=(fn,ms,...args)=>{const id=original(fn,ms,...args);if(ms>55000&&ms<=60000){timeouts.push(fn);timers.push(id)}return id};
  const p=h.open();p.postMessage({id:'closing',type:'view'});
  try{await until(()=>h.fetches.length===1);p.disconnect();assert.ok(timeouts.length>=2);timeouts.at(-1)();await tick();}
  finally{globalThis.setTimeout=original;for(const timer of timers)clearTimeout(timer);}

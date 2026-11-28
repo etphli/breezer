@@ -45,3 +45,29 @@ test('search ranks titles above keywords and descriptions, and every word must m
   const groups = groupResults(rankEntries(entries, 'size'));
   assert.deepEqual(groups.map((group) => group.label), ['Appearance', 'Layout']);
 });
+
+test('Enter during IME composition stays with the input method and does not open a result', async () => {
+  const { createDom, event, userType } = await import('./settings-dom.mjs');
+  const { mountSettingsNav } = await import(process.env.BREEZER_SETTINGS_NAV_MODULE || '../../features/ai/extension/settings-nav.js');
+  const dom = createDom(html);
+  Object.assign(globalThis, dom.globals);
+  const loc = { hash: '#/settings' };
+  mountSettingsNav({ api: {}, document: dom.document, location: loc });
+  const search = dom.document.getElementById('settings-search');
+  userType(search, 'privacy');
+  const results = [...dom.document.getElementById('settings-results').querySelectorAll('[role="option"]')];
+  assert.ok(results.length > 0, 'the query has results');
+  let opened = 0;
+  for (const option of results) option.click = () => { opened += 1; };
+  for (const init of [{ key: 'Enter', isComposing: true }, { key: 'Enter', keyCode: 229 }, { key: 'Escape', isComposing: true }, { key: 'ArrowDown', keyCode: 229 }]) {
+    const keydown = event('keydown', init);
+    search.dispatchEvent(keydown);
+    assert.equal(keydown.defaultPrevented, false, JSON.stringify(init));
+  }
+  assert.equal(opened, 0);
+  assert.equal(search.value, 'privacy');
+  const enter = event('keydown', { key: 'Enter' });
+  search.dispatchEvent(enter);
+  assert.equal(enter.defaultPrevented, true);
+  assert.equal(opened, 1, 'a plain Enter still opens the active result');
+});

@@ -185,6 +185,12 @@ function createOrganatoTransport(api) {
 
 // The host rejects a chat whose history has any entry over 100,000 characters.
 // Keep the end of a long entry, where a reply's conclusion usually is.
+// The page a Send shared, ignoring the in-page fragment.
+const pageIdentity = value => {
+  try { const url = new URL(value); if (!['http:', 'https:'].includes(url.protocol)) return undefined; url.hash = ''; return url.href; } catch { return undefined; }
+};
+// Below newtab.js REQUEST_TIMEOUT_MS (65 s), leaving time to post the fallback view.
+const NEWTAB_ORGANATO_BUDGET_MS = 60_000;
 const HISTORY_ENTRY_LIMIT = 100_000;
 const HISTORY_TRUNCATED = '[Earlier part of this message truncated.]\n';
 export function capHistoryEntry(item) {
@@ -368,9 +374,9 @@ export function installBackground(api) {
     if (settings && !HAS_NATIVE_HELPER) return;
     if (url.href !== api.runtime.getURL(settings ? 'workspace.html' : 'newtab.html')) return;
     let closed = false, revision = 0, readerController;
-    const ask = (type, values = {}, progress) => closed
+    const ask = (type, values = {}, progress, timeoutMs = settings ? 90000 : 65000) => closed
       ? Promise.reject(new Error('Closed'))
-      : organato.ask(port, type, values, progress, settings ? 90000 : 65000);
+      : organato.ask(port, type, values, progress, timeoutMs);
     const remember = value => { if (value && typeof value === 'object') void saveOrganatoSwitches(api, value); return value; };
     port.onMessage.addListener(message => {
       void (async () => {
@@ -385,6 +391,10 @@ export function installBackground(api) {
           try { value = remember(await ask(message.type === 'view' ? 'organato-view' : 'organato-configure', { settings: message.settings }, stage => { if (!closed) port.postMessage({ type: 'progress', id: message.id, stage }); })); } finally { release?.(); }
         } else {
           if (!['view', 'refresh'].includes(message.type)) throw new Error('Unknown new-tab action.');
+          // The New Tab page gives up after one 65 s deadline, so every Organato
+          // stage shares one shorter budget and the fallback still reaches it.
+          const deadline = Date.now() + NEWTAB_ORGANATO_BUDGET_MS;
+          const remaining = () => Math.max(0, deadline - Date.now());
           // Saved master-off always skips the helper; dashboard-off does so except on refresh.
           // Settings and setup own the saved copy; a new tab only fills it in once
           // (profiles from before it existed), so a slow read never overwrites a newer choice.
@@ -401,7 +411,7 @@ export function installBackground(api) {
           let config;
           const refresh = message.refresh === true || message.type === 'refresh';
           const getConfig = () => saved?.enabled === false || (!refresh && saved?.dashboardEnabled === false)
-            ? Promise.resolve(saved) : ask('organato-view', { dashboardCache: 1 });
+            ? Promise.resolve(saved) : ask('organato-view', { dashboardCache: 1 }, undefined, remaining());
           try { config = await getConfig(); } catch (error) {
             dashboardCache.invalidate();
             const topSites = await sites.catch(() => []);
@@ -436,11 +446,11 @@ export function installBackground(api) {
               const fingerprint = config.cacheCapability === 1 && /^[a-f0-9]{64}$/.test(config.fingerprint || '') ? config.fingerprint : null;
               if (!fingerprint) {
                 dashboardCache.invalidate();
-                return { value: await ask('organato-list', { refresh }) };
+                return { value: await ask('organato-list', { refresh }, undefined, remaining()) };
               }
               try {
                 const loading = dashboardCache.load({ fingerprint, refresh: refresh && attempt === 0, onCached: progress, active, signal: readerSignal, fetch: async onCached => {
-                  const result = await organato.ask(cacheOwner, 'organato-list', { refresh, dashboardIdentity: fingerprint }, onCached, 65000);
+                  const result = await organato.ask(cacheOwner, 'organato-list', { refresh, dashboardIdentity: fingerprint }, onCached, remaining());
                   if (result?.fingerprint !== fingerprint) { const error = new Error('Organato context changed.'); error.code = 'DASHBOARD_CHANGED'; throw error; }
                   return result;
                 } });
@@ -633,7 +643,7 @@ export function installBackground(api) {
               }
               run.themeProposal = { name, theme, colorMode, ...(html === undefined ? {} : { html }), ...(imageAttachment === undefined ? {} : { imageAttachment }) };
               response.result = { staged: true, name, applied: false };
-            } else if (message.name === 'browser_snapshot' && !run.control && run.includeContext && run.tab) response.result = await tools.snapshot(run.tab, null, true, () => current(run));
+            } else if (message.name === 'browser_snapshot' && !run.control && run.includeContext && run.tab) response.result = await tools.snapshot(run.tab, null, true, () => current(run), run.origin);
             else {
               if (!run.session || !run.control) throw new Error('Browser control is off. Enable it before sending a request.');
               response.result = await tools.execute(run.session, message.name, message.args);
@@ -745,15 +755,20 @@ export function installBackground(api) {
       } else if (run.includeContext) {
         const tab = await currentPage(panel);
         if (Number.isInteger(message.tabId) && tab?.id !== message.tabId) throw new Error('The active page changed before it could be shared. Send again from the page you want to share.');
+        // Consent covers the page the panel showed. A redirect since then needs a new Send.
+        const shownPage = Number.isInteger(message.tabId) ? pageIdentity(message.pageUrl) : undefined;
+        if (Number.isInteger(message.tabId) && (!shownPage || shownPage !== pageIdentity(tab.url))) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
         run.tab = tab;
+        run.origin = new URL(tab.url).origin;
         ensureActive(run);
         if (run.control) {
           run.session = await tools.start(run.id, tab, () => current(run) && !panel.closed, session => { run.session = session; });
           ensureActive(run);
           post(panel.port, { type: 'activity', id: run.id, active: true, label: 'Taking action' });
         }
-        context = await tools.snapshot(tab, run.session, true, () => current(run));
+        context = await tools.snapshot(tab, run.session, true, () => current(run), run.control ? undefined : run.origin);
         ensureActive(run);
+        if (shownPage && pageIdentity(context.url) !== shownPage) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
       }
       const personal = await readExperiments(api);
       // Sidebar chats are kept only where Recent conversations can reopen them.

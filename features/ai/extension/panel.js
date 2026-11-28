@@ -989,6 +989,8 @@ async function send(automatic = false) {
   const includeContext = !fullChat && !browserTask && !research.size && state.includeContext;
   const control = !fullChat && !browserTask && !research.size && state.control;
   const tabId = state.page?.tabId;
+  // Consent covers the page the chip shows, not whatever this tab loads next.
+  const pageUrl = state.page?.pdf ? undefined : state.page?.url;
   const text = $('prompt').value.trim() || (state.attachments.length ? 'Review the attached files.' : '');
   const selected = selectedModel();
   if (text && !selected) {
@@ -1090,7 +1092,7 @@ async function send(automatic = false) {
     ...(selected.provider.id === 'codex' ? { speed: settings.speed } : {}),
     message: text, attachments: userMessage.attachments, history, profile: state.profile,
     contextTitle: userMessage.contextTitle, includeContext, control,
-    ...(includeContext || control ? { tabId } : {}),
+    ...(includeContext || control ? { tabId, ...(pageUrl ? { pageUrl } : {}) } : {}),
     ...(browserTask ? { browserTask } : {}),
     ...(sources ? { researchSources: sources } : {}),
     ...(pdfView ? { pdfView } : {}),
@@ -1514,6 +1516,8 @@ document.addEventListener('click', (event) => {
 });
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
+    // A native dialog handles its own Escape; it must not also stop the reply.
+    if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
     if (!$('model-menu').hidden) dismissModelMenu();
     else if (state.running) stop();
   }

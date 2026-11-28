@@ -119,8 +119,12 @@ class ProviderTransport final : public syncer::SyncVaultTransport {
     auto reply = base::MakeRefCounted<Reply>();
     ui_->PostTask(FROM_HERE, base::BindOnce(
         [](base::WeakPtr<Service> service, std::string provider,
+           std::shared_ptr<std::atomic<bool>> active,
            scoped_refptr<Reply> reply, Request request) {
-          if (reply->abandoned.load() || !service || service->selected_provider_id() != provider) {
+          // `active` is cleared on UI when setup aborts or the transport ends,
+          // so a request queued before that never dispatches after it.
+          if (reply->abandoned.load() || (active && !active->load()) || !service ||
+              service->selected_provider_id() != provider) {
             reply->ready.Signal();
             return;
           }
@@ -131,7 +135,7 @@ class ProviderTransport final : public syncer::SyncVaultTransport {
               }, reply));
           reply->request_id.store(request_id);
           if (reply->abandoned.load()) service->CancelRequest(request_id);
-        }, service_, provider_, reply, std::move(request)));
+        }, service_, provider_, active_, reply, std::move(request)));
     const auto abandon = [&] {
       reply->abandoned.store(true);
       ui_->PostTask(FROM_HERE, base::BindOnce(

@@ -64,3 +64,39 @@ test('buckets saved with UTC day numbers move to their local day without losing 
   const merged = run('America/Los_Angeles', [[2026, 11, 28, 12]], { ...base, buckets: [legacy('2026-11-27T20:00:00Z'), legacy('2026-11-28T02:00:00Z')] });
   assert.deepEqual(merged.habits, [{ site: 'docs.example.org', observations: 7, days: 2 }]);
 });
+
+const { ContextMemory, CONTEXT_KEY, safeSite } = await import(moduleUrl);
+const { validateContextSummary } = await import(new URL('../../features/ai/host/context-summary.mjs', import.meta.url).href);
+const memoryStorage = (initial = {}) => {
+  const data = structuredClone(initial);
+  return { data, async get(k) { return k in data ? { [k]: structuredClone(data[k]) } : {}; }, async set(v) { Object.assign(data, structuredClone(v)); } };
+};
+
+test('private .home.arpa hostnames are refused by memory, normalization and the host validator', async () => {
+  for (const site of ['router.home.arpa', 'home.arpa', 'nas.lan.home.arpa']) assert.equal(safeSite(site), null, site);
+  const memory = new ContextMemory(memoryStorage());
+  await assert.rejects(memory.configure({ enabled: true, sites: ['router.home.arpa'] }), /public site names/);
+  // Entries saved by an earlier build are dropped on the next read.
+  const now = Date.now();
+  const storage = memoryStorage({ [CONTEXT_KEY]: { version: 1, enabled: true, providerConsent: true, lastSummary: null,
+    sites: ['router.home.arpa', 'docs.example.org'],
+    buckets: [{ site: 'router.home.arpa', day: Math.round(now / 86_400_000), observations: 3, lastSlot: Math.floor(now / 1_800_000) }] } });
+  const view = await new ContextMemory(storage, { now: () => now }).view();
+  assert.deepEqual(view.sites, ['docs.example.org']);
+  assert.deepEqual(storage.data[CONTEXT_KEY].sites, ['docs.example.org']);
+  assert.deepEqual(storage.data[CONTEXT_KEY].buckets, []);
+  assert.throws(() => validateContextSummary({ type: 'context-summary', id: 'r4', consent: true, model: 'gpt-6-luna',
+    payload: { version: 1, retentionDays: 7, sites: [{ site: 'router.home.arpa', observations: 3, days: 1 }] } }), /public site aggregates/);
+});
+
+test('hash-router sensitive routes are not recorded', async () => {
+  const memory = new ContextMemory(memoryStorage());
+  await memory.configure({ enabled: true, sites: ['docs.example.org'] });
+  const tab = url => ({ active: true, incognito: false, url });
+  for (const url of ['https://docs.example.org/#/login', 'https://docs.example.org/#!/account/settings', 'https://docs.example.org/app/#/Sign-In?next=1']) {
+    assert.equal(await memory.observe(tab(url), { isPermitted: () => true }), false, url);
+  }
+  assert.deepEqual((await memory.view()).habits, []);
+  // Ordinary fragments and non-sensitive hash routes still count.
+  assert.equal(await memory.observe(tab('https://docs.example.org/guide#/intro'), { isPermitted: () => true }), true);
+});

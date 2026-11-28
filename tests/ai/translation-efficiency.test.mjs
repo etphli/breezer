@@ -7,8 +7,9 @@ const source = readFileSync(new URL('../../features/ai/extension/translation-con
 // An optional captured source permits differential checks against the actual pre-edit file.
 const before = process.env.TRANSLATION_WORK_BEFORE
   ? readFileSync(process.env.TRANSLATION_WORK_BEFORE, 'utf8')
-  : source.replace('if ((record && node.data === record.translated) || !allowed(node)) continue;',
-    'if (!allowed(node) || (record && node.data === record.translated)) continue;');
+  : source.replace('if ((record && node.data === record.translated) || skippedNodes.has(node) || !allowed(node)) continue;',
+    'if (!allowed(node) || (record && node.data === record.translated) || skippedNodes.has(node)) continue;');
+assert.notEqual(before, source, 'the differential baseline must differ from the current source');
 const event = () => {
   const listeners = new Set();
   return { addListener: f => listeners.add(f), removeListener: f => listeners.delete(f),
@@ -19,12 +20,12 @@ function fixture(code, count = 1) {
   const nodes = [], messages = [], timers = new Map(), intervals = new Map(), hooks = new Map(), references = [];
   const counts = { rects: 0, styles: 0, derefs: 0 };
   let serial = 0, observer, observing = false, automatic = true;
-  const root = { index: -1 }, location = { href: 'https://fixture.invalid/' }, onConnect = event();
+  const root = { index: -1, contains: node => node === root || (nodes.includes(node) && node.isConnected) }, location = { href: 'https://fixture.invalid/' }, onConnect = event();
   function append(data = 'a', options = {}) {
     const node = { index: nodes.length, data, isConnected: true, visible: true, excluded: false,
       previousSibling: nodes.at(-1) || null, parentNode: root, ...options };
     node.parentElement = { node, closest: () => node.excluded ? {} : null,
-      getClientRects: () => { counts.rects++; return node.visible ? [1] : []; } };
+      checkVisibility: () => { counts.rects++; return node.visible && (node.visibility || 'visible') === 'visible'; } };
     nodes.push(node); return node;
   }
   for (let i = 0; i < count; i++) append();
@@ -36,14 +37,14 @@ function fixture(code, count = 1) {
   vm.runInNewContext(code, {
     chrome: { runtime: { onConnect } }, location,
     document: { body: root, documentElement: root, contentType: 'text/html', createTreeWalker() {
-      return { currentNode: root, nextNode() {
+      return { root, currentNode: root, nextNode() {
         for (let i = this.currentNode.index + 1; i < nodes.length; i++) {
           if (nodes[i].isConnected) return this.currentNode = nodes[i];
         }
         return null;
       } };
     } }, NodeFilter: { SHOW_TEXT: 4 },
-    getComputedStyle: parent => { counts.styles++; return { visibility: parent.node.visibility || 'visible' }; },
+    getComputedStyle: parent => { counts.styles++; return { display: 'block', visibility: parent.node.visibility || 'visible' }; },
     // Controllable weak-reference results simulate collection; this does not measure real GC.
     WeakRef: class { constructor(node) { this.value = node; references.push(this); }
       deref() { counts.derefs++; return this.value; } },
@@ -136,7 +137,7 @@ test('cancel, invalid reply, provider failure, pending site edits and retry matc
   }
 });
 
-test('detach/reattach before a scan retains Restore, but detachment across a scan prunes the record', async () => {
+test('detach/reattach before or across a scan retains Restore', async () => {
   for (const scanWhileDetached of [false, true]) {
     await differential(async h => {
       h.start(); await h.step(); assert.equal(h.nodes[0].data, 'Ta');
@@ -144,7 +145,7 @@ test('detach/reattach before a scan retains Restore, but detachment across a sca
       if (scanWhileDetached) await h.step();
       h.nodes[0].isConnected = true;
       h.command('restore');
-      assert.equal(h.nodes[0].data, scanWhileDetached ? 'Ta' : 'a');
+      assert.equal(h.nodes[0].data, 'a');
     }, 96);
   }
 });
@@ -176,19 +177,6 @@ test('long Unicode chunks, input bounds and output limit behavior match the old 
     assert.equal(h.nodes[0].data, 'a');
     assert.ok(h.messages.some(m => m.state === 'error' && m.message.includes('limit')));
   });
-});
-
-test('completion-only pruning is rejected because detach/reattach changes Restore', async () => {
-  const candidate = source.replace('for (const reference of translatedNodes) {\n      const node = reference.deref();',
-    'if (!node) for (const reference of translatedNodes) {\n      const node = reference.deref();');
-  assert.notEqual(candidate, source);
-  const results = [];
-  for (const code of [before, source, candidate]) {
-    const h = fixture(code, 96); h.start(); await h.step();
-    h.nodes[0].isConnected = false; await h.step();
-    h.nodes[0].isConnected = true; h.command('restore'); results.push(h.nodes[0].data);
-  }
-  assert.deepEqual(results, ['Ta', 'Ta', 'a']);
 });
 
 test('privacy and visibility are rechecked before writing an in-flight response', async () => {

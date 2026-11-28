@@ -97,7 +97,8 @@ export function mountPasswords({ container, api = globalThis.chrome, onOpened = 
   };
   row('Saved passwords', 'View, edit and delete. Your device may ask you to authenticate.', button('Open password manager', 'manager'));
   row('Password preferences', 'Autofill, saving and password import.', button('Password settings', 'settings'));
-  row('Passkeys', 'Check passkey support on this device.', button('Check passkey availability', 'passkeys'));
+  // The Windows build omits chrome://settings/passkeys.
+  if (PLATFORM !== 'windows') row('Passkeys', 'Check passkey support on this device.', button('Check passkey availability', 'passkeys'));
   section.append(group);
   const passkeyDetails = node('details', '', 'setting-details');
   passkeyDetails.append(node('summary', 'About passkeys'));
