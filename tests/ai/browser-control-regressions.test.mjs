@@ -160,6 +160,38 @@ for (const [label, name, args, trigger] of [
   });
 }
 
+test('R3: input stops when Chrome reports a new document after the last document check', async () => {
+  const fake = fakeChrome();
+  const tools = new BrowserTools(fake.api);
+  const execute = fake.api.scripting.executeScript;
+  fake.api.scripting.executeScript = async options => options.args?.[0] === 'scroll-point' ? [{ result: { x: 120, y: 120 } }] : execute(options);
+  const send = fake.api.debugger.sendCommand;
+  fake.api.debugger.sendCommand = async (target, method, params) => {
+    const result = await send(target, method, params);
+    // The exact-point recheck runs last; the page navigates right after it.
+    if (method === 'Runtime.callFunctionOn' && params.arguments[0].value === 'scroll-point' && params.arguments[1].value.x !== undefined) {
+      tools.debuggerEvent({ tabId: fake.tab.id }, 'Runtime.executionContextsCleared', {});
+    }
+    return result;
+  };
+  tools.authorize(fake.tab);
+  const session = await tools.start('late-navigation', fake.tab);
+  try {
+    await assert.rejects(tools.execute(session, 'browser_scroll', { direction: 'down' }), /page changed/i);
+    assert.equal(fake.calls.filter(call => call[0] === 'input' && call[3]?.type === 'mouseWheel').length, 0);
+  } finally { await tools.stop(); }
+});
+
+test('R6: a frame that moves under the scroll point before dispatch stops the scroll', () => {
+  const frame = element({ tagName: 'IFRAME', matches: selector => selector.includes('iframe') });
+  const page = element({ tagName: 'DIV' });
+  const { world } = pageWorld();
+  world.document.elementFromPoint = () => page;
+  const point = invoke(world, 'scroll-point');
+  world.document.elementFromPoint = () => frame;
+  assert.throws(() => invoke(world, 'scroll-point', point), /Embedded content/);
+});
+
 // R7: a rejected tabs.update used to leave session.ready pending forever.
 test('R7: a rejected navigation settles readiness so later tools run', async () => {
   const fake = fakeChrome();
@@ -179,7 +211,7 @@ test('R7: a rejected navigation settles readiness so later tools run', async () 
 // R4 and R6 run the shipped isolated-world function against a small DOM double.
 function pageWorld({ fields = [], hit = null, rafs } = {}) {
   const appended = [];
-  const node = () => ({ style: {}, dataset: {}, attachShadow: () => ({ append() {} }), remove() {} });
+  const node = () => ({ style: {}, dataset: {}, isConnected: false, attachShadow: () => ({ append() {} }), remove() { this.isConnected = false; } });
   return {
     appended,
     world: vm.createContext({
@@ -189,7 +221,7 @@ function pageWorld({ fields = [], hit = null, rafs } = {}) {
       requestAnimationFrame: fn => { rafs?.push(fn); fn(); },
       setTimeout, clearTimeout, WeakRef,
       document: {
-        title: 'Page', body: {}, documentElement: { append: value => appended.push(value) },
+        title: 'Page', body: {}, documentElement: { append: value => { value.isConnected = true; appended.push(value); } },
         createElement: node, querySelectorAll: () => fields,
         createTreeWalker: () => ({ nextNode: () => false }), elementFromPoint: () => hit(),
       },
@@ -234,9 +266,12 @@ test('R4: without a confirmed mask the snapshot sends text only', async () => {
 
 test('R4: a field that enters the top layer after masking fails the post-capture check', async () => {
   const field = otpField(false);
-  const { world } = pageWorld({ fields: [field] });
+  const { world, appended } = pageWorld({ fields: [field] });
   assert.equal((await invoke(world, 'screenshot-mask')).ok, true);
   assert.equal(invoke(world, 'screenshot-mask-check').ok, true, 'an unchanged page keeps its screenshot');
+  appended[0].isConnected = false;
+  assert.equal(invoke(world, 'screenshot-mask-check').ok, false, 'a mask the page removed during capture covers nothing');
+  appended[0].isConnected = true;
   field.closest = selector => (/dialog|popover|fullscreen/.test(selector) ? {} : null);
   assert.equal(invoke(world, 'screenshot-mask-check').ok, false);
 });

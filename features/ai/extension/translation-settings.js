@@ -84,10 +84,21 @@ export async function mountTranslationSettings({ container, api }) {
     busy = true;
     updateControls();
     try {
-      prefs = await updateTranslationPreferences(api, current => ({ ...current, apiKey: '' }));
+      const shown = prefs;
+      prefs = await updateTranslationPreferences(api, current => {
+        // Another Settings window may have saved a different provider or key since this one loaded.
+        if (current.provider !== shown.provider || current.apiKey !== shown.apiKey) throw Object.assign(new Error('changed'), { current });
+        return { ...current, apiKey: '' };
+      });
       updateProviderHelp();
       status.textContent = 'Saved API key removed.';
-    } catch { status.textContent = 'Could not remove the saved key. Try again.'; }
+    } catch (error) {
+      if (error.current) {
+        prefs = error.current; provider.value = prefs.provider; key.value = '';
+        updateProviderHelp();
+        status.textContent = 'Translation settings changed in another window. Review them and try again.';
+      } else status.textContent = 'Could not remove the saved key. Try again.';
+    }
     finally { busy = false; updateControls(); }
   }, { signal: events.signal });
   save.addEventListener('click', async () => {

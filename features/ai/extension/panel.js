@@ -488,7 +488,7 @@ function setPage(page) {
   const render = (pdf) => {
     if (revision !== state.pageRevision) return;
     state.pageKnown = true;
-    state.page = pdf ? { tabId: page.tabId, title: 'Current PDF', pdf: true }
+    state.page = pdf ? { tabId: page.tabId, title: 'Current PDF', pdf: true, url: page.url }
       : page?.url && /^https?:\/\//i.test(page.url) ? page : null;
     if (!state.page) {
       state.includeContext = false;

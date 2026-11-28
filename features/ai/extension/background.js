@@ -186,6 +186,9 @@ function createOrganatoTransport(api) {
 // The host rejects a chat whose history has any entry over 100,000 characters.
 // Keep the end of a long entry, where a reply's conclusion usually is.
 // The page a Send shared, ignoring the in-page fragment.
+const sameDocument = (shown, current) => {
+  try { const a = new URL(shown), b = new URL(current); a.hash = b.hash = ''; return a.href === b.href; } catch { return false; }
+};
 const pageIdentity = value => {
   try { const url = new URL(value); if (!['http:', 'https:'].includes(url.protocol)) return undefined; url.hash = ''; return url.href; } catch { return undefined; }
 };
@@ -759,9 +762,8 @@ export function installBackground(api) {
         if (active?.id !== message.tabId || active.incognito !== false) {
           throw new Error('The active PDF tab changed before sending.');
         }
-        // The PDF must still be the document the page chip showed.
-        const shownPdf = pageIdentity(message.pageUrl);
-        if (shownPdf && shownPdf !== pageIdentity(active.url)) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
+        // The PDF must still be the document the page chip showed, local files included.
+        if (!sameDocument(message.pageUrl, active.url)) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
         context = { kind: 'pdf-view', screenshot: pdfView };
       } else if (run.includeContext) {
         const tab = await currentPage(panel);

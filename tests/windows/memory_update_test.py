@@ -246,11 +246,11 @@ class MemoryUpdateTest(unittest.TestCase):
 
     def test_packet_mutation_after_preflight_cannot_replace_validated_bytes(self):
         replace = migration.replace_bytes
-        def mutate_packet(path, content):
+        def mutate_packet(path, content, **options):
             if path == self.plan.with_suffix('.json.before-memory-update.bak'):
                 (self.packet / 'workspace-sync-model.js').write_text('concurrent packet edit')
                 self.native_packet.write_text('concurrent native packet edit')
-            replace(path, content)
+            replace(path, content, **options)
         with patch.object(migration, 'replace_bytes', side_effect=mutate_packet):
             self.apply()
         target = self.target.with_name('workspace-sync-model.js')

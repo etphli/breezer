@@ -69,6 +69,17 @@ class StagingLinkTest(unittest.TestCase):
                 stage_breezer_ai.stage(root / stage_breezer_ai.GN_PAYLOAD_DIRECTORY, self.work / 'cache', root=root)
         self.assertEqual(list(unrelated.iterdir()), [])
 
+    def test_linked_source_root_is_refused(self):
+        real = self.work / 'real-source'
+        (real / 'components').mkdir(parents=True)
+        root = self.work / 'source-link'
+        root.symlink_to(real, target_is_directory=True)
+        with patch.object(stage_breezer_ai, 'FEATURE', self.feature), \
+             patch.object(stage_breezer_ai, 'download_runtime', return_value=self.archive):
+            with self.assertRaisesRegex(ValueError, 'linked path'):
+                stage_breezer_ai.stage(root / stage_breezer_ai.GN_PAYLOAD_DIRECTORY, self.work / 'cache', root=root)
+        self.assertFalse((real / stage_breezer_ai.GN_PAYLOAD_DIRECTORY).exists())
+
     def test_unlinked_payload_still_stages(self):
         self.stage()
         self.assertEqual((self.output / stage_breezer_ai.NODE).read_bytes(), self.node)
@@ -111,16 +122,32 @@ class MemoryUpdateRaceTest(unittest.TestCase):
             edited = targets['workspace.js']
             replace = migration.replace_bytes
 
-            def edit_after_validation(path, content):
+            def edit_after_validation(path, content, **options):
                 if path == plan_path.with_suffix('.json.before-memory-update.bak'):
                     edited.write_text('user edit during update')
-                replace(path, content)
+                replace(path, content, **options)
 
             with patch.object(migration, 'replace_bytes', side_effect=edit_after_validation):
                 with self.assertRaisesRegex(ValueError, 'Source changed during update'):
                     migration.apply(root, plan_path, packet)
             self.assertEqual(edited.read_text(), 'user edit during update')
             self.assertEqual(json.loads(plan_path.read_text()), plan, 'pins are not advanced')
+
+            # An edit made while the replacement itself is written and synced is kept too.
+            edited.write_text('old workspace.js')
+            fsync = migration.os.fsync
+            triggered = []
+            def edit_during_sync(descriptor):
+                fsync(descriptor)
+                if not triggered and edited.with_suffix('.js.memory-update.tmp').exists():
+                    triggered.append(True)
+                    edited.write_text('user edit during sync')
+            with patch.object(migration.os, 'fsync', side_effect=edit_during_sync):
+                with self.assertRaisesRegex(ValueError, 'Source changed during update'):
+                    migration.apply(root, plan_path, packet)
+            self.assertTrue(triggered, 'the edit happened while the replacement was being synced')
+            self.assertEqual(edited.read_text(), 'user edit during sync')
+            self.assertEqual(json.loads(plan_path.read_text())['sourceChanges']['components/breezer_ai/workspace.js'], plan['sourceChanges']['components/breezer_ai/workspace.js'])
 
 
 class UnattendedLauncherTest(unittest.TestCase):

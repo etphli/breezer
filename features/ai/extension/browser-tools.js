@@ -94,9 +94,11 @@ export class BrowserTools {
     return this.activeTab(session);
   }
 
-  async protocol(session, method, params = {}, onResult = () => {}) {
+  async protocol(session, method, params = {}, onResult = () => {}, beforeSend) {
     await this.activeTab(session);
     this.assertSession(session);
+    // Last check before Chrome receives the command, after the final tab query.
+    if (beforeSend) await beforeSend();
     const pending = this.api.debugger.sendCommand({ tabId: session.tab.id }, method, params).then(result => { onResult(result); return result; });
     session.pending.add(pending);
     if (method === 'Page.addScriptToEvaluateOnNewDocument') session.installing = pending;
@@ -317,7 +319,7 @@ export class BrowserTools {
     if (!session || session.stopped || source.tabId !== session.tab.id) return;
     if (method === 'Runtime.executionContextCreated' && params.context?.name === CONTROL_WORLD && params.context.auxData?.frameId === session.mainFrameId) session.contextIds.add(params.context.id);
     else if (method === 'Runtime.executionContextDestroyed') session.contextIds.delete(params.executionContextId);
-    else if (method === 'Runtime.executionContextsCleared') { session.contextIds.clear(); session.world = null; }
+    else if (method === 'Runtime.executionContextsCleared') { session.contextIds.clear(); session.world = null; session.generation = (session.generation || 0) + 1; }
     else if (method === 'Runtime.bindingCalled' && params.name === STOP_BINDING && session.contextIds.has(params.executionContextId)) {
       try {
         const message = JSON.parse(params.payload);
@@ -325,11 +327,14 @@ export class BrowserTools {
         if (message.kind === 'ready') void this.injectControl(session, 'overlay-start', { sessionId: session.id }).catch(() => {});
         else void this.stop(session);
       } catch {}
-    } else if (method === 'Page.frameStartedLoading' && params.frameId === session.mainFrameId) this.navigationStarted(session);
+    } else if (method === 'Page.frameStartedLoading' && params.frameId === session.mainFrameId) {
+      session.generation = (session.generation || 0) + 1;
+      this.navigationStarted(session);
+    }
     else if (method === 'Page.loadEventFired') void this.navigationComplete(session);
   }
 
-  async command(session, method, params, focus = {}, documentKey) {
+  async command(session, method, params, focus = {}, documentKey, verify) {
     await this.check(session);
     try { await this.injectControl(session, 'control-check', { sessionId: session.id }); }
     catch (error) { await this.stop(session, error.message); throw error; }
@@ -337,7 +342,12 @@ export class BrowserTools {
     if (focus.focusId || focus.elementId) await this.injectControl(session, 'check-focus', focus);
     // Coordinates resolved in one document must not land in the next one.
     if (documentKey !== undefined && (await this.world(session)).documentKey !== documentKey) throw new Error('The page changed. Take a new snapshot.');
-    await this.protocol(session, method, params);
+    const generation = session.generation;
+    await verify?.();
+    // Checked again after protocol()'s final tab query, right before Chrome gets the input.
+    await this.protocol(session, method, params, undefined, documentKey === undefined ? undefined : () => {
+      if (session.generation !== generation) throw new Error('The page changed. Take a new snapshot.');
+    });
     await this.check(session);
   }
 
@@ -462,7 +472,9 @@ export class BrowserTools {
       const point = await this.injectControl(session, 'scroll-point');
       const documentKey = session.world?.documentKey;
       await this.injectControl(session, 'pointer', { sessionId: session.id, ...point });
-      await this.command(session, 'Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0, deltaY: Math.min(args.amount || 600, 3000) * (args.direction === 'up' ? -1 : 1) }, {}, documentKey);
+      // Recheck this exact point as close to dispatch as possible: a frame can move under it.
+      await this.command(session, 'Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0, deltaY: Math.min(args.amount || 600, 3000) * (args.direction === 'up' ? -1 : 1) }, {}, documentKey,
+        () => this.injectControl(session, 'scroll-point', point));
     } else if (name === 'browser_mouse') {
       await this.mouse(session, args);
     } else if (name === 'browser_key') {

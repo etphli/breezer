@@ -168,7 +168,7 @@ test('a captured PDF viewport reaches the provider as a read-only image without 
   port.onMessage.emit({ type: 'init', windowId: 3 });
   await tick();
   const screenshot = 'data:image/jpeg;base64,AA==';
-  const request = { ...chat, tabId: 7, includeContext: true, pdfView: screenshot };
+  const request = { ...chat, tabId: 7, includeContext: true, pdfView: screenshot, pageUrl: 'file:///disposable/private-sheet.pdf' };
   port.onMessage.emit(request);
   await tick();
   const native = fake.native.sent.at(-1);

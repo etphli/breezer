@@ -68,7 +68,7 @@ export function pageContext(operation, args = {}) {
   if (operation === 'screenshot-mask-check') {
     // A field that moved or entered the top layer during capture is not covered.
     const rects = maskTargets();
-    return { ok: Boolean(state.mask) && rects !== null && JSON.stringify(rects) === state.maskRects };
+    return { ok: Boolean(state.mask?.isConnected) && rects !== null && JSON.stringify(rects) === state.maskRects };
   }
   if (operation === 'screenshot-mask') {
     state.mask?.remove();
@@ -180,7 +180,9 @@ export function pageContext(operation, args = {}) {
     return focus;
   }
   if (operation === 'scroll-point') {
-    for (const [x, y] of [[120, 120], [innerWidth / 2, innerHeight / 2], [40, innerHeight - 40], [innerWidth - 40, innerHeight / 2]]) {
+    const points = Number.isFinite(args.x) && Number.isFinite(args.y) ? [[args.x, args.y]]
+      : [[120, 120], [innerWidth / 2, innerHeight / 2], [40, innerHeight - 40], [innerWidth - 40, innerHeight / 2]];
+    for (const [x, y] of points) {
       const point = { x: Math.floor(x), y: Math.floor(y) };
       if (point.x < 0 || point.y < 0 || point.x >= innerWidth || point.y >= innerHeight) continue;
       const hit = document.elementFromPoint(point.x, point.y);

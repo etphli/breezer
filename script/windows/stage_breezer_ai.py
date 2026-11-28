@@ -60,6 +60,8 @@ def stage(output, cache, root=None):
     With root, the directories from root down to output must not be links either.
     """
     if root is not None:
+        if linked(Path(root)):
+            raise ValueError(f"Refusing to stage through a linked path: {root}")
         check_destination(Path(root), Path(output).relative_to(root))
     lock = json.loads((FEATURE / "runtime.lock.json").read_text(encoding="utf-8"))
     distribution = lock["distributions"]["win-x64"]

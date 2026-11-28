@@ -45,7 +45,7 @@ function panelHarness() {
     selectedSettings = () => ({reasoning: '', speed: 'standard'});
     updateControls = () => {}; setModelMenu = () => {}; applyProfile = () => {}; revealPanel = () => {};
     ${keydown}
-    globalThis.api = {state, send};
+    globalThis.api = {state, send, setPage};
   `, context);
   const api = context.api;
   api.state.includeContext = false;
@@ -92,4 +92,18 @@ test('A PDF that replaced the web page the chip showed is not sent under the old
   h.state.includeContext = true;
   await h.start('Read this page');
   assert.equal(h.posts.some(message => message.type === 'chat'), false);
+});
+
+test('A PDF chip set by setPage sends the PDF URL so the worker can check the document', async () => {
+  const h = panelHarness();
+  h.chrome.breezerPrivate.isCurrentPdf = async () => true;
+  h.chrome.breezerPrivate.captureCurrentPdfContext = async () => ({ isPdf: true, imageDataUrl: 'data:image/jpeg;base64,AA==' });
+  h.setPage({ tabId: 7, url: 'file:///Users/me/report.pdf', title: 'report.pdf' });
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  assert.equal(h.state.page?.pdf, true);
+  h.state.includeContext = true;
+  await h.start('Summarize this PDF');
+  const chat = h.posts.find(message => message.type === 'chat');
+  assert.ok(chat?.pdfView);
+  assert.equal(chat.pageUrl, 'file:///Users/me/report.pdf');
 });
