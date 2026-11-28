@@ -288,8 +288,14 @@ test('real disposable Chromium extension: provider path, DOM identity, restore, 
   assert.equal(await settings.locator('#translation-key').inputValue(), '');
   await settings.locator('#translation-provider').selectOption('local');
   await settings.getByRole('button', { name: 'Save translation settings' }).click();
-  await settings.waitForFunction(async () => (await chrome.storage.local.get('translation.v1'))['translation.v1'].provider === 'local');
-  const saved = await worker.evaluate(async () => (await chrome.storage.local.get('translation.v1'))['translation.v1']);
+  // The save now re-reads under the settings lock; poll the worker's copy until it lands.
+  let saved;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    saved = await worker.evaluate(async () => (await chrome.storage.local.get('translation.v1'))['translation.v1']);
+    if (saved.provider === 'local') break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.equal(saved.provider, 'local');
   assert.equal(saved.apiKey, '', 'changing provider never forwards its credential');
   assert.equal(saved.source, 'es'); assert.equal(saved.target, 'en');
   assert.equal(await saveTranslation.isDisabled(), true, 'successful save returns to unchanged state');
