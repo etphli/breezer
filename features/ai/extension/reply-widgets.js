@@ -1,3 +1,5 @@
+import { commonsFileURL, commonsImageURL, publicSearchQuery } from './assistant-search.js';
+
 // Replies supply data. Breezer owns the elements, styles, and allowed requests.
 const svgNamespace = 'http://www.w3.org/2000/svg';
 const text = (value, limit) => typeof value === 'string' && value.trim() && value.length <= limit;
@@ -46,28 +48,39 @@ function displayLines(label) {
 
 let diagramId = 0;
 
-function diagram(card, data) {
-  const { nodes, edges } = data;
-  if (!list(nodes, 2, 12) || !list(edges, 1, 18) || !nodes.every(node => record(node)
-      && typeof node.id === 'string' && /^[a-zA-Z0-9_-]{1,24}$/.test(node.id)
-      && text(node.label, 80) && (node.detail === undefined || text(node.detail, 500)))) return false;
-  const byId = new Map(nodes.map(node => [node.id, node]));
-  if (byId.size !== nodes.length || !edges.every(edge => record(edge)
-      && edge.from !== edge.to && byId.has(edge.from) && byId.has(edge.to)
-      && (edge.label === undefined || text(edge.label, 72)))) return false;
+const diagramNode = node => record(node) && typeof node.id === 'string' &&
+  /^[a-zA-Z0-9_-]{1,24}$/.test(node.id) && text(node.label, 80);
+const diagramEdge = (edge, nodes) => record(edge) && edge.from !== edge.to && nodes.has(edge.from) && nodes.has(edge.to);
 
-  const rows = diagramRows(nodes, edges);
-  const positions = new Map(rows.flatMap((row, index) => row.map((id, column) => [id, {
-    x: row.length === 1 ? 144 : 80 + column * 128,
-    y: 32 + index * 88,
-  }])));
-  const drawing = svg('svg', { viewBox: '0 0 288 ' + (rows.length * 88 - 24), 'aria-hidden': 'true', class: 'reply-flow' });
+function diagramCanvas(width, height) {
+  const drawing = svg('svg', { viewBox: `0 0 ${width} ${height}`, 'aria-hidden': 'true', class: 'reply-flow' });
   const defs = svg('defs', {});
   const marker = 'breezer-arrow-' + ++diagramId;
   const arrow = svg('marker', { id: marker, viewBox: '0 0 8 8', refX: 7, refY: 4, markerWidth: 7, markerHeight: 7, orient: 'auto' });
   arrow.append(svg('path', { d: 'M0 0 8 4 0 8Z', class: 'reply-flow-arrow' }));
   defs.append(arrow);
   drawing.append(defs);
+  return { drawing, arrowhead: 'url(#' + marker + ')' };
+}
+
+function diagramLabel(value, x, y, className = 'reply-flow-label') {
+  const label = svg('text', { x, 'text-anchor': 'middle', class: className });
+  const lines = displayLines(value);
+  lines.forEach((line, index) => {
+    const span = svg('tspan', { x, y: y + 4 + (index - (lines.length - 1) / 2) * 14 });
+    span.textContent = line.trim();
+    label.append(span);
+  });
+  return label;
+}
+
+function flowDrawing(nodes, edges) {
+  const rows = diagramRows(nodes, edges);
+  const positions = new Map(rows.flatMap((row, index) => row.map((id, column) => [id, {
+    x: row.length === 1 ? 144 : 80 + column * 128,
+    y: 32 + index * 88,
+  }])));
+  const { drawing, arrowhead } = diagramCanvas(288, rows.length * 88 - 24);
 
   for (const edge of edges) {
     const from = positions.get(edge.from);
@@ -84,21 +97,43 @@ function diagram(card, data) {
       const gutter = direction < 0 ? 8 : 280;
       path = ['M', from.x + direction * 57, from.y, 'H', gutter, 'V', to.y, 'H', to.x + direction * 59].join(' ');
     }
-    drawing.append(svg('path', { d: path, class: 'reply-flow-edge', 'marker-end': 'url(#' + marker + ')' }));
+    drawing.append(svg('path', { d: path, class: 'reply-flow-edge', 'marker-end': arrowhead }));
   }
 
   for (const node of nodes) {
     const { x, y } = positions.get(node.id);
     drawing.append(svg('rect', { x: x - 57, y: y - 27, width: 114, height: 54, rx: 10, class: 'reply-flow-node' }));
-    const label = svg('text', { x, 'text-anchor': 'middle', class: 'reply-flow-label' });
-    const lines = displayLines(node.label);
-    lines.forEach((line, index) => {
-      const span = svg('tspan', { x, y: y + 4 + (index - (lines.length - 1) / 2) * 14 });
-      span.textContent = line.trim();
-      label.append(span);
-    });
-    drawing.append(label);
+    drawing.append(diagramLabel(node.label, x, y));
   }
+  return drawing;
+}
+
+function addDiagram(card, title, draw, description, detailsLabel, scrollable = false) {
+  const preview = widgetButton('Expand diagram');
+  const actions = element('div', undefined, 'reply-widget-actions');
+  actions.append(preview);
+  const stage = element('div', undefined, 'reply-diagram-stage');
+  stage.append(draw());
+  if (scrollable) {
+    stage.tabIndex = 0;
+    stage.setAttribute('role', 'region');
+    stage.setAttribute('aria-label', title);
+  }
+  const details = disclosure(detailsLabel, description);
+  card.append(stage, actions, details);
+  preview.addEventListener('click', () => {
+    const description = details.cloneNode(true);
+    openVisualPreview(card, preview, title, draw(), description);
+  });
+}
+
+function diagram(card, data) {
+  const { nodes, edges } = data;
+  if (!list(nodes, 2, 12) || !list(edges, 1, 18) || !nodes.every(node => diagramNode(node)
+      && (node.detail === undefined || text(node.detail, 500)))) return false;
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  if (byId.size !== nodes.length || !edges.every(edge => diagramEdge(edge, byId)
+      && (edge.label === undefined || text(edge.label, 72)))) return false;
 
   const links = element('ul');
   for (const { from, to, label } of edges) {
@@ -109,7 +144,42 @@ function diagram(card, data) {
   for (const node of nodes) {
     if (node.detail) description.append(disclosure(node.label, element('p', node.detail)));
   }
-  card.append(drawing, disclosure('Flow and step details', description));
+  addDiagram(card, data.title, () => flowDrawing(nodes, edges), description, 'Flow and step details');
+  return true;
+}
+
+function sequence(card, data) {
+  const { participants, messages } = data;
+  if (!list(participants, 2, 4) || !list(messages, 1, 12) || !participants.every(diagramNode)) return false;
+  const byId = new Map(participants.map(({ id, label }, index) => [id, { label, x: 66 + 132 * index }]));
+  if (byId.size !== participants.length || !messages.every(message => diagramEdge(message, byId)
+      && text(message.label, 72) && (message.reply === undefined || typeof message.reply === 'boolean'))) return false;
+  const width = 132 * participants.length;
+  const height = 70 + 66 * messages.length;
+  function draw() {
+    const { drawing, arrowhead } = diagramCanvas(width, height);
+    drawing.classList.add('reply-sequence');
+    drawing.style.minWidth = width + 'px';
+    for (const { x, label } of byId.values()) {
+      drawing.append(svg('path', { d: `M ${x} 56 V ${height - 8}`, class: 'reply-sequence-lane' }),
+        svg('rect', { x: x - 58, y: 4, width: 116, height: 52, rx: 8, class: 'reply-flow-node' }),
+        diagramLabel(label, x, 30));
+    }
+    messages.forEach(({ from, to, label, reply }, index) => {
+      const start = byId.get(from).x;
+      const end = byId.get(to).x;
+      const y = 110 + 66 * index;
+      drawing.append(svg('path', { d: `M ${start} ${y} H ${end - 4 * Math.sign(end - start)}`,
+        class: reply ? 'reply-flow-edge reply-sequence-return' : 'reply-flow-edge', 'marker-end': arrowhead }),
+      diagramLabel(label, (start + end) / 2, y - 24, 'reply-flow-label reply-sequence-message'));
+    });
+    return drawing;
+  }
+  const description = element('ol');
+  for (const { from, to, label } of messages) {
+    description.append(element('li', `${byId.get(from).label} → ${byId.get(to).label} (${label})`));
+  }
+  addDiagram(card, data.title, draw, description, 'Message order', true);
   return true;
 }
 
@@ -171,6 +241,61 @@ function statusLine() {
   const status = element('p', '', 'reply-widget-status');
   status.setAttribute('role', 'status');
   return status;
+}
+
+function openVisualPreview(card, trigger, title, content, details) {
+  const dialog = element('dialog', undefined, 'reply-visual-dialog');
+  dialog.setAttribute('aria-label', title);
+  const heading = element('div', undefined, 'dialog-heading');
+  const close = widgetButton('Close');
+  close.autofocus = true;
+  close.addEventListener('click', () => dialog.close());
+  heading.append(element('h2', title), close);
+  const tools = element('div', undefined, 'reply-widget-actions reply-zoom');
+  const out = widgetButton('Zoom out');
+  const fit = widgetButton('Fit');
+  const into = widgetButton('Zoom in');
+  tools.append(out, fit, into);
+  const stage = element('div', undefined, 'reply-visual-stage');
+  stage.tabIndex = 0;
+  stage.setAttribute('role', 'region');
+  stage.setAttribute('aria-label', 'Scrollable preview');
+  stage.append(content);
+  const diagram = content.localName === 'svg' ? content.viewBox.baseVal : null;
+  let zoom = 1;
+  const update = () => {
+    const width = zoom * 100 + '%';
+    content.style.width = diagram ? `min(${width}, ${68 * zoom * diagram.width / diagram.height}dvh)` : width;
+    content.style.minWidth = '0';
+    stage.dataset.fit = String(zoom === 1);
+    out.disabled = zoom <= 1;
+    into.disabled = zoom >= 3;
+  };
+  out.addEventListener('click', () => { zoom -= 0.5; update(); });
+  into.addEventListener('click', () => { zoom += 0.5; update(); });
+  fit.addEventListener('click', () => { zoom = 1; update(); stage.scrollTo(0, 0); });
+  update();
+  dialog.append(heading, tools, stage);
+  if (details) dialog.append(details);
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    if (trigger.isConnected) trigger.focus();
+  }, { once: true });
+  card.append(dialog);
+  dialog.showModal();
+}
+
+function imagePreviewButton(card, image, title) {
+  const button = element('button', undefined, 'reply-image-preview');
+  button.type = 'button';
+  button.setAttribute('aria-label', 'Expand image: ' + title);
+  button.append(image);
+  button.addEventListener('click', () => {
+    const preview = image.cloneNode();
+    preview.loading = 'eager';
+    openVisualPreview(card, button, title, preview);
+  });
+  return button;
 }
 
 function map(card, data) {
@@ -270,7 +395,7 @@ function existingImage(card, data) {
       status.textContent = 'This image could not load. Open its link to check it.';
     });
     status.textContent = 'Loading image…';
-    slot.append(art);
+    slot.append(imagePreviewButton(card, art, data.title));
     view.textContent = 'Hide image';
     art.src = url.href;
   });
@@ -278,11 +403,60 @@ function existingImage(card, data) {
   return true;
 }
 
-// A reply can suggest a query. Only the user's click runs it, in the user's
-// default search engine, through the browser's search API.
-function webSearch(card, data) {
-  if (!text(data.query, 200) || /[\u0000-\u001f\u007f]/.test(data.query)) return false;
-  const query = data.query.trim();
+// Only search results with the original Commons file and CDN origin get a gallery.
+export function appendImageGallery(body, previews) {
+  if (!Array.isArray(previews)) return;
+  const images = previews.filter(source => source?.kind === 'image').slice(0, 6).flatMap(source => {
+    const url = commonsImageURL(source.image);
+    const page = commonsFileURL(source.url);
+    return url && page && text(source.title, 180) ? [{ title: source.title, url, page }] : [];
+  });
+  if (!images.length) return;
+  const card = element('figure', undefined, 'reply-widget reply-gallery');
+  card.append(element('figcaption', 'Images from Wikimedia Commons'));
+  const view = widgetButton(`Load ${images.length} ${images.length === 1 ? 'image' : 'images'}`);
+  const grid = element('ul', undefined, 'reply-photo-grid');
+  const slots = [];
+  for (const { title, url, page } of images) {
+    const row = element('li');
+    slots.push({ row, title, url });
+    row.append(webLink(title, page.href));
+    grid.append(row);
+  }
+  view.addEventListener('click', () => {
+    for (const { row, url, title } of slots) {
+      const art = element('img');
+      art.alt = title;
+      art.decoding = 'async';
+      art.loading = 'lazy';
+      art.referrerPolicy = 'no-referrer';
+      const button = imagePreviewButton(card, art, title);
+      art.addEventListener('error', () => button.replaceWith(element('p', 'Image unavailable.')), { once: true });
+      row.prepend(button);
+      art.src = url.href;
+    }
+    grid.querySelector('button')?.focus();
+    view.hidden = true;
+  }, { once: true });
+  card.append(view, grid);
+  body.append(card);
+}
+
+// Run suggested searches only when the user opens them.
+function webSearch(card, data, limit = 200, kind = 'web') {
+  if (!text(data.query, limit)) return false;
+  let query;
+  try { query = publicSearchQuery(data.query); } catch { return false; }
+  const queryLabel = element('p', query, 'reply-search-query');
+  queryLabel.dataset.searchKind = kind;
+  const actions = element('div', undefined, 'reply-widget-actions');
+  card.append(queryLabel, actions);
+  if (kind === 'news') {
+    const url = new URL('https://www.bing.com/news/search');
+    url.searchParams.set('q', query);
+    actions.append(webLink('Open in Bing News', url.href));
+    return true;
+  }
   const run = widgetButton('Search the web');
   const status = statusLine();
   run.addEventListener('click', async () => {
@@ -291,10 +465,20 @@ function webSearch(card, data) {
       status.textContent = 'Results opened in a new tab. Open the pages you want to use, then choose them with Sources in the sidebar and ask again.';
     } catch { status.textContent = 'The search could not open. Enter the query in the address bar.'; }
   });
-  const actions = element('div', undefined, 'reply-widget-actions');
   actions.append(run);
-  card.append(element('p', query, 'reply-search-query'), actions, status);
+  card.append(status);
   return true;
+}
+
+export function appendSearchFallback(body, previews) {
+  for (const fallback of previews.filter(source => source?.kind === 'search-fallback').slice(0, 3)) {
+    const kind = fallback.searchKind === 'news' ? 'news' : 'web';
+    if ([...body.querySelectorAll('.reply-search-query')].some(query =>
+      query.dataset.searchKind === kind && query.textContent === fallback.query)) continue;
+    const card = element('figure', undefined, 'reply-widget');
+    card.append(element('figcaption', kind === 'news' ? 'Open news search' : 'Open search results'));
+    if (webSearch(card, fallback, 400, kind)) body.append(card);
+  }
 }
 
 function cards(card, data) {
@@ -304,7 +488,7 @@ function cards(card, data) {
   return true;
 }
 
-const renderers = new Map([['flow', diagram], ['chart', chart], ['map', map], ['cards', cards],
+const renderers = new Map([['flow', diagram], ['sequence', sequence], ['chart', chart], ['map', map], ['cards', cards],
   ['image', existingImage], ['search', webSearch]]);
 
 export function renderReplyWidget(source) {
@@ -336,6 +520,6 @@ export function appendGeneratedImage(container, image) {
   download.download = 'breezer-image.webp';
   const caption = element('figcaption');
   caption.append(download);
-  card.append(art, caption);
+  card.append(imagePreviewButton(card, art, art.alt), caption);
   container.append(card);
 }

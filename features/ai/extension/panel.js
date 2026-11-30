@@ -1,8 +1,8 @@
 import { localStorageChanges } from './storage-events.js';
 import { ResearchSources, maskSecrets } from './research-sources.js';
-import { readableSourceURL, renderSourcePreviews } from './assistant-search.js';
+import { readableSourceURL, renderSearchSources, renderSourcePreviews } from './assistant-search.js';
 import { renderMessage, createMessageStream } from './render-message.js';
-import { appendGeneratedImage, renderReplyWidget, validGeneratedImage } from './reply-widgets.js';
+import { appendGeneratedImage, appendImageGallery, appendSearchFallback, renderReplyWidget, validGeneratedImage } from './reply-widgets.js';
 import { MODEL_KEY, connectedModel, modelProviders, preferredModel, providerLabel, selectModel } from './model-catalog.js';
 import { startPanelTheme } from './panel-theme.js';
 import { normalizeThemeProposal, readThemeState, renderThemeProposal, restorePreviousLook } from './browser-theme.js';
@@ -13,7 +13,7 @@ import { PLATFORM } from './platform.js';
 import { CHAT_ID_PREFIX, CHAT_INDEX_KEY, EXPERIMENTS_KEY, FULL_CHAT_PATH, FULL_CHAT_PREFIX, HANDOFF_TTL_MS, handoffKey, loadChat, normalizeExperiments, openChatKey, readChatEpoch, readExperiments, saveChat, startPersonalityLook, validChatId } from './experiments.js';
 
 const BROWSER_TASKS = {
-  search: { label: 'Web search', placeholder: 'What should Breezer look up?', prompt: '', sharing: 'Public queries go to Brave Search' },
+  search: { label: 'Web search', placeholder: 'What should Breezer look up?', prompt: '', sharing: 'Public queries go to Brave or Wikimedia' },
   stats: { label: 'Browser stats', placeholder: 'Ask about your tabs or memory…', prompt: 'How many tabs are open, and how much memory are they using?', sharing: 'Tab titles and memory figures' },
   theme: { label: 'Theme design', placeholder: 'Describe a theme, background, or animation…', prompt: '', sharing: 'Page sharing off' },
   image: { label: 'Image generation', placeholder: 'Describe the image you want…', prompt: '', sharing: 'Only the prompt is sent to OpenAI' },
@@ -219,6 +219,7 @@ function draftBrowserTask() {
   if (research.size) return '';
   if (state.browserTask === 'image' && !supportsImageGeneration()) return '';
   return state.browserTask ?? detectBrowserTask($('prompt').value, {
+    allowSearch: !state.control && !state.attachments.length,
     get allowImage() { return supportsImageGeneration(); },
     get hasImage() { return themeReferenceImages(state.attachments, recentRequestMessages()).length > 0; },
     get hasTheme() { return Boolean(state.messages.findLast(message => message.role === 'assistant')?.themeProposal); },
@@ -566,7 +567,12 @@ function createMessageArticle(message, index) {
   if (message.themeProposal) themeCards.add(renderThemeProposal(article, message.themeProposal));
   if (message.generatedImage) appendGeneratedImage(body, message.generatedImage);
   if (message.stats) renderStats(body, message.stats);
-  if (message.previews) renderSourcePreviews(body, message.previews);
+  if (message.previews) {
+    renderSourcePreviews(body, message.previews);
+    appendImageGallery(body, message.previews);
+    appendSearchFallback(body, message.previews);
+  }
+  if (message.citations) renderSearchSources(body, message.citations);
   if (message.attachments?.length) {
     const files = document.createElement('div');
     files.className = 'message-meta';
@@ -714,7 +720,7 @@ function linkResearchCitations(body, sources) {
       parts.push(document.createTextNode(parts.length && !between.trim() ? ', ' : between));
       const link = document.createElement('a');
       link.textContent = `Source ${match[2]}`; link.href = url.href;
-      link.title = source.title || link.textContent;
+      link.title = [source.title, source.site].filter(Boolean).join(' · ') || link.textContent;
       link.target = '_blank'; link.rel = 'noopener noreferrer'; link.className = 'citation';
       parts.push(link); start = match.index + match[0].length;
     }
@@ -945,7 +951,12 @@ function finish(label, keepControl = false, completedId) {
     } else if (message) renderMessage(messageNodes.get(message.id), message.text, renderReplyWidget);
     if (message) linkResearchCitations(messageNodes.get(message.id), message.citations);
     if (message?.generatedImage) appendGeneratedImage(messageNodes.get(message.id), message.generatedImage);
-    if (message?.previews) renderSourcePreviews(messageNodes.get(message.id), message.previews);
+    if (message?.previews) {
+      renderSourcePreviews(messageNodes.get(message.id), message.previews);
+      appendImageGallery(messageNodes.get(message.id), message.previews);
+      appendSearchFallback(messageNodes.get(message.id), message.previews);
+    }
+    if (message?.citations) renderSearchSources(messageNodes.get(message.id), message.citations);
     if (message?.themeProposal) {
       const conversation = $('conversation');
       const followsReply = conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight < 100;
@@ -1219,7 +1230,7 @@ function receive(message) {
     if (message.source === 'theme') {
       state.running.message.text = '';
       fail(reason, reason, completedId);
-    } else if (['image', 'search-settings'].includes(message.source)) {
+    } else if (message.source === 'image') {
       fail(reason, reason, completedId);
     } else {
       fail(reason, message.source === 'browser-control' ? 'Browser control stopped.' : providerFailureSummary(reason), completedId);
@@ -1263,8 +1274,15 @@ function receive(message) {
       run.message.text ||= 'Image created.';
     }
     const hasPreview = Boolean(run.message?.themeProposal);
-    const hasResult = hasImage || hasPreview || hasSourcePreviews || Boolean(run.message.stats);
-    finish(message.cancelled ? 'Stopped.' : hasPreview ? 'Theme ready to preview.' : hasSourcePreviews ? 'Source previews' : hasResult ? 'Browser stats measured.' : 'The provider returned no response.', !message.cancelled, completedId);
+    const hasSearchResults = run.browserTask === 'search' && Boolean(run.message.citations?.length);
+    const hasSearchFallback = hasSourcePreviews && message.previews.some(preview => preview?.kind === 'search-fallback');
+    const hasResult = hasImage || hasPreview || hasSourcePreviews || hasSearchResults || Boolean(run.message.stats);
+    const emptyReply = hasPreview ? 'Theme ready to preview.'
+      : hasSearchResults ? 'Search results'
+        : hasSearchFallback ? 'Open the search in a tab to continue.'
+          : hasSourcePreviews ? 'Source previews'
+            : hasResult ? 'Browser stats measured.' : 'The provider returned no response.';
+    finish(message.cancelled ? 'Stopped.' : emptyReply, !message.cancelled, completedId);
     if (empty && !message.cancelled && !hasResult) offerRetry(run);
   }
   else if (message.type === 'activity' && state.running) {

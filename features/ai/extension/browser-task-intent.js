@@ -63,6 +63,8 @@ const THEME_REVISION = /^(?:make it (?:a (?:little|bit) |slightly )?(?:darker|li
 // Viewing, linking or reusing an image that already exists is an ordinary chat
 // request. Generation would send only these words and return unrelated art.
 const EXISTING_IMAGE = /https?:\/\/|\b(?:on|from|in|of) (?:this|the current|my current) (?:web ?)?(?:page|tab|site|article|screen|screenshot|source)\b|\b(?:found|taken|sourced) (?:on|from) (?:the )?(?:web|internet)\b|\bfrom (?:the internet|google(?: images)?|wikipedia|wikimedia(?: commons)?)\b/;
+const DOCUMENT_CONTEXT = /\b(?:on|from|in|inside|of) (?:this|the|my|our)(?: current| open| attached| shared)? (?:web ?)?(?:pdf|document|file)\b/;
+const PAGE_CONTEXT = /\b(?:(?:on|from|in|inside) (?:this|the|my|our)(?: current| open| attached)?|of (?:this|the current|my current)) (?:web ?)?(?:page|tab|site|article|screen|screenshot|source)\b/;
 
 export function detectBrowserTask(text, context = {}) {
   if (typeof text !== 'string' || /[`{}]/.test(text)) return '';
@@ -74,7 +76,11 @@ export function detectBrowserTask(text, context = {}) {
   if (asksForStats(direct) || /^(?:browser_stats|(?:get|check|show(?: me)?) (?:my |the )?browser stats|(?:check|tell me) how much (?:ram|memory) (?:breezer|(?:my|the|this) browser) (?:uses|is using))$/.test(direct)) return 'stats';
   if (/^(?:restore|bring back|go back to|revert to) (?:my |the )?(?:previous|last) (?:look|appearance|theme|browser theme)$/.test(direct)
       || /^undo (?:my |the )?(?:last |previous )?(?:browser )?theme(?: change)?$/.test(direct)) return 'restore';
-  if (context.allowImage && !EXISTING_IMAGE.test(direct) && /^(?:create|generate|draw|make) (?:me )?(?:an? )?(?:image|illustration|picture|poster) (?:of|showing|depicting|that) .+$/i.test(direct)) return 'image';
+  const asksAboutDocument = DOCUMENT_CONTEXT.test(direct);
+  if (context.allowImage && !asksAboutDocument && !EXISTING_IMAGE.test(direct) && /^(?:create|generate|draw|make) (?:me )?(?:an? )?(?:image|illustration|picture|poster) (?:of|showing|depicting|that) .+$/i.test(direct)) return 'image';
+  if (context.allowSearch && !asksAboutDocument && !PAGE_CONTEXT.test(direct) &&
+      (/^(?:search (?:the web|online|the internet|(?:for )?news) (?:for |about )?\S|look up .+ (?:online|on the web|on the internet)$)/.test(direct) ||
+       (!/https?:\/\//.test(direct) && /^(?:find|show me|search for) (?:me )?(?:an? |some )?(?:images?|photos?|pictures?) (?:of|showing) \S/.test(direct)))) return 'search';
   if (PROJECT_DESIGN.test(request)) return '';
   if (SHORT_THEME.test(direct) || BROWSER_DESIGN.test(direct) || GIVE_BROWSER_DESIGN.test(direct) || BROWSER_COLOR.test(direct) ||
       /^(?:make|style|design) (?:my |the |this )?(?:browser|breezer) (?:look like |look as if |with the look of )\S.{0,250}$/.test(direct) ||

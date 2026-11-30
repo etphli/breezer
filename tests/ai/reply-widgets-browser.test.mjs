@@ -34,7 +34,8 @@ test('map bounds select the requested zoom at any latitude and stay centered', (
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
 test('map, image and search replies wait for a click and recover from failures', { skip }, async t => {
-  const files = Object.fromEntries(await Promise.all(['reply-widgets.js', 'render-message.js', 'panel.css'].map(async name =>
+  const files = Object.fromEntries(await Promise.all(['reply-widgets.js', 'assistant-search.js', 'storage-events.js', 'research-sources.js',
+    'render-message.js', 'panel.css'].map(async name =>
     ['/' + name, await readFile(new URL('../../features/ai/extension/' + name, import.meta.url))])));
   const browser = await chromium.launch({ executablePath, headless: true });
   t.after(() => browser.close());
@@ -104,6 +105,11 @@ test('map, image and search replies wait for a click and recover from failures',
     await page.waitForFunction(() => document.querySelector('.reply-web-image img')?.naturalWidth === 1);
     assert.deepEqual(external, [{ url: 'https://images.example/tower.png', referer: undefined }]);
     assert.equal(await page.getByRole('img', { name: 'Stone tower' }).count(), 1);
+    await page.getByRole('button', { name: 'Expand image: Tower' }).click();
+    const viewer = page.getByRole('dialog', { name: 'Tower' });
+    await viewer.getByRole('img', { name: 'Stone tower' }).waitFor();
+    await page.keyboard.press('Escape');
+    await viewer.waitFor({ state: 'hidden' });
     assert.equal(await page.getByRole('link', { name: 'Open source' }).getAttribute('href'), 'https://example.com/tower');
     assert.equal(await page.getByText('Generated image').count() + await page.getByRole('link', { name: 'Save image' }).count(), 0);
     await render(block({ type: 'image', title: 'Broken', url: 'https://images.example/broken.png' }));
@@ -113,6 +119,31 @@ test('map, image and search replies wait for a click and recover from failures',
     await render(block({ type: 'image', title: 'Source only', source: 'http://example.com/gallery' }));
     assert.equal(await page.getByRole('button').count(), 0);
     assert.equal(await page.getByRole('link', { name: 'Open source' }).count(), 1);
+  });
+
+  await t.test('Commons images load on request, expand and keep their file-page links', async () => {
+    external.length = 0;
+    await page.evaluate(async () => {
+      const { appendImageGallery } = await import('/reply-widgets.js');
+      const body = document.querySelector('#body');
+      body.replaceChildren();
+      const image = {
+        kind: 'image', title: 'Tower in the sun', url: 'https://commons.wikimedia.org/wiki/File:Tower.jpg',
+        image: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a0/Tower.jpg/960px-Tower.jpg?utm_source=commons.wikimedia.org',
+      };
+      appendImageGallery(body, [image, { ...image, image: 'https://rogue.example/tower.jpg' }]);
+    });
+    assert.deepEqual(external, []);
+    const fileLink = page.getByRole('link', { name: 'Tower in the sun' });
+    assert.equal(await fileLink.getAttribute('href'), 'https://commons.wikimedia.org/wiki/File:Tower.jpg');
+    await page.getByRole('button', { name: 'Load 1 image' }).click();
+    await page.waitForFunction(() => document.querySelector('.reply-gallery img')?.naturalWidth === 1);
+    assert.deepEqual(external, [{ url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a0/Tower.jpg/960px-Tower.jpg', referer: undefined }]);
+    await page.getByRole('button', { name: 'Expand image: Tower in the sun' }).click();
+    const viewer = page.getByRole('dialog', { name: 'Tower in the sun' });
+    await viewer.getByRole('button', { name: 'Close' }).click();
+    await viewer.waitFor({ state: 'hidden' });
+    assert.equal(await page.getByRole('button', { name: 'Expand image: Tower in the sun' }).evaluate(button => button === document.activeElement), true);
   });
 
   await t.test('unsafe image addresses never become image cards', async () => {
@@ -154,5 +185,37 @@ test('map, image and search replies wait for a click and recover from failures',
     }
   });
 
+  await t.test('Fit keeps all nodes visible in a tall diagram and zoom expands from that size', async () => {
+    const nodes = Array.from({ length: 10 }, (_, index) => ({ id: String(index), label: 'Step ' + index }));
+    const edges = nodes.slice(1).map(({ id }, index) => ({ from: String(index), to: id }));
+    await render(block({ type: 'flow', title: 'Ten steps', nodes, edges }));
+    await page.getByRole('button', { name: 'Expand diagram' }).click();
+    const viewer = page.getByRole('dialog', { name: 'Ten steps' });
+    const stage = viewer.getByRole('region', { name: 'Scrollable preview' });
+    const fits = () => stage.evaluate(node => node.scrollHeight <= node.clientHeight + 1 && node.scrollWidth <= node.clientWidth + 1);
+    assert.ok(await fits());
+    await viewer.getByRole('button', { name: 'Zoom in' }).click();
+    assert.equal(await fits(), false);
+    await viewer.getByRole('button', { name: 'Fit', exact: true }).click();
+    assert.ok(await fits());
+    await viewer.getByRole('button', { name: 'Close' }).click();
+  });
+  await t.test('the same query can offer both web and news fallbacks', async () => {
+    const query = 'Tower opening & events';
+    await render(block({ type: 'search', title: 'Suggested search', query }));
+    await page.evaluate(async query => {
+      const { appendSearchFallback } = await import('/reply-widgets.js');
+      appendSearchFallback(document.querySelector('#body'), ['web', 'news'].map(searchKind => ({
+        query, searchKind, kind: 'search-fallback',
+      })));
+    }, query);
+    assert.equal(await page.getByRole('button', { name: 'Search the web' }).count(), 1);
+    const news = page.getByRole('link', { name: 'Open in Bing News' });
+    const url = new URL(await news.getAttribute('href'));
+    assert.equal(url.origin + url.pathname, 'https://www.bing.com/news/search');
+    assert.equal(url.searchParams.get('q'), query);
+    assert.equal(await news.getAttribute('target'), '_blank');
+    assert.equal(external.some(request => request.url === url.href), false, 'the news destination loads only on click');
+  });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });

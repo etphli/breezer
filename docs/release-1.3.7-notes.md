@@ -17,7 +17,9 @@ These notes collect fixes for the patch after 1.3.6. The bundled update page kee
 ## Breezer AI
 
 - Long chats reopen at the latest reply. Choose **Load older messages** to see earlier turns without losing your place.
-- Choose **Search web and news** in Tools to look up public information with Brave Search. Add a Brave Search API key under Assistant in Settings first.
+- Choose **Search web, news and images** in Tools, or ask directly. Breezer searches without an API key and shows links and excerpts from the results. When Brave is unavailable, Breezer can show Wikipedia background or offer to open the web or news search in a tab.
+- Flowcharts and sequence diagrams match your Breezer theme. Expand a diagram to zoom or read the steps in order.
+- Find images from Wikimedia Commons and follow their links to the original files. Click a loaded or generated image in chat to enlarge it.
 - Breezer can look for a phrase across selected tabs and show expandable excerpts inside the conversation. Search replies can include the same kind of preview for result snippets.
 - Saved research replies keep their source links if you close the sidebar before the answer finishes. Open Assistant settings tabs reflect Brave Search key changes.
 - When the model sends a browser action with bad arguments, such as an address without `https://`, Claude now sees the error and can try again. The chat no longer ends with "Invalid URL".

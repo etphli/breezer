@@ -180,7 +180,9 @@ def check(tree, grit_directory=None, offline=False):
     assert host['allowed_origins'] == [f'chrome-extension://{actual_id}/']
     assert host['name'] == ai.HOST and host['path'] == 'host/launch.sh'
     assert manifest['host_permissions'] == [
-        'https://breezer-browser.vercel.app/*', 'https://api.search.brave.com/*'
+        'https://breezer-browser.vercel.app/*', 'https://api.search.brave.com/*',
+        'https://search.brave.com/*', 'https://commons.wikimedia.org/*',
+        'https://en.wikipedia.org/*',
     ]
     assert manifest['incognito'] == 'not_allowed'
     for file in (ai.ROOT / 'features/ai/extension').rglob('*'):

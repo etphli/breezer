@@ -94,7 +94,7 @@ function createDashboardCache({ now = Date.now, maximumBytes = 1024 * 1024 } = {
 return createDashboardCache;
 })();
 import { prepareResearch, researchSelection } from './research-policy.js';
-import { SEARCH_KEY, searchPublicWeb, sourceExcerpt, validSearchKey } from './assistant-search.js';
+import { publicSearchQuery, SEARCH_KEY, searchPublicWeb, sourceExcerpt, validSearchKey } from './assistant-search.js';
 import { validGeneratedImage } from './reply-widgets.js';
 import { installReleaseNotes } from './release-notes.js';
 import { installWorkspaceSync } from './workspace-sync.js';
@@ -608,9 +608,22 @@ export function installBackground(api) {
     const search = run.search;
     if (!search || search.requests >= 3) throw new Error('Web search is off or has reached its three-search limit for this reply.');
     search.requests++;
-    const results = await searchPublicWeb({ key: search.key, kind, query: args?.query, freshness: args?.freshness, signal: search.controller.signal });
+    if (run.reader) post(run.reader.port, { type: 'activity', id: run.id, active: true, label: kind === 'image' ? 'Finding images' : 'Looking up sources' });
+    const query = publicSearchQuery(args?.query);
+    const lookupKey = JSON.stringify([kind, query.toLowerCase(), args?.freshness ?? '']);
+    let lookup = search.lookups.get(lookupKey);
+    if (!lookup) {
+      lookup = { kind, query, available: false, images: [] };
+      search.lookups.set(lookupKey, lookup);
+    }
+    let results;
+    try {
+      results = await searchPublicWeb({ key: search.key, kind, query, freshness: args?.freshness, signal: search.controller.signal });
+    } finally {
+      lookup.available ||= Boolean(results?.some(result => result.scope !== 'encyclopedia'));
+    }
     ensureActive(run);
-    return { results: results.map(result => {
+    const sources = results.map(result => {
       let source = search.results.find(item => item.url === result.url &&
         item.kind === result.kind && item.text === result.text && item.title === result.title);
       if (!source) {
@@ -618,15 +631,18 @@ export function installBackground(api) {
         search.results.push(source);
       }
       return source;
-    }) };
+    });
+    if (kind === 'image' && sources.length) lookup.images = sources;
+    return { results: sources.map(({ image, ...reference }) => reference) };
   };
   const stagePreview = (run, args) => {
     const source = (run.search?.results ?? run.tabSources)?.find(item => item.sourceId === args?.sourceId && typeof item.text === 'string');
-    if (!source) throw new Error('Use an available search result or selected tab ID from this request.');
+    if (!source || source.kind === 'image') throw new Error('Use an available web result or selected tab ID from this request. Image results appear in the gallery.');
     run.previews ??= new Map();
     if (run.previews.size >= 3 && !run.previews.has(source.sourceId)) throw new Error('This reply already has three previews.');
     const { text } = sourceExcerpt(source.text, args.focus);
-    run.previews.set(source.sourceId, { title: source.title, url: source.url, kind: source.kind ?? 'tab', text });
+    run.previews.set(source.sourceId, { title: source.title, url: source.url, kind: source.kind ?? 'tab', text,
+      ...(source.site ? { site: source.site } : {}) });
     return { staged: source.sourceId };
   };
   const currentPage = async panel => {
@@ -668,8 +684,8 @@ export function installBackground(api) {
           try {
             ensureActive(run);
             if (typeof message.requestId !== 'string' || message.requestId.length > 200) throw new Error('Invalid browser tool request.');
-            if (message.name === 'web_search' || message.name === 'news_search') {
-              response.result = await runSearch(run, message.name === 'news_search' ? 'news' : 'web', message.args);
+            if (['web_search', 'news_search', 'image_search'].includes(message.name)) {
+              response.result = await runSearch(run, message.name.split('_')[0], message.args);
             } else if (message.name === 'preview_source') {
               response.result = stagePreview(run, message.args);
             } else if (message.name === 'find_in_tabs') {
@@ -719,10 +735,27 @@ export function installBackground(api) {
           terminal = ordinaryResponse;
         }
         if (message.type === 'complete' && !message.cancelled) {
-          if (run.previews?.size) terminal = { ...terminal, previews: [...run.previews.values()] };
+          const previews = [...(run.previews?.values() ?? [])];
           if (run.search?.results.length) {
-            terminal = { ...terminal, citations: run.search.results.map(({ sourceId, title, url }) => ({ sourceId, title, url })) };
+            terminal = { ...terminal, citations: run.search.results.map(({ sourceId, title, url, site, kind }) =>
+              ({ sourceId, title, url, ...(site ? { site } : {}), ...(kind === 'image' ? { kind } : {}) })) };
           }
+          if (run.search) {
+            const gallery = new Map();
+            const lookups = [...run.search.lookups.values()];
+            // Take one image per query at each rank so every subject has room.
+            for (let rank = 0; rank < 6; rank++) {
+              for (const lookup of lookups) {
+                const image = lookup.images[rank];
+                if (image) gallery.set(image.url, image);
+              }
+            }
+            previews.push(...[...gallery.values()].slice(0, 6));
+            for (const { kind, query, available } of lookups) {
+              if (kind !== 'image' && !available) previews.push({ kind: 'search-fallback', searchKind: kind, query });
+            }
+          }
+          if (previews.length) terminal = { ...terminal, previews };
           if (run.themeProposal) terminal = { ...message, themeProposal: run.themeProposal };
           else if (run.browserTask === 'theme') terminal = { type: 'error', id: run.id, source: 'theme', error: 'The model did not create a theme preview. Try again or choose another model.' };
         }
@@ -780,11 +813,7 @@ export function installBackground(api) {
       if (browserTask === 'search') {
         const key = (await api.storage.local.get(SEARCH_KEY))[SEARCH_KEY];
         ensureActive(run);
-        if (!validSearchKey(key)) {
-          await cancel(run, 'Add a Brave Search API key in Settings under Assistant.', 'search-settings');
-          return;
-        }
-        run.search = { key, requests: 0, controller: new AbortController(), results: [] };
+        run.search = { key: validSearchKey(key) ? key : undefined, requests: 0, controller: new AbortController(), results: [], lookups: new Map() };
       }
       if (browserTask === 'stats') {
         let windowId = panel.windowId;
