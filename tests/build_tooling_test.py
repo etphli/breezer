@@ -391,5 +391,106 @@ class DirtyUpdateManifestTest(unittest.TestCase):
                     dmg.package(app, root / 'Breezer.dmg', verify_app=lambda _: None, update_manifest=root / 'breezer-update.json')
             self.assertFalse((root / 'breezer-update.json').exists())
 
+
+class DmgWindowDesignTest(unittest.TestCase):
+    @staticmethod
+    def record(name, code, value):
+        return len(name).to_bytes(4, 'big') + name.encode('utf-16-be') + code + b'blob' + len(value).to_bytes(4, 'big') + value
+
+    @staticmethod
+    def ds_store(records, stale=b''):
+        """A one-leaf .DS_Store: allocator root, DSDB master and leaf, plus a freed block."""
+        u32 = lambda value: value.to_bytes(4, 'big')
+        records = sorted(records)
+        leaf = u32(0) + u32(len(records)) + b''.join(records)
+        master = u32(2) + u32(0) + u32(len(records)) + u32(1) + u32(0x1000)
+        offsets = [0x40 | 11, 0x1000 | 5, 0x2000 | 12]
+        root = u32(len(offsets)) + u32(0) + b''.join(map(u32, offsets)) + b'\0' * 4 * (256 - len(offsets))
+        root += u32(1) + bytes([4]) + b'DSDB' + u32(1) + u32(0) * 32
+        body = bytearray(0x4000)
+        body[0:20] = b'Bud1' + u32(0x40) + u32(0x800) + u32(0x40) + b'\0' * 4
+        body[0x40:0x40 + len(root)] = root
+        body[0x1000:0x1000 + len(master)] = master
+        body[0x2000:0x2000 + len(leaf)] = leaf
+        body[0x1800:0x1800 + len(stale)] = stale  # before the live leaf
+        return u32(1) + bytes(body)
+
+    def store(self, dmg, positions=None, bounds='{{200, 332}, {660, 428}}', status_bar=False, extra=b'', stale=b''):
+        positions = positions or dmg.LAYOUT
+        records = [self.record(name, b'Iloc', x.to_bytes(4, 'big') + y.to_bytes(4, 'big') + b'\xff' * 8)
+                   for name, (x, y) in positions.items()]
+        records.append(self.record('.', b'bwsp', plistlib.dumps(
+            {'ShowToolbar': False, 'ShowStatusBar': status_bar, 'ShowPathbar': False, 'WindowBounds': bounds},
+            fmt=plistlib.FMT_BINARY)))
+        records.append(self.record('.', b'icvp', plistlib.dumps(
+            {'backgroundType': 2, 'iconSize': float(dmg.ICON_SIZE)}, fmt=plistlib.FMT_BINARY)))
+        records.append(self.record('.', b'pBBk', b'book' + extra))
+        return self.ds_store(records, stale)
+
+    def test_saved_finder_layout_must_match_the_design(self):
+        import package_breezer_dmg as dmg
+        self.assertEqual(dmg.layout_problems(self.store(dmg)), [])
+        moved = dict(dmg.LAYOUT, **{'Breezer.app': (165, 250)})
+        self.assertIn(f"Breezer.app is at (165, 250), expected {dmg.LAYOUT['Breezer.app']}",
+                      dmg.layout_problems(self.store(dmg, positions=moved)))
+        self.assertTrue(dmg.layout_problems(self.store(dmg, bounds='{{260, 354}, {920, 464}}')))
+        self.assertTrue(dmg.layout_problems(self.store(dmg, status_bar=True)))
+
+    def test_incomplete_store_is_a_clear_error(self):
+        import package_breezer_dmg as dmg
+        complete = self.store(dmg)
+        for broken in (complete[:36], complete[:16] + (0x80).to_bytes(4, 'big') + complete[20:]):
+            with self.assertRaisesRegex(ValueError, 'complete .DS_Store'):
+                dmg.read_store(broken)
+
+    def test_layout_poll_retries_a_partly_written_store(self):
+        import package_breezer_dmg as dmg
+        complete = self.store(dmg)
+        directory_count = 4 + 0x40 + 8 + 4 * 256
+        reads = iter([complete[:directory_count + 4], complete])
+        with patch.object(dmg.subprocess, 'run'), patch.object(dmg.time, 'sleep'), \
+             patch.object(dmg.Path, 'is_file', return_value=True), \
+             patch.object(dmg.Path, 'read_bytes', side_effect=lambda: next(reads)):
+            dmg.lay_out_window()
+        self.assertIsNone(next(reads, None))
+
+    def test_freed_blocks_do_not_override_the_live_layout(self):
+        import package_breezer_dmg as dmg
+        old_window = self.record('.', b'bwsp', plistlib.dumps({'ShowToolbar': False, 'ShowStatusBar': False, 'ShowPathbar': False,
+                                                               'WindowBounds': '{{200, 332}, {660, 428}}'}))
+        self.assertTrue(dmg.layout_problems(self.store(dmg, status_bar=True, stale=old_window)))
+
+    def test_saved_layout_must_not_record_the_builders_home(self):
+        import package_breezer_dmg as dmg
+        leaked = self.store(dmg, extra=b'Users:someone:build:Breezer-rw.dmg')
+        self.assertIn('the layout records a local build path', dmg.layout_problems(leaked, ('/Users/someone',)))
+        self.assertEqual(dmg.layout_problems(self.store(dmg), ('/Users/li',)), [])
+
+    def test_background_matches_the_window_and_labels_have_plates(self):
+        import package_breezer_dmg as dmg
+        if not Path('/usr/bin/tiffutil').exists():
+            self.skipTest('tiffutil is macOS only')
+        info = subprocess.run(['/usr/bin/tiffutil', '-info', str(dmg.BACKGROUND)], capture_output=True, text=True, check=True)
+        sizes = [tuple(map(int, match)) for match in re.findall(r'Image Width: (\d+) Image Length: (\d+)', info.stdout)]
+        width, height = dmg.WINDOW_SIZE
+        self.assertEqual(sizes[0][0], width)
+        self.assertGreaterEqual(sizes[0][1], height)
+        self.assertEqual(sizes[1], (sizes[0][0] * 2, sizes[0][1] * 2))
+        # Same size in points: Finder would otherwise draw the 2x page at double size.
+        self.assertEqual(re.findall(r'Resolution: (\d+), \d+', info.stdout), ['72', '144'])
+        html = (ROOT / 'assets/dmg/background.html').read_text()
+        for x, _ in dmg.LAYOUT.values():
+            self.assertIn(f'class="plate" style="left: {x}px"', html)
+
+    def test_missing_app_icon_stops_packaging(self):
+        import package_breezer_dmg as dmg
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'Breezer.app').mkdir()
+            with self.assertRaisesRegex(ValueError, 'no icon'):
+                dmg.stage_window_assets(root, root / 'Breezer.app')
+            self.assertFalse((root / '.background').exists())
+
+
 if __name__ == '__main__':
     unittest.main()

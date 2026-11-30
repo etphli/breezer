@@ -172,6 +172,22 @@ shasum -a 256 -c Breezer.dmg.sha256
 
 These apps use an ad hoc signature. The DMG is not notarized for public release.
 
+### Installer window design
+
+From 1.3.7, the DMG opens as a designed window. It has a dark background, the Breezer icon on the left, an arrow, and the Applications shortcut on the right. A footer explains how to approve the first launch. The volume uses Breezer's app icon.
+
+- `assets/dmg/background.html` is the artwork source. It uses the website fonts.
+- `assets/dmg/background.tiff` holds the 1x and 2x renders, so Finder stays sharp on Retina displays. The design is 660×400, plus 20 points of bleed at the bottom in case Finder's title bar is shorter than expected. After editing the HTML, run `./script/render_dmg_background.sh`, which uses Google Chrome. Commit both files.
+- `script/package_breezer_dmg.py` sets the window size, icon size and positions in `WINDOW_SIZE`, `ICON_SIZE` and `LAYOUT`. These must match the icon wells and label plates in the artwork. Finder chooses black or white label text, depending on the appearance. The mid-tone plates give at least 4.5:1 contrast with either color.
+
+Finder saves the layout. The packager mounts a writable copy at `/Volumes/Breezer` and asks Finder through AppleScript to arrange the window. It then waits until `.DS_Store` records the exact positions, window size, hidden bars and background. Finder writes this file lazily and sometimes falls back to its defaults. The packager adds the volume icon afterwards, because Finder clears it.
+
+The packager then compresses the image and mounts it again. It checks the app, Applications shortcut, background, icon and layout. It also checks that the background reference does not contain the builder's home folder. The writable image lives in a neutral `/private/tmp/breezer-dmg-*` folder for this reason.
+
+Finder's path bar is a global setting that a disk image cannot turn off. People who have turned it on lose about 26 points at the bottom of the window, so keep artwork content above y = 340.
+
+Before packaging, eject any mounted Breezer disk image. The packaging Mac also needs a logged-in session, and the terminal needs permission to control Finder (System Settings › Privacy & Security › Automation). The in-app updater reads only `Breezer.app` from the image, so these files do not affect updates.
+
 Run the installer's synthetic unit checks without downloading or installing a browser:
 
 ```sh
