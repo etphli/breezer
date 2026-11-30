@@ -1,2 +1,0 @@
-# Unified patch context lines keep a required single-space prefix.
-*.patch whitespace=-blank-at-eol
