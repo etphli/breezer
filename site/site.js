@@ -1,9 +1,11 @@
-// Breezer website motion: a wind field behind the page, word-by-word heading
-// reveals, scroll-linked scenes, a velocity-aware marquee and pointer effects.
-// With reduced motion only the content reveals remain (and appear instantly).
+// Breezer website motion and interaction: word-by-word heading reveals, a
+// scroll-linked landing for the product window, the window's view switcher and
+// assistant toggle, an on-page colour picker, and a field of moving air behind
+// the page. With reduced motion, content appears at once and the air is still.
 
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
 const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+const root = document.documentElement;
 
 // ---------------------------------------------------------------- reveals
 
@@ -33,133 +35,137 @@ for (const heading of document.querySelectorAll('.split')) {
   for (const w of heading.querySelectorAll('.w')) w.setAttribute('aria-hidden', 'true');
 }
 
-// Siblings that reveal together get a small stagger.
-for (const group of document.querySelectorAll('.hero-copy, .install-steps, .duo, .finale')) {
-  [...group.querySelectorAll('.reveal')].forEach((el, n) => el.style.setProperty('--d', `${n * 110}ms`));
+// The hero's parts arrive one after another, after its headline.
+for (const group of document.querySelectorAll('.hero, .get-copy, .install-steps')) {
+  [...group.querySelectorAll('.reveal')].forEach((el, n) => el.style.setProperty('--d', `${(group.classList.contains('hero') ? 450 : 0) + n * 120}ms`));
 }
 
 const io = new IntersectionObserver((entries) => {
   for (const entry of entries) {
     if (entry.isIntersecting) { entry.target.classList.add('in'); io.unobserve(entry.target); }
   }
-}, { rootMargin: '0px 0px -12% 0px' });
-for (const el of document.querySelectorAll('.split, .reveal, .install-step')) io.observe(el);
+}, { rootMargin: '0px 0px -8% 0px' });
+for (const el of document.querySelectorAll('.split, .reveal')) io.observe(el);
 
-// --------------------------------------------------------- scroll scenes
+// ------------------------------------------------ the window lands on scroll
 
-const hero = document.querySelector('.hero .stage');
-const story = document.querySelector('.story');
-const swap = story?.querySelector('.swap');
-const steps = story ? [...story.querySelectorAll('.step')] : [];
-const sidebar = document.querySelector('.sidebar-stage');
-const assistant = document.querySelector('.assistant');
-const fan = assistant?.querySelector('.fan');
-const track = document.querySelector('.marquee-track');
-
-// 0 when the element's top enters the bottom of the viewport, 1 at `end` of it.
-const entering = (el, end = 0.3) => {
-  const top = el.getBoundingClientRect().top;
-  const vh = innerHeight;
-  return clamp((vh - top) / (vh * (1 - end)));
-};
-
+const app = document.querySelector('.app');
 let lastY = scrollY;
 let velocity = 0;
-let offset = 0;
-
 function frame() {
-  const y = scrollY;
-  velocity = velocity * 0.9 + (y - lastY) * 0.1;
-  lastY = y;
-
-  if (!reduce.matches) {
-    if (hero) hero.style.setProperty('--p', entering(hero, 0.45).toFixed(4));
-    if (sidebar) sidebar.style.setProperty('--p', entering(sidebar, 0.5).toFixed(4));
-    if (fan) assistant.style.setProperty('--p', entering(fan, 0.55).toFixed(4));
-
-    if (story && getComputedStyle(story).position !== 'static' && story.offsetHeight > innerHeight * 1.5) {
-      const r = story.getBoundingClientRect();
-      const p = clamp(-r.top / (r.height - innerHeight));
-      story.style.setProperty('--p', p.toFixed(4));
-      swap.style.setProperty('--wipe', clamp((p - 0.64) / 0.26).toFixed(4));
-      const active = Math.min(2, Math.floor(p * 3));
-      if (story.dataset.active !== String(active)) {
-        story.dataset.active = active;
-        steps.forEach((s, n) => s.classList.toggle('active', n === active));
-      }
-    }
-
-    if (track) {
-      offset -= 0.6 + Math.abs(velocity) * 0.35;
-      const half = track.scrollWidth / 2;
-      if (-offset > half) offset += half;
-      track.style.transform = `translate3d(${offset}px,0,0)`;
-    }
+  velocity = velocity * 0.9 + (scrollY - lastY) * 0.1;
+  lastY = scrollY;
+  if (app) {
+    const top = app.getBoundingClientRect().top;
+    const p = reduce.matches ? 1 : clamp((innerHeight - top) / (innerHeight * 0.75));
+    app.style.setProperty('--p', p.toFixed(4));
   }
   requestAnimationFrame(frame);
 }
-
-if (story) { steps.forEach((s, n) => s.classList.toggle('active', n === 0)); story.dataset.active = 0; }
 requestAnimationFrame(frame);
 
-// -------------------------------------------------------- pointer effects
+// --------------------------------------------------- the window's controls
 
-const fine = matchMedia('(pointer: fine)');
-
-for (const el of document.querySelectorAll('.magnetic')) {
-  el.addEventListener('pointermove', (e) => {
-    if (reduce.matches || !fine.matches) return;
-    const r = el.getBoundingClientRect();
-    el.style.setProperty('--mx', `${(e.clientX - r.left - r.width / 2) * 0.28}px`);
-    el.style.setProperty('--my', `${(e.clientY - r.top - r.height / 2) * 0.4}px`);
+if (app) {
+  const url = document.getElementById('app-url');
+  const buttons = [...document.querySelectorAll('[data-view]')];
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      for (const other of buttons) other.setAttribute('aria-pressed', String(other === button));
+      for (const img of app.querySelectorAll('[data-view-img]')) img.classList.toggle('on', img.dataset.viewImg === button.dataset.view);
+      url.textContent = button.dataset.title;
+    });
+  }
+  const ai = app.querySelector('[data-ai]');
+  ai.addEventListener('click', () => {
+    const open = !app.classList.contains('ai-open');
+    app.classList.toggle('ai-open', open);
+    ai.setAttribute('aria-expanded', String(open));
   });
-  el.addEventListener('pointerleave', () => { el.style.setProperty('--mx', '0px'); el.style.setProperty('--my', '0px'); });
 }
 
-for (const el of document.querySelectorAll('.tilt')) {
-  const target = el.firstElementChild;
-  el.addEventListener('pointermove', (e) => {
-    if (reduce.matches || !fine.matches) return;
-    const r = el.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width - 0.5;
-    const y = (e.clientY - r.top) / r.height - 0.5;
-    target.style.transform = `perspective(900px) rotateY(${x * 14}deg) rotateX(${-y * 12}deg) translateZ(10px)`;
+// ------------------------------------------------------------ colour picker
+
+const swatches = [...document.querySelectorAll('.swatch[role="radio"]')];
+const swatchName = document.getElementById('swatch-name');
+function setAccent({ hue, chroma, light }, name, chosen) {
+  root.style.setProperty('--h', hue);
+  root.style.setProperty('--c', chroma);
+  root.style.setProperty('--al', light);
+  for (const swatch of swatches) swatch.setAttribute('aria-checked', String(swatch === chosen));
+  if (swatchName) swatchName.querySelector('b').textContent = name;
+  air.refresh();
+}
+for (const swatch of swatches) {
+  swatch.addEventListener('click', () => setAccent({ hue: swatch.dataset.hue, chroma: swatch.dataset.chroma, light: swatch.dataset.light }, swatch.getAttribute('aria-label'), swatch));
+  // Arrow keys move between colours, as in any radio group.
+  swatch.addEventListener('keydown', (event) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const next = swatches[(swatches.indexOf(swatch) + step + swatches.length) % swatches.length];
+    next.focus(); next.click();
   });
-  el.addEventListener('pointerleave', () => { target.style.transform = ''; });
 }
 
-// -------------------------------------------------------------- the wind
+// A picked hex colour becomes an OKLCH hue and chroma; lightness stays high so
+// dark text on the accent remains readable.
+function hexToOklch(hex) {
+  const lin = (v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  const [r, g, b] = [1, 3, 5].map((i) => lin(parseInt(hex.slice(i, i + 2), 16)));
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+  const A = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+  const B = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+  return { L, C: Math.hypot(A, B), H: (Math.atan2(B, A) * 180 / Math.PI + 360) % 360 };
+}
+const custom = document.querySelector('[data-custom]');
+custom?.addEventListener('input', () => {
+  const { L, C, H } = hexToOklch(custom.value);
+  setAccent({ hue: H.toFixed(1), chroma: Math.min(C, 0.14).toFixed(3), light: `${Math.round(clamp(L, 0.76, 0.9) * 100)}%` }, `your colour ${custom.value}`, null);
+});
 
+// -------------------------------------------------------------- the air
+
+// Fine streaks drift left to right through a slow flow field, swirl around the
+// pointer, and take the page's accent colour.
 const canvas = document.querySelector('.wind');
 const pointer = { x: -1e4, y: -1e4 };
 addEventListener('pointermove', (e) => { pointer.x = e.clientX; pointer.y = e.clientY; }, { passive: true });
+const air = { refresh() {} };
 
 if (canvas && !reduce.matches) {
   const ctx = canvas.getContext('2d');
-  let w = 0, h = 0, dpr = 1, particles = [];
-  const COLORS = ['29, 84, 88', '143, 213, 196', '72, 140, 130'];
-
+  let w = 0, h = 0, particles = [], tint = '236, 232, 220';
+  air.refresh = () => {
+    const probe = document.createElement('i');
+    probe.style.color = 'var(--accent)';
+    document.body.append(probe);
+    const rgb = getComputedStyle(probe).color;
+    probe.remove();
+    // Convert whatever colour syntax the browser reports to r, g, b via the canvas.
+    ctx.fillStyle = '#000'; ctx.fillStyle = rgb;
+    const hex = ctx.fillStyle;
+    if (/^#[0-9a-f]{6}$/i.test(hex)) tint = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ');
+  };
   const spawn = (p = {}) => Object.assign(p, {
-    x: Math.random() * w - w * 0.1,
-    y: Math.random() * h,
-    life: 0,
-    max: 160 + Math.random() * 260,
-    color: COLORS[(Math.random() * COLORS.length) | 0],
-    width: 0.6 + Math.random() * 1.6,
+    x: Math.random() * w - w * 0.1, y: Math.random() * h, life: 0,
+    max: 160 + Math.random() * 260, width: 0.5 + Math.random() * 1.3, bright: Math.random() < 0.18,
   });
-
   const resize = () => {
-    dpr = Math.min(devicePixelRatio || 1, 2);
+    const dpr = Math.min(devicePixelRatio || 1, 2);
     w = innerWidth; h = innerHeight;
     canvas.width = w * dpr; canvas.height = h * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const count = Math.round(Math.min(220, (w * h) / 7000));
+    const count = Math.round(Math.min(180, (w * h) / 8500));
     particles = Array.from({ length: count }, () => { const p = spawn(); p.life = Math.random() * p.max; return p; });
   };
   resize();
+  air.refresh();
   addEventListener('resize', resize);
 
-  // A smooth, slowly changing flow field that mostly blows left to right.
   const field = (x, y, t) =>
     Math.sin(x * 0.0021 + t * 0.00021) * 0.9 +
     Math.cos(y * 0.0034 - t * 0.00017) * 0.7 +
@@ -171,17 +177,15 @@ if (canvas && !reduce.matches) {
   function draw(t) {
     if (!running) return;
     ctx.globalCompositeOperation = 'destination-out';
-    ctx.fillStyle = 'rgba(0,0,0,0.07)';
+    ctx.fillStyle = 'rgba(0,0,0,0.08)';
     ctx.fillRect(0, 0, w, h);
-    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
     const drift = velocity * 0.08;
-
     for (const p of particles) {
       const a = field(p.x, p.y, t) * 0.55;
-      let vx = Math.cos(a) * 1.5 + 0.9;
-      let vy = Math.sin(a) * 1.2 - drift;
-
-      // Swirl around the pointer, like air around a moving hand.
+      let vx = Math.cos(a) * 1.4 + 0.9;
+      let vy = Math.sin(a) * 1.1 - drift;
       const dx = p.x - pointer.x, dy = p.y - pointer.y;
       const d2 = dx * dx + dy * dy;
       if (d2 < 32000) {
@@ -190,18 +194,14 @@ if (canvas && !reduce.matches) {
         vx += (-dy / d) * f + (dx / d) * f * 0.35;
         vy += (dx / d) * f + (dy / d) * f * 0.35;
       }
-
-      const life = p.life / p.max;
-      const alpha = Math.sin(Math.PI * life) * 0.32;
-      ctx.strokeStyle = `rgba(${p.color}, ${alpha.toFixed(3)})`;
+      const alpha = Math.sin(Math.PI * (p.life / p.max)) * (p.bright ? 0.26 : 0.09);
+      ctx.strokeStyle = `rgba(${tint}, ${alpha.toFixed(3)})`;
       ctx.lineWidth = p.width;
-      ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(p.x, p.y);
       p.x += vx; p.y += vy;
       ctx.lineTo(p.x, p.y);
       ctx.stroke();
-
       if (++p.life > p.max || p.x > w + 40 || p.y < -40 || p.y > h + 40) spawn(p);
     }
     requestAnimationFrame(draw);

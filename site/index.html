@@ -3,175 +3,163 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#f3ebda">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#121213">
   <title>Breezer: a calmer browser</title>
-  <meta name="description" content="Breezer is an open-source Chromium browser with tabs down the side, spaces and folders, and a customizable New Tab.">
+  <meta name="description" content="Breezer is a free, open-source Chromium browser with tabs down the side, spaces for each part of your life, and an assistant you can watch.">
   <meta property="og:title" content="Breezer: a calmer browser">
-  <meta property="og:description" content="Tabs down the side, spaces and folders, and a customizable New Tab.">
-  <meta property="og:image" content="https://breezer-browser.vercel.app/shots/newtab-light.jpg">
+  <meta property="og:description" content="Tabs down the side, spaces for each part of your life, and an assistant you can watch.">
+  <meta property="og:image" content="https://breezer-browser.vercel.app/shots/newtab.jpg">
   <meta property="og:url" content="https://breezer-browser.vercel.app/">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="/icon128.png">
   <link rel="apple-touch-icon" href="/icon.png">
+  <link rel="preload" href="/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/site.css">
   <script>document.documentElement.classList.add("js")</script>
   <script src="/site.js" defer></script>
 </head>
 <body class="home">
-  <svg class="grain" aria-hidden="true" focusable="false"><filter id="grain"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 0.25  0 0 0 0 0.2  0 0 0 0 0.12  0 0 0 0.55 0"/></filter><rect width="100%" height="100%" filter="url(#grain)"/></svg>
   <canvas class="wind" aria-hidden="true"></canvas>
-
   <a class="skip" href="#main">Skip to content</a>
 
   <header class="nav">
     <a class="brand" href="/"><img src="/icon128.png" alt="" width="28" height="28"><span>Breezer</span></a>
     <nav aria-label="Sections">
-      <a href="#day">New tab</a>
+      <a href="#tour">Tour</a>
       <a href="#tabs">Tabs</a>
+      <a href="#colour">Colour</a>
       <a href="#assistant">Assistant</a>
     </nav>
-    <a class="button primary small magnetic" href="/download">Download</a>
+    <a class="button primary small" href="/download">Download</a>
   </header>
 
   <main id="main">
     <section class="hero" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <p class="release reveal"><img class="mark" src="/icon128.png" alt="" width="28" height="28"><span id="home-version">Breezer <span data-mac-version>1.3.1</span> for Mac</span></p>
-        <h1 id="hero-title" class="title split"><span>A calmer way</span> <span>to use the web</span></h1>
-        <svg class="breeze" viewBox="0 0 640 120" preserveAspectRatio="xMinYMid meet" aria-hidden="true" focusable="false">
-          <defs>
-            <linearGradient id="breeze-ink" x1="0" x2="1" y1="0" y2="0">
-              <stop offset="0" stop-color="#8fd5c4"/>
-              <stop offset="1" stop-color="#1d5458"/>
-            </linearGradient>
-          </defs>
-          <path class="breeze-line" pathLength="1" d="M6 78 C 120 30, 210 112, 330 66 S 520 14, 560 54 C 590 84, 552 112, 526 92 C 506 76, 528 46, 566 50 C 596 54, 618 70, 634 64"/>
-        </svg>
-        <p class="lede reveal">Breezer is a Chromium browser with tabs down the side, spaces and folders, and a New Tab you can make your own.</p>
-        <div class="actions reveal">
-          <a class="button primary magnetic shine" id="home-download" href="/download">Download for Mac</a>
-          <a class="button secondary" href="#day">See what's inside</a>
-        </div>
-        <p class="fine reveal" id="home-platforms">Free for Apple Silicon Macs. Built on Chromium 156.</p>
+      <div class="horizon" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <p class="release reveal"><img class="mark" src="/icon128.png" alt="" width="26" height="26"><span id="home-version">Breezer <span data-mac-version>1.3.1</span> for Mac</span></p>
+      <h1 id="hero-title" class="title split"><span class="line">Give your browser</span> <span class="line">some air.</span></h1>
+      <p class="lede reveal">Breezer is a free browser built on Chromium. Your tabs sit down the side, each part of your life gets its own space, and an assistant helps where you can see it.</p>
+      <div class="actions reveal">
+        <a class="button primary large" id="home-download" href="/download">Download for Mac</a>
+        <a class="button secondary large" href="#tour">Take the tour</a>
       </div>
+      <p class="fine reveal" id="home-platforms">Free for Apple Silicon Macs. Built on Chromium 156.</p>
+    </section>
 
-      <div class="stage" data-scroll>
-        <div class="window hero-window">
-          <div class="chrome" aria-hidden="true"><i></i><i></i><i></i><span class="url">New tab</span></div>
-          <div class="window-body">
-            <img class="win-sidebar" src="/shots/sidebar.png" alt="" width="480" height="1640">
-            <img class="win-page" src="/shots/newtab-light.jpg" alt="Breezer's new tab with site shortcuts and upcoming work from Organato." width="1440" height="900" fetchpriority="high">
+    <section class="tour" id="tour" aria-label="Look around Breezer">
+      <div class="app" data-scroll>
+        <div class="app-bar">
+          <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="app-url" aria-live="polite" id="app-url">New Tab</div>
+          <button class="ai-toggle" type="button" aria-expanded="false" aria-controls="app-ai" data-ai><img src="/icon128.png" alt="" width="18" height="18">Assistant</button>
+        </div>
+        <div class="app-body">
+          <div class="app-side"><img src="/shots/sidebar.jpg" alt="The Breezer sidebar: favourites, today's tabs, a Design review folder and the space dock." width="600" height="1640"></div>
+          <div class="app-view">
+            <img class="on" data-view-img="newtab" src="/shots/newtab.jpg" alt="Breezer's New Tab in the Charcoal look, with recent chats, a box to search or ask Breezer, and site shortcuts above a dotted horizon." width="2560" height="1600" fetchpriority="high">
+            <img data-view-img="settings" src="/shots/settings.jpg" alt="Breezer Settings, Appearance, with six colour themes and the Charcoal look selected." width="2560" height="1720" loading="lazy">
+            <img data-view-img="control" src="/shots/browser-control.png" alt="A page under browser control, framed by a blue wave, with a banner reading Breezer is controlling this tab and a Stop button." width="1100" height="850" loading="lazy">
+            <img data-view-img="whats-new" src="/shots/whats-new.jpg" alt="Breezer's illustrated What's new page." width="2880" height="1800" loading="lazy">
           </div>
+          <div class="app-ai" id="app-ai"><img src="/shots/assistant.jpg" alt="The Breezer assistant asking what are we working on, with suggestions to summarize the page, find an answer, or help do something." width="800" height="1700" loading="lazy"></div>
         </div>
-        <img class="float float-assistant" src="/shots/assistant.png" alt="The Breezer assistant summarizing a page in the sidebar." width="800" height="1700">
-        <div class="float float-chip" aria-hidden="true"><img src="/icon128.png" alt="" width="20" height="20">Summarize this page</div>
       </div>
+      <div class="views" role="group" aria-label="Show in the window">
+        <button class="view-btn" type="button" data-view="newtab" data-title="New Tab" aria-pressed="true">New Tab</button>
+        <button class="view-btn" type="button" data-view="settings" data-title="Settings · Appearance" aria-pressed="false">Settings</button>
+        <button class="view-btn" type="button" data-view="control" data-title="Breezer is controlling this tab" aria-pressed="false">Browser control</button>
+        <button class="view-btn" type="button" data-view="whats-new" data-title="What's new in Breezer" aria-pressed="false">What's new</button>
+      </div>
+      <p class="tour-hint">Real screens from Breezer in the Charcoal look, with sample data.</p>
     </section>
 
-    <div class="marquee" aria-hidden="true">
-      <div class="marquee-track">
-        <span>Tabs down the side</span><b></b><span>Spaces and folders</span><b></b><span>Peek from favourites</span><b></b><span>Organato on new tabs</span><b></b><span>Any theme colour</span><b></b><span>Browser control you can see</span><b></b><span>Updates from Settings</span><b></b>
-        <span>Tabs down the side</span><b></b><span>Spaces and folders</span><b></b><span>Peek from favourites</span><b></b><span>Organato on new tabs</span><b></b><span>Any theme colour</span><b></b><span>Browser control you can see</span><b></b><span>Updates from Settings</span><b></b>
+    <section id="tabs" class="chapter" aria-labelledby="tabs-title">
+      <div class="chapter-head">
+        <h2 id="tabs-title" class="section-title">Tabs belong on the side.</h2>
+        <p class="body-copy">Page titles stay readable, however many tabs you open. Keep the ones you need and let the rest go at the end of the day.</p>
       </div>
-    </div>
-
-    <section id="day" class="story" aria-labelledby="day-title" data-scroll>
-      <div class="story-sticky">
-        <div class="story-copy">
-          <h2 id="day-title" class="section-title split">Your day opens with every tab</h2>
-          <ol class="steps">
-            <li class="step" data-step="0">
-              <h3>Search or open a favorite</h3>
-              <p>Search with your default engine or open a shortcut. Add and remove shortcuts right on the page.</p>
-            </li>
-            <li class="step" data-step="1">
-              <h3>What's coming up</h3>
-              <p>Connect Organato to see exams, assignments and to-dos on New Tab. Breezer protects your API key on your device.</p>
-            </li>
-            <li class="step" data-step="2">
-              <h3>In any colour you like</h3>
-              <p>Pick a colour in Settings and Breezer builds a matching light or dark theme for the browser and the sidebar.</p>
-            </li>
-          </ol>
-        </div>
-        <div class="story-stage">
-          <div class="window story-window">
-            <div class="chrome" aria-hidden="true"><i></i><i></i><i></i><span class="url">New tab</span></div>
-            <div class="swap">
-              <img src="/shots/newtab-light.jpg" alt="Breezer's new tab in the light mint theme." width="1440" height="900" loading="lazy">
-              <img class="swap-dark" src="/shots/newtab-dark.jpg" alt="The same new tab in the dark tide theme." width="1440" height="900" loading="lazy">
-              <span class="focus-ring ring-sites" aria-hidden="true"></span>
-              <span class="focus-ring ring-organato" aria-hidden="true"></span>
-            </div>
-          </div>
-        </div>
-      </div>
+      <dl class="facts">
+        <div><dt>Spaces</dt><dd>Work, school and home each keep their own tabs. Switch between them from the dock at the bottom.</dd></div>
+        <div><dt>Folders</dt><dd>Group pages you come back to, like a project or a reading list, and fold them away.</dd></div>
+        <div><dt>Peek</dt><dd>Open a favourite in a preview without losing your place.</dd></div>
+        <div><dt>Today's tabs</dt><dd>Everything you opened today sits in one list. Clear it with one click when you're done.</dd></div>
+      </dl>
     </section>
 
-    <section id="tabs" class="chapter split-chapter" aria-labelledby="tabs-title">
-      <div class="chapter-copy">
-        <h2 id="tabs-title" class="section-title split">Tabs that stay out of the way</h2>
-        <p class="reveal">Tabs live in a sidebar on the left. Pin favourites to the top, group work into spaces and folders, and clear today's tabs with one click when you're done.</p>
-        <ul class="ticks reveal">
-          <li>Peek opens a favourite in a preview without leaving your place.</li>
-          <li>Expanded, compact or auto-hide, at the width you choose.</li>
-          <li>Prefer tabs on top? That's one switch in Settings.</li>
-        </ul>
+    <section id="colour" class="chapter colour" aria-labelledby="colour-title">
+      <div>
+        <h2 id="colour-title" class="section-title">Your colour, everywhere.</h2>
+        <p class="body-copy" style="margin-top: 22px">Pick a colour in Settings and Breezer builds a matching light and dark theme for the browser and the sidebar. Looks like Charcoal also restyle New Tab and the assistant.</p>
+        <fieldset class="swatches" role="radiogroup" aria-describedby="swatch-name">
+          <legend>Try one on this page</legend>
+          <button class="swatch" type="button" role="radio" aria-checked="true" aria-label="Charcoal" data-hue="85" data-chroma=".02" data-light="91%" style="--sh: 85; --sc: .02; --sl: 91%"></button>
+          <button class="swatch" type="button" role="radio" aria-checked="false" aria-label="Tide" data-hue="240" data-chroma=".11" data-light="80%" style="--sh: 240; --sc: .11; --sl: 80%"></button>
+          <button class="swatch" type="button" role="radio" aria-checked="false" aria-label="Mint" data-hue="170" data-chroma=".11" data-light="84%" style="--sh: 170; --sc: .11; --sl: 84%"></button>
+          <button class="swatch" type="button" role="radio" aria-checked="false" aria-label="Dusk" data-hue="300" data-chroma=".11" data-light="80%" style="--sh: 300; --sc: .11; --sl: 80%"></button>
+          <button class="swatch" type="button" role="radio" aria-checked="false" aria-label="Rose" data-hue="12" data-chroma=".11" data-light="80%" style="--sh: 12; --sc: .11; --sl: 80%"></button>
+          <button class="swatch" type="button" role="radio" aria-checked="false" aria-label="Pollen" data-hue="100" data-chroma=".12" data-light="87%" style="--sh: 100; --sc: .12; --sl: 87%"></button>
+          <label class="swatch custom" title="Any colour"><span class="visually-hidden">Choose any colour</span><input type="color" value="#7aa7ff" data-custom></label>
+        </fieldset>
+        <p class="swatch-name" id="swatch-name" aria-live="polite">Showing <b>Charcoal</b></p>
       </div>
-      <div class="sidebar-stage tilt" data-scroll>
-        <div class="sidebar-card">
-          <img src="/shots/sidebar.png" alt="The Breezer sidebar with favourites, a Work space, a Design review folder and today's tabs." width="480" height="1640" loading="lazy">
-        </div>
-        <span class="tag tag-fav reveal" aria-hidden="true">Favourites</span>
-        <span class="tag tag-folder reveal" aria-hidden="true">Folders</span>
-        <span class="tag tag-today reveal" aria-hidden="true">Today's tabs</span>
-      </div>
+      <figure class="colour-shot" style="margin: 0">
+        <div class="frame"><img src="/shots/settings.jpg" alt="Breezer's Appearance settings with themes Mint, Tide, Dusk, Rose, Pollen and Graphite, and looks including Charcoal, Plum, Sage and Umber." width="2560" height="1720" loading="lazy"></div>
+      </figure>
     </section>
 
-    <section id="assistant" class="chapter assistant" aria-labelledby="assistant-title" data-scroll>
-      <div class="assistant-head">
-        <h2 id="assistant-title" class="section-title split">An assistant beside the page</h2>
-        <p class="reveal">Ask about a page from the sidebar using your Codex or Claude account. Page sharing and browser control each have their own switch.</p>
+    <section id="assistant" class="chapter" aria-labelledby="assistant-title">
+      <div class="assistant-grid">
+        <div>
+          <h2 id="assistant-title" class="section-title">An assistant beside the page.</h2>
+          <p class="body-copy" style="margin-top: 22px">Ask about the page you're reading from the sidebar. Breezer uses the Codex or Claude account you already have.</p>
+          <ul class="ticks">
+            <li>Summarize a long article or find one answer in it.</li>
+            <li>Sharing the page has its own switch, so you decide what it sees.</li>
+            <li>Ask from New Tab too, right next to search.</li>
+          </ul>
+        </div>
+        <div class="frame assistant-panel"><img src="/shots/assistant.jpg" alt="The Breezer assistant in the Charcoal look, with a Page + screenshot switch and Browser control turned off." width="800" height="1700" loading="lazy"></div>
       </div>
-      <div class="fan">
-        <img class="fan-card fan-left" src="/shots/assistant-dark.png" alt="The assistant's welcome screen in dark mode, with suggested actions and a browser control switch." width="800" height="1700" loading="lazy">
-        <img class="fan-card fan-right" src="/shots/assistant.png" alt="The assistant answering a request to summarize a page." width="800" height="1700" loading="lazy">
-      </div>
+
       <div class="control">
-        <div class="control-shot">
-          <img src="/shots/browser-control.png" alt="A page under browser control, outlined by a blue wave, with a banner reading Breezer is controlling this tab and a Stop button." width="1100" height="850" loading="lazy">
-        </div>
-        <div class="control-copy">
-          <h3 class="split">Help that you can watch</h3>
-          <p class="reveal">Turn on browser control and Breezer can click and type for you. A blue wave frames the tab the whole time. Press Escape or Stop to take back over.</p>
+        <div class="wave"><img src="/shots/browser-control.png" alt="A page under browser control, framed by a blue wave, with a banner reading Breezer is controlling this tab and a Stop button." width="1100" height="850" loading="lazy"></div>
+        <div>
+          <h3 class="section-title" style="font-size: clamp(2rem, 4vw, 3.4rem)">Help you can watch.</h3>
+          <p class="body-copy" style="margin-top: 20px">Turn on browser control and Breezer can click and type for you. A blue wave frames the tab the whole time. Press Escape or Stop to take over again.</p>
         </div>
       </div>
     </section>
 
-    <section class="chapter duo" aria-labelledby="move-title">
-      <article class="duo-item">
-        <figure class="paper-shot tilt"><img src="/shots/settings.jpg" alt="Breezer Settings, with tab preferences, updates, and browser import controls." width="2400" height="1720" loading="lazy"></figure>
-        <h2 id="move-title" class="split">Move in from Chrome</h2>
-        <p class="reveal">Bring over bookmarks, history and passwords from Settings. On Windows, Chrome and Edge passwords can move using an exported CSV.</p>
+    <section class="chapter duo" aria-label="Moving in and staying current">
+      <article>
+        <div class="frame"><img class="crop-import" src="/shots/import.jpg" alt="Breezer Settings, General, with an Import from another browser card offering Import browser data and Show password steps." width="2560" height="1720" loading="lazy"></div>
+        <h2>Move in from Chrome.</h2>
+        <p class="body-copy">Bring over bookmarks, history and passwords from Settings. Chrome stays exactly as it is.</p>
       </article>
-      <article class="duo-item">
-        <figure class="paper-shot tilt"><img src="/shots/whats-new.jpg" alt="Breezer's illustrated What's new page." width="2880" height="1800" loading="lazy"></figure>
-        <h2 class="split">Updates you can read</h2>
-        <p class="reveal">On Mac, install updates from Settings. Each major feature update opens an illustrated page with the highlights.</p>
+      <article>
+        <div class="frame"><img src="/shots/whats-new.jpg" alt="Breezer's illustrated What's new page." width="2880" height="1800" loading="lazy"></div>
+        <h2>Updates you can read.</h2>
+        <p class="body-copy">On Mac, install updates from Settings. Each feature update opens an illustrated page with the highlights.</p>
       </article>
+    </section>
+
+    <section class="chapter" aria-label="About Breezer">
+      <dl class="specs-row">
+        <div><dt>Price</dt><dd>Free</dd></div>
+        <div><dt>Account</dt><dd>Not needed</dd></div>
+        <div><dt>Engine</dt><dd>Chromium 156</dd></div>
+        <div><dt>Source</dt><dd>Open, GPL-3.0</dd></div>
+      </dl>
     </section>
 
     <section class="finale" aria-labelledby="finale-title">
-      <div class="finale-icon" aria-hidden="true">
-        <svg class="orbit" viewBox="0 0 400 400"><circle cx="200" cy="200" r="150"/><circle cx="200" cy="200" r="190"/></svg>
-        <img src="/icon.png" alt="" width="512" height="512" loading="lazy">
+      <div class="finale-icon" aria-hidden="true"><span class="ring"></span><span class="ring"></span><img src="/icon.png" alt="" width="512" height="512" loading="lazy"></div>
+      <h2 id="finale-title" class="title split">Take a breath. Then open a tab.</h2>
+      <div class="actions center">
+        <a class="button primary large" href="/download">Download Breezer</a>
       </div>
-      <h2 id="finale-title" class="title finale-title split">Give your browser some air</h2>
-      <div class="actions center reveal">
-        <a class="button primary large magnetic shine" href="/download">Download Breezer</a>
-      </div>
-      <p class="fine reveal" id="home-download-platforms">Version <span data-mac-version>1.3.1</span>, for Macs with Apple Silicon.</p>
+      <p class="fine" id="home-download-platforms">Version <span data-mac-version>1.3.1</span>, for Macs with Apple Silicon.</p>
     </section>
   </main>
 
