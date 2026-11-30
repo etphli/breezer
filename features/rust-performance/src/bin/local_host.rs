@@ -290,6 +290,33 @@ mod tests {
     }
 
     #[test]
+    fn dashboard_view_matches_the_node_fingerprint() {
+        let directory =
+            env::temp_dir().join(format!("breezer-local-host-test-{}", std::process::id()));
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(directory.join("organato.json"), br#"{"enabled":false}"#).unwrap();
+        std::fs::write(
+            directory.join("organato-cache-revision"),
+            b"fixture-revision",
+        )
+        .unwrap();
+        let message = json!({"type":"organato-view","id":"view","dashboardCache":1});
+        let reply = local_response(&message, Some(&directory), || {
+            Some(format!("org_{}", "x".repeat(43)))
+        });
+        std::fs::remove_dir_all(directory).unwrap();
+        let value = &reply.unwrap()["value"];
+        assert_eq!(value["enabled"], false);
+        assert_eq!(value["connected"], true);
+        assert_eq!(value["cacheCapability"], 1);
+        assert_eq!(
+            value["fingerprint"],
+            "0bb446125144713acc3f2757a4fb2617aa520e701dbb29ccda6d5707d6ec0f2b"
+        );
+        assert!(value.get("key").is_none());
+    }
+
+    #[test]
     fn native_message_round_trip_rejects_truncation() {
         let mut bytes = Vec::new();
         let value = json!({"type":"organato-view","id":"my-id"});
