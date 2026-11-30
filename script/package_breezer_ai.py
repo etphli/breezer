@@ -8,6 +8,7 @@ from pathlib import Path
 import platform
 import plistlib
 import shutil
+import struct
 import subprocess
 import tarfile
 import tempfile
@@ -124,7 +125,54 @@ def verify_memory_host(app, packet):
     return {'resources': checked}
 
 
-def package(app, architecture, cache, memory_packet=None):
+def arm64_macos_executable(data):
+    if len(data) < 32:
+        return False
+    magic, cpu, subtype, kind, count, command_bytes, _, _ = struct.unpack_from("<8I", data)
+    end = 32 + command_bytes
+    # MH_MAGIC_64, CPU_TYPE_ARM64, and MH_EXECUTE.
+    if ((magic, cpu, kind) != (0xFEEDFACF, 0x0100000C, 2) or subtype not in (0, 1)
+            or end > len(data) or count > command_bytes // 8):
+        return False
+    offset = 32
+    macos = False
+    text_end = 0
+    entry = None
+    for _ in range(count):
+        if offset + 8 > end:
+            return False
+        command, size = struct.unpack_from("<2I", data, offset)
+        if size < 8 or size % 8 != 0 or offset + size > end:
+            return False
+        if command == 0x19:  # LC_SEGMENT_64
+            if size < 72:
+                return False
+            file_offset, file_size = struct.unpack_from("<2Q", data, offset + 40)
+            if file_offset + file_size > len(data):
+                return False
+            protections = struct.unpack_from("<2I", data, offset + 56)
+            # Both maximum and initial VM protection must allow execution.
+            if (data[offset + 8:offset + 24].rstrip(b"\0") == b"__TEXT"
+                    and file_offset == 0 and all(mode & 4 for mode in protections)):
+                text_end = file_size
+        elif command == 0x32 and size >= 24:  # LC_BUILD_VERSION
+            macos = struct.unpack_from("<I", data, offset + 8)[0] == 1
+        elif command == 0x80000028 and size == 24:  # LC_MAIN
+            entry = struct.unpack_from("<Q", data, offset + 8)[0]
+        offset += size
+    return offset == end and macos and entry is not None and end <= entry < text_end
+
+
+def copy_rust_local_host(source, destination, architecture):
+    if architecture != "arm64" or source.is_symlink() or not source.is_file():
+        raise ValueError("The Rust local host requires an arm64 macOS executable.")
+    data = source.read_bytes()
+    if not arm64_macos_executable(data):
+        raise ValueError("The Rust local host requires an arm64 macOS executable.")
+    destination.write_bytes(data)
+    destination.chmod(0o755)
+
+def package(app, architecture, cache, memory_packet=None, rust_local_host=None):
     version = release_version(ROOT)
     lock = json.loads((FEATURE / "runtime.lock.json").read_text())
     archive = download_runtime(lock["distributions"][architecture], cache)
@@ -135,6 +183,9 @@ def package(app, architecture, cache, memory_packet=None):
         copy_tracked_host(staged / "host")
         shutil.copyfile(FEATURE / "integration/native-host-manifest.json", staged / "io.github.etphli.breezer.ai.json")
         (staged / "host/launch.sh").chmod(0o755)
+        if rust_local_host is not None:
+            # The framework resolves this path for the first-party native host.
+            copy_rust_local_host(rust_local_host, staged / "host/launch.sh", architecture)
         commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
         identity = {"commit": commit}
         if build_inputs_dirty():
@@ -184,10 +235,15 @@ def main():
     parser.add_argument("--arch", choices=("arm64", "x64"), default={"arm64": "arm64", "x86_64": "x64"}.get(platform.machine()))
     parser.add_argument("--cache", type=Path, default=ROOT / "build/ai-runtime")
     parser.add_argument("--memory-packet", type=Path, help="Require the tested native host receipt after packaging")
+    parser.add_argument("--rust-local-host", type=Path, help="Use the Rust executable as the Apple Silicon native host")
     args = parser.parse_args()
     if args.arch is None:
         parser.error("Specify the target app architecture with --arch.")
-    package(args.app.resolve(), args.arch, args.cache.resolve(), args.memory_packet.resolve() if args.memory_packet else None)
+    package(
+        args.app.resolve(), args.arch, args.cache.resolve(),
+        args.memory_packet.resolve() if args.memory_packet else None,
+        rust_local_host=args.rust_local_host,
+    )
 
 
 if __name__ == "__main__":

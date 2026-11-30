@@ -43,6 +43,15 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
+      - name: Check Rust host handoff and raw compiler
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/breezer-rust
+        run: |
+          rustup toolchain install 1.97.0 --profile minimal
+          cargo +1.97.0 test --locked --manifest-path features/rust-performance/Cargo.toml --features local-host
+          cargo +1.97.0 test --locked --manifest-path features/rust-performance/raw-compiler/Cargo.toml
+          cargo +1.97.0 build --locked --manifest-path features/rust-performance/Cargo.toml --features local-host
+          printf 'BREEZER_RUST_HOST_TEST_BINARY=%s/debug/breezer-local-host\n' "$CARGO_TARGET_DIR" >> "$GITHUB_ENV"
       - run: node tests/run-node-tests.mjs unit
 
   upstream-and-tooling:

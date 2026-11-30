@@ -295,6 +295,9 @@ test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$BREEZER_APP/Con
 BREEZER_NODE_ARCH=arm64
 if [[ "$_arch" == x86_64 ]]; then BREEZER_NODE_ARCH=x64; fi
 BREEZER_PACKAGE_ARGS=("$BREEZER_APP" --arch "$BREEZER_NODE_ARCH")
+if [[ -n "${BREEZER_RUST_LOCAL_HOST:-}" ]]; then
+  BREEZER_PACKAGE_ARGS+=(--rust-local-host "$BREEZER_RUST_LOCAL_HOST")
+fi
 if [[ -n "${BREEZER_MEMORY_PACKET:-}" ]]; then
   BREEZER_PACKAGE_ARGS+=(--memory-packet "$BREEZER_MEMORY_PACKET")
 fi
@@ -303,8 +306,24 @@ while IFS= read -r -d '' BREEZER_NODE; do
   codesign --force --sign - "$BREEZER_NODE"
   codesign --verify --strict "$BREEZER_NODE"
 done < <(find "$BREEZER_APP/Contents/Frameworks/Breezer Framework.framework/Versions" -path '*/Resources/breezer_ai/runtime/node' -type f -print0)
+if [[ -n "${BREEZER_RUST_LOCAL_HOST:-}" ]]; then
+  BREEZER_HOST="$BREEZER_APP/Contents/Frameworks/Breezer Framework.framework/Versions/Current/Resources/breezer_ai/host/launch.sh"
+  codesign --force --sign - "$BREEZER_HOST"
+  codesign --verify --strict "$BREEZER_HOST"
+fi
 codesign --force --deep --sign - "$BREEZER_APP"
 codesign --verify --deep --strict "$BREEZER_APP"
+if [[ -n "${BREEZER_RUST_LOCAL_HOST:-}" ]]; then
+  "$BREEZER_PYTHON" - "$BREEZER_HOST" <<'PYRUSTHOST'
+import subprocess
+import sys
+
+result = subprocess.run([sys.argv[1], "--verify-breezer-host"], stdin=subprocess.DEVNULL,
+                        capture_output=True, text=True, timeout=5)
+if result.returncode != 1 or result.stderr.strip() != "Breezer AI rejected the native messaging origin.":
+    sys.exit("The signed Rust native host did not reach its argument handler.")
+PYRUSTHOST
+fi
 echo "Source-built Breezer app: $BREEZER_APP"
 
 if [[ "$BREEZER_MODE" == --build-only ]]; then

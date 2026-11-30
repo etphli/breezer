@@ -5,11 +5,12 @@ import hashlib
 import io
 from pathlib import Path
 import plistlib
+import struct
 import tarfile
 import tempfile
 import unittest
 
-from package_breezer_ai import framework_resources, unpack_runtime
+from package_breezer_ai import copy_rust_local_host, framework_resources, unpack_runtime
 
 
 class RuntimePackagingTests(unittest.TestCase):
@@ -53,6 +54,38 @@ class RuntimePackagingTests(unittest.TestCase):
         pin = self.write_archive(symlink=True)
         with self.assertRaisesRegex(ValueError, "archive member"):
             unpack_runtime(self.archive, self.root / "runtime", pin)
+
+    def test_local_host_requires_a_complete_arm64_macos_executable(self):
+        # A minimal image with the load commands emitted for the Rust helper.
+        command_size = 72 + 24 + 24
+        entry = 32 + command_size
+        payload = b"\xc0\x03\x5f\xd6"
+        header = struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, 2, 3, command_size, 0, 0)
+        text = struct.pack("<II16s4Q4I", 0x19, 72, b"__TEXT", 0, 4096, 0, entry + len(payload), 5, 5, 0, 0)
+        macos = struct.pack("<6I", 0x32, 24, 1, 0, 0, 0)
+        main = struct.pack("<II2Q", 0x80000028, 24, entry, 0)
+        executable = header + text + macos + main + payload
+        source = self.root / "source"
+        dest = self.root / "launch.sh"
+        source.write_bytes(executable)
+        copy_rust_local_host(source, dest, "arm64")
+        self.assertEqual(dest.read_bytes(), executable)
+        self.assertTrue(dest.stat().st_mode & 0o111)
+
+        for label, rejected in {
+            "truncated header": executable[:8],
+            "truncated segment": executable[:-1],
+            "dylib": executable[:12] + struct.pack("<I", 6) + executable[16:],
+            "unsupported subtype": executable[:8] + struct.pack("<I", 0x100) + executable[12:],
+            "text maximum protection lacks execute": header + text[:56] + struct.pack("<I", 1) + text[60:] + macos + main + payload,
+            "text initial protection lacks execute": header + text[:60] + struct.pack("<I", 1) + text[64:] + macos + main + payload,
+            "iOS": header + text + struct.pack("<6I", 0x32, 24, 2, 0, 0, 0) + main + payload,
+        }.items():
+            with self.subTest(label=label):
+                source.write_bytes(rejected)
+                with self.assertRaisesRegex(ValueError, "arm64 macOS executable"):
+                    copy_rust_local_host(source, dest, "arm64")
+                self.assertEqual(dest.read_bytes(), executable)
 
     def make_app(self):
         app = self.root / "Breezer.app"

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { closeSync, readSync } from 'node:fs';
 import { NativeDecoder, encodeMessage, validOrigin } from './protocol.mjs';
 import { Organato } from './organato.mjs';
 import { UpdateController } from './updater.mjs';
@@ -27,16 +28,37 @@ function fitList(value, budget = LIST_MESSAGE_BUDGET) {
   return { ...value, items: value.items.filter((_, index) => kept.has(index)), truncated: true };
 }
 
+// The Rust host queues exactly one complete frame in an inherited pipe.
+function readHandoffFrame(fd) {
+  const bytes = Buffer.alloc(513);
+  let size = 0;
+  try {
+    while (size < bytes.length) {
+      const count = readSync(fd, bytes, size, bytes.length - size, null);
+      if (count === 0) break;
+      size += count;
+    }
+    if (size <= 4 || size === bytes.length || bytes.readUInt32LE(0) !== size - 4) {
+      throw new Error('Invalid native handoff frame.');
+    }
+    return bytes.subarray(0, size);
+  } finally { closeSync(fd); }
+}
+
 export const EXTENSION_ORIGIN = 'chrome-extension://namgcidocfgliiedlkdafcmifpdfiakj/';
 
 if (Number(process.versions.node.split('.')[0]) < 22) {
   process.stderr.write('Breezer AI requires Node.js 22 or newer.\n'); process.exit(1);
 }
 
+const handoff = /^--breezer-handoff-fd=([1-9][0-9]{0,9})$/.exec(process.argv[3] ?? '');
+const handoffFd = Number(handoff?.[1]);
+const nativeArguments = process.argv.length === 3
+  || (process.argv.length === 4 && handoffFd >= 3 && handoffFd <= 0x7fffffff);
 if (process.argv.length === 3 && process.argv[2] === '--discover') {
   const discovered = await Promise.all((await providers()).map(provider => provider.discover()));
   process.stdout.write(`${JSON.stringify({ providers: discovered }, null, 2)}\n`);
-} else if (!validOrigin(process.argv[2], EXTENSION_ORIGIN) || process.argv.length !== 3) {
+} else if (!validOrigin(process.argv[2], EXTENSION_ORIGIN) || !nativeArguments) {
   process.stderr.write('Breezer AI rejected the native messaging origin.\n'); process.exit(1);
 } else {
   const decoder = new NativeDecoder();
@@ -82,10 +104,21 @@ if (process.argv.length === 3 && process.argv[2] === '--discover') {
       send({ type: 'error', ...(typeof message?.id === 'string' ? { id: message.id.slice(0, 100) } : {}), error: error.message.slice(0, 1500) });
     }
   }
-  process.stdin.on('data', (chunk) => {
+  const invalidFrame = () => {
+    send({ type: 'error', error: 'Invalid native messaging frame.' });
+    close();
+    process.exitCode = 1;
+    process.stdin.destroy();
+  };
+  const consume = chunk => {
     try { for (const message of decoder.push(chunk)) void receive(message); }
-    catch { send({ type: 'error', error: 'Invalid native messaging frame.' }); close(); process.exitCode = 1; process.stdin.destroy(); }
-  });
+    catch { invalidFrame(); }
+  };
+  if (handoff) {
+    try { consume(readHandoffFrame(handoffFd)); }
+    catch { invalidFrame(); }
+  }
+  if (!closed) process.stdin.on('data', consume);
   process.stdin.on('end', () => {
     try { decoder.finish(); } catch { process.exitCode = 1; }
     close();
