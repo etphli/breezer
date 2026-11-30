@@ -1792,6 +1792,15 @@ function hideToast() {
 
 // ---------------------------------------------------------------- drag and drop (pointer events)
 
+const DRAG_SCROLL_EDGE = 40;
+const DRAG_SCROLL_SPEED = 0.8; // CSS pixels per millisecond at the edge.
+
+function dragPaneBounds() {
+  const { left, right, top, bottom } = $('space-pane').getBoundingClientRect();
+  // The temporary empty Favorites target can cover the top of the pane.
+  return { left, right, top: Math.max(top, $('favorites').getBoundingClientRect().bottom), bottom };
+}
+
 function dropTargetAt(x, y) {
   const hit = document.elementFromPoint(x, y);
   if (!hit) return null;
@@ -1855,7 +1864,7 @@ function dropTargetAt(x, y) {
   return { zone: 'today', before: atTop ? tabs[0] : null, line: atTop ? first || $('new-tab') : $('today').lastElementChild || $('new-tab'), after: !atTop || !first };
 }
 
-function showDropTarget(target) {
+function showDropTarget(target, paneBounds) {
   document.querySelectorAll('.drop-into').forEach((node) => node.classList.remove('drop-into'));
   const line = $('drag-line');
   line.hidden = true;
@@ -1864,9 +1873,12 @@ function showDropTarget(target) {
     (target.into || target.node).classList.add('drop-into');
     return;
   }
+  const { top, bottom } = paneBounds || dragPaneBounds();
+  if (bottom - top < 2) return;
   const bounds = $('sidebar').getBoundingClientRect();
   const rect = target.line.getBoundingClientRect();
-  line.style.top = `${(target.after ? rect.bottom : rect.top) - bounds.top - 1}px`;
+  const edge = (target.after ? rect.bottom : rect.top) - 1;
+  line.style.top = `${Math.min(Math.max(edge, top), bottom - 2) - bounds.top}px`;
   line.hidden = false;
 }
 
@@ -1934,8 +1946,39 @@ function onPointerMove(event) {
     $('favorites').hidden = false;
     try { $('sidebar').setPointerCapture(event.pointerId); } catch { /* Pointer already released. */ }
   }
-  state.drag.target = validDropTarget(dropTargetAt(event.clientX, event.clientY));
-  showDropTarget(state.drag.target);
+  const drag = state.drag;
+  drag.x = event.clientX;
+  drag.y = event.clientY;
+  showDropTarget(validDropTarget(dropTargetAt(drag.x, drag.y)));
+  if (!drag.scrollFrame) {
+    drag.scrollTime = performance.now();
+    drag.scrollFrame = requestAnimationFrame(scrollDrag);
+  }
+}
+
+function scrollDrag(now) {
+  const drag = state.drag;
+  if (!drag) return;
+  drag.scrollFrame = 0;
+  const pane = $('space-pane');
+  const bounds = dragPaneBounds();
+  const { left, right, top, bottom } = bounds;
+  const { x, y } = drag;
+  if (x < left || x >= right || y < top || y >= bottom) return;
+  const edge = Math.min(DRAG_SCROLL_EDGE, (bottom - top) / 2);
+  const distance = Math.min(y - top, bottom - y);
+  if (distance >= edge) return;
+
+  const direction = y - top < edge ? -1 : 1;
+  const elapsed = Math.min(now - drag.scrollTime, 32);
+  const step = Math.max(1, Math.round(DRAG_SCROLL_SPEED * elapsed * (1 - distance / edge)));
+  const previous = pane.scrollTop;
+  pane.scrollTop += direction * step;
+  if (pane.scrollTop === previous) return;
+
+  showDropTarget(validDropTarget(dropTargetAt(x, y)), bounds);
+  drag.scrollTime = now;
+  drag.scrollFrame = requestAnimationFrame(scrollDrag);
 }
 
 function validDropTarget(target) {
@@ -1945,17 +1988,18 @@ function validDropTarget(target) {
   return target;
 }
 
-function endDrag(commit) {
+function endDrag(target = null) {
   const drag = state.drag;
   state.press = null;
   state.drag = null;
   if (!drag) return;
+  if (drag.scrollFrame) cancelAnimationFrame(drag.scrollFrame);
   drag.source.classList.remove('lifted');
   $('sidebar').classList.remove('dragging');
   showDropTarget(null);
   state.suppressClick = true;
   setTimeout(() => { state.suppressClick = false; }, 0);
-  if (commit) void performDrop(drag, drag.target);
+  if (target) void performDrop(drag, target);
   render();
 }
 
@@ -2351,13 +2395,12 @@ function bindSidebar() {
   sidebar.addEventListener('pointermove', onPointerMove);
   sidebar.addEventListener('pointerup', (event) => {
     if (state.drag && event.pointerId === state.drag.pointerId) {
-      state.drag.target = validDropTarget(dropTargetAt(event.clientX, event.clientY));
-      endDrag(true);
+      endDrag(validDropTarget(dropTargetAt(event.clientX, event.clientY)));
     }
     else if (state.press?.pointerId === event.pointerId) state.press = null;
   });
-  sidebar.addEventListener('pointercancel', () => endDrag(false));
-  sidebar.addEventListener('lostpointercapture', () => endDrag(false));
+  sidebar.addEventListener('pointercancel', () => endDrag());
+  sidebar.addEventListener('lostpointercapture', () => endDrag());
   sidebar.addEventListener('wheel', onSpaceWheel, { passive: false });
 
   for (const name of TREES) $(name).addEventListener('keydown', onTreeKey);
@@ -2423,7 +2466,7 @@ function bindSidebar() {
     });
   }
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && state.drag) { endDrag(false); return; }
+    if (event.key === 'Escape' && state.drag) { endDrag(); return; }
     if (PLATFORM === 'mac' && event.ctrlKey && !event.metaKey && !event.altKey && /^[1-9]$/.test(event.key)) {
       const space = state.store.spaces[Number(event.key) - 1];
       if (space) { event.preventDefault(); switchSpace(space.id); }

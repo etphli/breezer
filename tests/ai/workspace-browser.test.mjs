@@ -260,6 +260,115 @@ test('folder drops accept the row edges, preserve order and open closed destinat
   }
 });
 
+test('sidebar drag scrolls a tall pane and updates the drop target under a stationary pointer', { skip }, async () => {
+  const server = await startServer();
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath, headless: true });
+    const initial = seed();
+    initial.local['workspace.v1'].favorites = [];
+    const pinned = initial.local['workspace.v1'].spaces[0].pinned;
+    pinned[0].open = false;
+    for (let n = 1; n <= 28; n++) {
+      pinned.push({ kind: 'entry', id: `e-fixture-${n}`, title: `Saved tab ${n}`, url: `https://example.test/saved/${n}` });
+    }
+    const page = await browser.newPage({ viewport: { width: 300, height: 480 }, reducedMotion: 'reduce' });
+    await page.addInitScript(installFixture, { seed: initial, bridge: true });
+    await page.goto(`http://127.0.0.1:${server.address().port}/workspace.html#/sidebar?w=7`);
+    const pane = page.locator('#space-pane');
+    const folder = page.locator('[data-key="f:f-design"]');
+    const head = folder.locator('.folder-row');
+    await head.waitFor();
+    const viewport = await pane.boundingBox();
+    const bottom = viewport.y + viewport.height - 2;
+    const x = viewport.x + viewport.width / 2;
+    const scrollTop = () => pane.evaluate(node => node.scrollTop);
+    const nextFrames = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const readStore = () => page.evaluate(() => window.fx.local['workspace.v1']);
+    const startDrag = async (source, y) => {
+      const from = await source.boundingBox();
+      assert.equal(await page.evaluate(({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('.row')), {
+        x, y: from.y + from.height / 2,
+      }), true, 'the source starts in view');
+      await page.mouse.move(x, from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(x, y);
+      await page.locator('#sidebar.dragging').waitFor();
+    };
+    await page.evaluate(() => {
+      document.addEventListener('pointerdown', event => { window.dragPointer = event.pointerId; }, true);
+    });
+    const before = await readStore();
+    let top;
+    for (const stop of ['Escape', 'pointercancel', 'lostpointercapture']) {
+      await pane.evaluate(node => { node.scrollTop = 0; });
+      await startDrag(pane.locator('[data-key="e:e-linear"]'), bottom);
+      const favorites = await page.locator('#favorites').boundingBox();
+      top = favorites.y + favorites.height + 28;
+      await page.waitForFunction(() => document.querySelector('#space-pane').scrollTop >= 64, null, { timeout: 5000 });
+      const insertion = await page.waitForFunction(({ x, bottom }) => {
+        const pane = document.querySelector('#space-pane');
+        const row = document.elementFromPoint(x, bottom)?.closest('#pinned [data-key^="e:"]');
+        const line = document.querySelector('#drag-line');
+        if (!row || line.hidden) return false;
+        const rect = row.getBoundingClientRect();
+        const paneBottom = pane.getBoundingClientRect().bottom;
+        if (bottom <= (rect.top + rect.bottom) / 2 || rect.bottom <= paneBottom + 1) return false;
+        return { paneBottom, lineBottom: line.getBoundingClientRect().bottom };
+      }, { x, bottom }, { timeout: 5000 });
+      const { paneBottom, lineBottom } = await insertion.jsonValue();
+      assert.ok(lineBottom <= paneBottom, 'the insertion line stays above the space dock');
+      if (stop === 'Escape') await page.keyboard.press('Escape');
+      else if (stop === 'pointercancel') {
+        await page.locator('#sidebar').evaluate(node => node.dispatchEvent(
+          new PointerEvent('pointercancel', { pointerId: window.dragPointer, bubbles: true }),
+        ));
+      } else {
+        await page.locator('#sidebar').evaluate(node => {
+          if (!node.hasPointerCapture(window.dragPointer)) throw new Error('Drag did not capture the pointer');
+          node.releasePointerCapture(window.dragPointer);
+        });
+        await page.mouse.move(x, bottom - 1);
+      }
+      await page.locator('#sidebar.dragging').waitFor({ state: 'detached' });
+      const stoppedAt = await scrollTop();
+      await nextFrames();
+      assert.equal(await scrollTop(), stoppedAt, stop);
+      assert.equal(await page.locator('.drop-into, .lifted, #drag-line:not([hidden])').count(), 0);
+      await page.mouse.up();
+      assert.deepEqual(await readStore(), before, stop);
+    }
+
+    await pane.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    assert.ok((await head.boundingBox()).y < viewport.y, 'the destination starts offscreen');
+    await startDrag(page.locator('[data-key="t:3"]'), top);
+    // Check the moving insertion line before the folder reaches the pointer.
+    await page.waitForFunction(({ x, top }) => {
+      const row = document.elementFromPoint(x, top)?.closest('#pinned [data-key^="e:"]');
+      const line = document.querySelector('#drag-line');
+      if (!row || line.hidden) return false;
+      const rect = row.getBoundingClientRect();
+      const edge = top > (rect.top + rect.bottom) / 2 ? rect.bottom : rect.top;
+      const pane = document.querySelector('#space-pane');
+      return pane.scrollTop > 100 && Math.abs(line.getBoundingClientRect().top + 1 - edge) < 1;
+    }, { x, top });
+    await page.waitForFunction(() => document.querySelector('[data-key="f:f-design"].drop-into')
+      && document.querySelector('#space-pane').scrollTop > 0);
+    await page.mouse.up();
+    await page.waitForFunction(() => window.fx.local['workspace.v1'].spaces[0].pinned[0].children
+      .some(entry => entry.url === 'https://github.com/etphli/breezer/pull/42'));
+    await folder.getByText('Arc-style sidebar · Pull request #42').waitFor();
+    assert.equal(await page.locator('.drop-into, .lifted, #drag-line:not([hidden])').count(), 0);
+    const droppedAt = await scrollTop();
+    await nextFrames();
+    assert.equal(await scrollTop(), droppedAt);
+    await mkdir(evidence, { recursive: true });
+    await page.screenshot({ path: `${evidence}/workspace-drag-edge-folder.png` });
+  } finally {
+    try { await browser?.close(); } finally { await new Promise(done => server.close(done)); }
+  }
+});
+
 test('sidebar menus, one-line dock, icon palette and space gestures work in Chromium', { skip }, async () => {
   const server = await startServer();
   let browser;
