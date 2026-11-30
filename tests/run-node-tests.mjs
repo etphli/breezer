@@ -1,0 +1,61 @@
+import { spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const under = (directory, files) => files.map(file => `${directory}/${file}`);
+const suites = {
+  assistant: under('tests/ai', [
+    'panel-browser.mjs', 'research-browser.mjs', 'browser-page.mjs', 'docs-editor-browser.mjs',
+    'chat-archive-browser.test.mjs', 'clipboard-image-browser.test.mjs', 'reply-widgets-browser.test.mjs',
+  ]),
+  workspace: under('tests/ai', [
+    'workspace-browser.test.mjs', 'workspace-chrome.test.mjs', 'workspace-folder-colors-browser.test.mjs',
+    'workspace-frame.test.mjs', 'workspace-peek.test.mjs',
+  ]),
+  settings: [
+    ...under('tests/ai', [
+      'browser-theme-browser.test.mjs', 'onboarding-browser.test.mjs', 'settings-onboarding-browser.test.mjs',
+      'settings-redesign-browser.test.mjs', 'ui-polish-browser.test.mjs', 'windows-component.test.mjs',
+    ]),
+    'tests/sync/setup-browser.test.mjs',
+    'tests/passkeys/component.mjs',
+    'tests/passkeys/virtual.mjs',
+  ],
+  pages: under('tests/ai', [
+    'experiments-browser.test.mjs', 'newtab-address-browser.test.mjs', 'newtab-browser.test.mjs',
+    'visual-polish-browser.test.mjs', 'whats-new-browser.test.mjs',
+  ]),
+  translation: under('tests/ai', ['translation-browser.test.mjs', 'translation-regressions.test.mjs']),
+};
+const browserFiles = Object.values(suites).flat();
+const assigned = new Set(browserFiles);
+if (assigned.size !== browserFiles.length) throw new Error('Browser suites must not overlap');
+
+const tests = ['tests', 'tests/ai', 'tests/sync', 'tests/filter-source-overlays']
+  .flatMap(directory => under(directory, readdirSync(join(root, directory)).filter(file => file.endsWith('.test.mjs'))));
+suites.unit = tests.filter(file => !assigned.has(file));
+for (const file of suites.unit) {
+  if (file.endsWith('-browser.test.mjs') || /['"]playwright['"]/.test(readFileSync(join(root, file), 'utf8'))) {
+    throw new Error(`Assign ${file} to a browser suite in tests/run-node-tests.mjs`);
+  }
+}
+
+const [suite, option] = process.argv.slice(2);
+if (!Object.hasOwn(suites, suite) || (option !== undefined && option !== '--list')) {
+  console.error(`Usage: node tests/run-node-tests.mjs <${Object.keys(suites).join('|')}> [--list]`);
+  process.exit(2);
+}
+if (option === '--list') {
+  console.log(suites[suite].join('\n'));
+} else {
+  // Browser fixtures each launch Chromium. Limit simultaneous launches.
+  const concurrency = suite === 'unit' ? 4 : 2;
+  const result = spawnSync(process.execPath, ['--test', `--test-concurrency=${concurrency}`, ...suites[suite]], {
+    cwd: root,
+    stdio: 'inherit',
+  });
+  if (result.error) throw result.error;
+  process.exitCode = result.status ?? 1;
+}

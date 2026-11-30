@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { setTimeout as delayFor } from 'node:timers/promises';
 import { createServer } from 'node:http';
 import { mkdtemp, mkdir, cp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -19,15 +20,15 @@ test('real disposable Chromium extension: provider path, DOM identity, restore, 
   const temporary = await mkdtemp(join(tmpdir(), 'breezer-translation-'));
   const evidence = process.env.BREEZER_AI_EVIDENCE || '/tmp/breezer-translation-evidence';
   await mkdir(evidence, { recursive: true });
-  const requests = []; let fail = false, delay = 0, onRequest;
+  const requests = []; let fail = false, heldResponse, onRequest;
   const provider = createServer(async (req, res) => {
     if (req.url === '/languages') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(languages)); return; }
     if (req.method !== 'POST' || req.url !== '/translate') { res.statusCode = 404; res.end(); return; }
     let body = '';
     try { for await (const chunk of req) body += chunk; } catch { return; }
     if (!body || req.aborted) { res.statusCode = 400; res.end(); return; }
-    const data = JSON.parse(body); requests.push(data); onRequest?.(); onRequest = null;
-    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    const data = JSON.parse(body); requests.push(data); onRequest?.(data); onRequest = null;
+    if (heldResponse) await heldResponse;
     res.setHeader('Content-Type', 'application/json');
     if (fail) {
       res.writeHead(429, { 'Retry-After': '5' });
@@ -39,7 +40,7 @@ test('real disposable Chromium extension: provider path, DOM identity, restore, 
   const server = createServer((req, res) => { res.setHeader('Content-Type', req.url === '/plain' ? 'text/plain' : 'text/html'); res.end(req.url === '/plain' ? 'Hola mundo' : fixture); });
   let context;
   t.after(async () => { await context?.close(); await close(server); if (provider.listening) await close(provider); await rm(temporary, { recursive: true, force: true }); });
-  try { await listen(provider, 5000, 'localhost'); } catch (error) { t.skip('Disposable provider port unavailable: ' + error.code); return; }
+  await listen(provider, 5000, 'localhost');
   const port = await listen(server);
   const extension = join(temporary, 'extension');
   await cp(resolve('features/ai/extension'), extension, { recursive: true });
@@ -50,7 +51,17 @@ test('real disposable Chromium extension: provider path, DOM identity, restore, 
   // Only the shipped translation subsystem runs. Fixture-only host grants replace
   // native activeTab invocation and optional permission prompts in this test.
   await writeFile(join(extension, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Breezer translation acceptance fixture', version: '1.0', permissions: ['activeTab', 'scripting', 'tabs', 'contextMenus', 'storage'], host_permissions: ['http://127.0.0.1/*', 'http://localhost/*'], background: { service_worker: 'fixture-worker.js', type: 'module' } }));
-  await writeFile(join(extension, 'fixture-worker.js'), "import { installTranslation } from './translation-background.js'; installTranslation(chrome);");
+  await writeFile(join(extension, 'fixture-worker.js'), `
+    import { installTranslation } from './translation-background.js';
+    installTranslation(chrome);
+    globalThis.fixturePings = 0;
+    chrome.runtime.onConnect.addListener(port => {
+      if (port.name !== 'breezer-translation-ui') return;
+      port.onMessage.addListener(message => {
+        if (message.type === 'ping') globalThis.fixturePings++;
+      });
+    });
+  `);
   context = await chromium.launchPersistentContext(join(temporary, 'profile'), { channel: 'chromium', headless: true, args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension], viewport: { width: 960, height: 950 } });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const extensionId = new URL(worker.url()).host;
@@ -62,6 +73,8 @@ test('real disposable Chromium extension: provider path, DOM identity, restore, 
   });
   const tabId = await worker.evaluate(async url => (await chrome.tabs.query({ url }))[0].id, page.url());
   let ui = await context.newPage();
+  const realIdle = Boolean(process.env.BREEZER_TRANSLATION_REAL_IDLE);
+  if (!realIdle) await ui.clock.install();
   const captureGeometry = [];
   const capture = async file => {
     const geometry = await ui.evaluate(() => ({
@@ -205,8 +218,21 @@ test('real disposable Chromium extension: provider path, DOM identity, restore, 
   const submitted = requests.flatMap(r => r.q).join(' ');
   for (const excluded of ['Editor privado', 'No traducir', 'Hidden secret', 'Frame secret', 'Original choice', 'private@example.test', 'password']) assert.equal(submitted.includes(excluded), false, excluded);
   assert.ok(requests.every(r => r.source === 'es' && r.target === 'en' && r.format === 'text' && !r.api_key));
-  // Exercise real MV3 inactivity beyond its 30-second idle deadline.
-  await ui.waitForTimeout(35000);
+  const submittedRequestCount = requests.length;
+  const pingsBefore = await worker.evaluate(() => globalThis.fixturePings);
+  // Cross the visible window's heartbeat with virtual time. The optional
+  // wall-clock run also exercises Chromium's own 30-second idle deadline.
+  if (realIdle) await delayFor(35000);
+  else {
+    await ui.clock.fastForward(20000);
+    await ui.clock.setSystemTime(Date.now());
+  }
+  const heartbeatDeadline = Date.now() + 5000;
+  while (await worker.evaluate(() => globalThis.fixturePings) <= pingsBefore) {
+    assert.ok(Date.now() < heartbeatDeadline, 'the visible translation window did not send a heartbeat');
+    await delayFor(25);
+  }
+  assert.equal(requests.length, submittedRequestCount, 'the heartbeat sends no page text');
   assert.equal(await ui.locator('#restore').isEnabled(), true);
   await page.evaluate(() => { document.getElementById('dynamic').textContent = 'Texto nuevo'; });
   await page.waitForFunction(() => document.getElementById('dynamic').textContent.startsWith('English:'));
@@ -215,9 +241,24 @@ test('real disposable Chromium extension: provider path, DOM identity, restore, 
   const beforeClose = requests.length;
   await ui.close();
   assert.match(await page.locator('#article').textContent(), /^English:/);
+  // Reopening must recover the translated DOM even after the worker is gone.
+  const cdp = await context.newCDPSession(page);
+  const workerURL = worker.url();
+  const workerTarget = async () => (await cdp.send('Target.getTargets')).targetInfos
+    .find(target => target.type === 'service_worker' && target.url === workerURL);
+  const originalWorker = await workerTarget();
+  assert.ok(originalWorker, 'translation has a running MV3 worker');
+  assert.equal((await cdp.send('Target.closeTarget', { targetId: originalWorker.targetId })).success, true);
+  const deadline = Date.now() + 5000;
+  while (await workerTarget()) {
+    assert.ok(Date.now() < deadline, 'MV3 worker did not stop');
+    await delayFor(25);
+  }
   ui = await context.newPage(); await ui.goto('chrome-extension://' + extensionId + '/translation.html?tab=' + tabId);
   status = ui.locator('#status');
   await ui.waitForFunction(() => document.getElementById('status').textContent.includes('remains'));
+  assert.ok(await workerTarget(), 'reopening woke the MV3 worker');
+  await cdp.detach();
   assert.equal(await ui.locator('#restore').isEnabled(), true, 'reopened windows can restore existing translated text');
   assert.equal(await ui.locator('#languages').isEnabled(), true);
   assert.equal(await ui.locator('#consent').isChecked(), false, 'sharing confirmation is not persisted');
@@ -244,14 +285,22 @@ test('real disposable Chromium extension: provider path, DOM identity, restore, 
   assert.equal(requests.length, rateLimitRequests, 'disabled retry sends no request');
   await captureState('error');
   if (process.env.BREEZER_AI_EVIDENCE) await writeFile(join(evidence, 'translation-capture-geometry.json'), JSON.stringify(captureGeometry, null, 2));
-  fail = false; delay = 800;
+  fail = false;
+  const blocked = Promise.withResolvers();
+  heldResponse = blocked.promise;
   const incoming = new Promise(resolve => { onRequest = resolve; });
-  await ui.locator('#translate').click({ timeout: 40000 }); await incoming;
-  await page.evaluate(() => { document.getElementById('article').textContent = 'Updated by the site during translation'; });
-  await ui.locator('#cancel').click();
-  await ui.waitForFunction(() => document.getElementById('status').textContent.includes('Stopped'));
-  assert.equal(await page.locator('#hello').textContent(), ' Hola mundo. ');
-  delay = 0;
+  try {
+    await ui.locator('#translate').click();
+    assert.ok(await Promise.race([incoming, delayFor(10000, null, { ref: false })]),
+      'retry must reach the provider before cancellation');
+    await page.evaluate(() => { document.getElementById('article').textContent = 'Updated by the site during translation'; });
+    await ui.locator('#cancel').click();
+    await ui.waitForFunction(() => document.getElementById('status').textContent.includes('Stopped'));
+    assert.equal(await page.locator('#hello').textContent(), ' Hola mundo. ');
+  } finally {
+    heldResponse = undefined;
+    blocked.resolve();
+  }
   await ui.locator('#translate').click(); await ui.waitForFunction(() => document.getElementById('status').textContent.includes('Watching'));
   assert.equal(await page.locator('.many').evaluateAll(nodes => nodes.every(n => n.textContent.startsWith('English:'))), true);
   assert.match(await page.locator('#long').textContent(), /^English:/);
@@ -291,7 +340,7 @@ test('real disposable Chromium extension: provider path, DOM identity, restore, 
   // The save now re-reads under the settings lock; poll the worker's copy until it lands.
   let saved;
   for (let attempt = 0; attempt < 100; attempt++) {
-    saved = await worker.evaluate(async () => (await chrome.storage.local.get('translation.v1'))['translation.v1']);
+    saved = await settings.evaluate(async () => (await chrome.storage.local.get('translation.v1'))['translation.v1']);
     if (saved.provider === 'local') break;
     await new Promise(resolve => setTimeout(resolve, 50));
   }
@@ -301,7 +350,7 @@ test('real disposable Chromium extension: provider path, DOM identity, restore, 
   assert.equal(await saveTranslation.isDisabled(), true, 'successful save returns to unchanged state');
   assert.equal(requests.length, count, 'settings and reopening never translate automatically');
   const plain = await context.newPage(); await plain.goto('http://127.0.0.1:' + port + '/plain');
-  const plainId = await worker.evaluate(async url => (await chrome.tabs.query({ url }))[0].id, plain.url());
+  const plainId = await settings.evaluate(async url => (await chrome.tabs.query({ url }))[0].id, plain.url());
   const unsupported = await context.newPage(); await unsupported.goto('chrome-extension://' + extensionId + '/translation.html?tab=' + plainId);
   await unsupported.locator('#languages').click(); await unsupported.waitForFunction(() => document.getElementById('source').options.length > 1);
   await unsupported.locator('#consent').check(); await unsupported.locator('#translate').click();

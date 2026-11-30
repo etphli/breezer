@@ -1,0 +1,70 @@
+name: Breezer Windows native launcher
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/windows-native-check.yml
+      - features/ai/windows/**
+      - features/ai/host/**
+      - features/ai/runtime.lock.json
+      - script/apply_breezer_ai*.py
+      - script/package_breezer_ai.py
+      - script/windows/stage_breezer_ai.py
+      - tests/windows/ai_native_host_test.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-native-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  launcher:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            features/ai
+            script
+            tests/windows
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Stage the launcher fixture and pinned runtime
+        shell: pwsh
+        env:
+          PYTHONPATH: 'script;script/windows'
+        run: |
+          @'
+          import os
+          from pathlib import Path
+          from apply_breezer_ai_windows_host import ORIGIN
+          from stage_breezer_ai import stage
+
+          root = Path(os.environ['RUNNER_TEMP'])
+          header = root / 'native-source/components/breezer_ai_windows/host_identity.h'
+          header.parent.mkdir(parents=True)
+          header.write_text(f'inline constexpr wchar_t kBreezerAiExtensionOrigin[] = L"{ORIGIN}";\n',
+                            encoding='utf-8')
+          stage(root / 'native-package', root / 'node-download')
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $install = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$install) { throw 'Visual Studio C++ build tools are unavailable' }
+          "BREEZER_VS_PATH=$install" >> $env:GITHUB_ENV
+      - name: Build the native host launcher
+        shell: cmd
+        run: |
+          call "%BREEZER_VS_PATH%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++20 /EHsc /I"%RUNNER_TEMP%\native-source" /Fe:"%RUNNER_TEMP%\native-package\breezer_ai\breezer_ai_host.exe" "features\ai\windows\host_launcher.cc"
+      - name: Test origin checks, protocol, and process cleanup
+        env:
+          BREEZER_AI_WINDOWS_PACKAGE: ${{ runner.temp }}/native-package/breezer_ai
+        run: python tests/windows/ai_native_host_test.py -v

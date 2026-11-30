@@ -2,8 +2,9 @@
 """Verify sync overlay composition against a disposable pinned source fixture.
 
 This checks source integration, not native compilation or credential syncing.
-It never reads profiles or mutates prepared source, compiled outputs or caches.
+By default the source download and all overlay writes use temporary storage.
 """
+import argparse
 import hashlib
 from pathlib import Path
 import tempfile
@@ -61,10 +62,15 @@ def hashes(tree):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--reuse-cache', action='store_true',
+                        help='Reuse the pinned pristine download cache shared with the other overlay checks')
+    args = parser.parse_args()
     check_setup_fixes()
     with tempfile.TemporaryDirectory(prefix='breezer-sync-source-') as directory:
         base = Path(directory)
-        fixture.CACHE = base / 'pristine'
+        if not args.reuse_cache:
+            fixture.CACHE = base / 'pristine'
         tree = base / 'source'
         tree.mkdir()
         fixture.prepare(tree, wanted_paths=set(sync.replacements()) | set(workspace.replacements()))

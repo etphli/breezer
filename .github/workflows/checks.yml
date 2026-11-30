@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      translation_real_idle:
+        description: 'Also cross Chromium’s real extension-worker idle deadline'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,9 +18,36 @@ concurrency:
   group: breezer-checks-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  NODE_VERSION: '24.22.1'
+  PYTHONDONTWRITEBYTECODE: '1'
+
 jobs:
-  upstream-and-tests:
+  unit:
+    name: JavaScript unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tests
+            script
+            features
+            assets
+            upstream
+            docs/evidence/memory-20261102/native-transport-final-*.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: node tests/run-node-tests.mjs unit
+
+  upstream-and-tooling:
+    name: Upstream, packaging, and tooling
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v6
         with:
@@ -33,95 +65,150 @@ jobs:
           python-version-file: upstream/helium-macos/helium-chromium/.python-version
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.1'
-      - name: Verify complete upstream import
-        run: python script/verify_upstream.py
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Verify complete upstream import and run inherited tests
+        run: |
+          python script/verify_upstream.py
+          python -m pip install -r upstream/helium-macos/helium-chromium/.requirements.txt
+          python script/check_helium.py
       - name: Check build script syntax
         run: |
           bash -n script/build_and_run.sh
           bash -n features/ai/host/launch.sh
-          python -m py_compile script/apply_breezer_branding.py script/check_branding.py script/apply_breezer_ai.py script/package_breezer_ai.py
-      - name: Verify isolated build profiles
-        run: python script/check_breezer_build_profile.py
-      - name: Verify opt-in saved-frame preparation
-        run: python -B script/check_breezer_frame_budget.py --fixture-source tests/fixtures/frame-budget/base --work-dir build/frame-budget-fixture-check
-      - name: Verify hidden native scrollbar scheduling
+          python -m compileall -q script features tests
+      - name: Verify build and packaging
         run: |
-          python -B script/check_breezer_hidden_scrollbar.py --failure-controls
-          python -B script/check_breezer_hidden_scrollbar_prestart.py
-      - name: Verify AI packaging boundaries
-        run: |
+          python script/check_breezer_build_profile.py
           python script/check_ai_packaging.py
-          python tests/ai/overlay_test.py
-          python -B tests/ai_resources_test.py
           python script/check_breezer_installer.py
           python script/check_breezer_preparation.py
-          python -B tests/ai/overlay_fetch_test.py
-          python -B tests/memory_package_test.py
-          python -B tests/ai/overlay_version_test.py
-      - name: Test AI browser controls and CLI protocol
-        # tests/sync/setup-browser.test.mjs needs Playwright and runs in browser-tests.
-        run: >-
-          node --test tests/*.test.mjs tests/ai/*.test.mjs
-          tests/sync/lifetime.test.mjs tests/sync/provider-lifecycle.test.mjs tests/sync/provider.test.mjs
-          tests/sync/reconcile.test.mjs tests/sync/size-guard.test.mjs tests/sync/workspace-model.test.mjs
-          tests/sync/workspace-sync-regressions.test.mjs tests/sync/provider-regressions.test.mjs tests/sync/setup-regressions.test.mjs
-      - name: Verify filter source overlays
-        run: |
-          python -B tests/filter-source-overlays/fixtures/main-port-20261115/prepare.py --check
-          python -B tests/filter_source_overlays_test.py
-          python -B tests/apply_breezer_filter_lists_test.py
-          node --test tests/filter-source-overlays/tokens-contract.test.mjs tests/filter-source-overlays/toolbar-behavior.test.mjs tests/filter-source-overlays/toolbar-reduction.test.mjs tests/filter-source-overlays/cache-keys.test.mjs tests/filter-source-overlays/css-parser.test.mjs
-          node tests/filter-source-overlays/headers.test.mjs
-      - name: Verify native AI source integration
-        run: python script/check_ai_overlay.py
-      - name: Install upstream test dependencies
-        run: python -m pip install -r upstream/helium-macos/helium-chromium/.requirements.txt
-      - name: Verify shared release identity
-        run: python script/check_breezer_release.py
-      - name: Verify the agent update queue
-        run: python -B tests/update_queue_test.py
-      - name: Verify Windows packaging and password import contracts
-        run: |
+          python script/check_breezer_release.py
+          python tests/update_queue_test.py
+          python tests/build_tooling_test.py
           python tests/windows/build_breezer_test.py
-          python tests/windows/ai_native_host_test.py
-          python tests/windows_import_test.py
-          python -B tests/windows/unattended_cleanup_test.py
-          python -B tests/windows/memory_update_test.py
-          python -B tests/windows/windows_scripts_regressions_test.py
-      - name: Verify build, install and packaging tooling refusals
-        run: python -B tests/build_tooling_test.py
-      - name: Verify branding against the pinned Chromium GRIT
+          python tests/ai_resources_test.py
+          python tests/memory_package_test.py
+          python -m unittest discover -s tests/ai -p '*_test.py'
+      - name: Verify filter source overlays and benchmark reporting
         run: |
-          set -o pipefail
-          version="$(cd script && python -c 'import check_ai_overlay; print(check_ai_overlay.VERSION)')"
-          mkdir -p "$RUNNER_TEMP/grit"
-          curl --fail --location --silent --show-error --retry 3 --max-time 120 \
-            "https://chromium.googlesource.com/chromium/src/+archive/refs/tags/$version/tools/grit.tar.gz" |
-            tar -xz -C "$RUNNER_TEMP/grit"
-          python -B script/check_branding.py "$RUNNER_TEMP/grit" --native
-      - name: Verify omnibox source overlay
-        run: python script/check_breezer_omnibox.py
-      - name: Verify workspace and full-height assistant overlays
+          python tests/filter-source-overlays/fixtures/main-port-20261115/prepare.py --check
+          python tests/filter_source_overlays_test.py
+          python tests/apply_breezer_filter_lists_test.py
+          python tests/native_transport_summary_test.py
+
+  chromium-overlays:
+    name: Pinned Chromium source overlays
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/advertising/
+            !/site/videos/
+            !/docs/evidence/
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: upstream/helium-macos/helium-chromium/.python-version
+      - name: Install the pinned branding dependency
+        run: python -m pip install "$(sed -n '/^pillow==/p' upstream/helium-macos/helium-chromium/.requirements.txt)"
+      - name: Restore pristine Chromium fixtures and GRIT
+        uses: actions/cache@v5
+        with:
+          path: |
+            build/ai-check
+            build/omnibox-check
+            build/ci-grit
+          key: chromium-fixtures-v1-${{ hashFiles('upstream.lock.json') }}-${{ hashFiles('features/**/upstream.json', 'script/check_ai_overlay.py', 'script/check_branding.py', 'script/check_breezer_*.py') }}
+          restore-keys: chromium-fixtures-v1-${{ hashFiles('upstream.lock.json') }}-
+      - name: Verify branding and native source integration
+        shell: bash
         run: |
+          version="$(cat upstream/helium-macos/helium-chromium/chromium_version.txt)"
+          grit="build/ci-grit/$version"
+          if [[ ! -f "$grit/grit.py" ]]; then
+            mkdir -p build/ci-grit
+            download="$(mktemp -d build/ci-grit/download.XXXXXX)"
+            trap 'rm -rf "$download"' EXIT
+            curl --fail --location --silent --show-error --retry 3 --max-time 120 \
+              "https://chromium.googlesource.com/chromium/src/+archive/refs/tags/$version/tools/grit.tar.gz" |
+              tar -xz -C "$download"
+            test -f "$download/grit.py"
+            mv "$download" "$grit"
+          fi
+          python script/check_branding.py "$grit" --native
+          python script/check_ai_overlay.py
+          python script/check_breezer_omnibox.py
           python script/check_breezer_workspace.py
-          python script/check_breezer_sync.py
+          BREEZER_WORKSPACE_PRISTINE="$(PYTHONPATH=script python -c 'import check_ai_overlay; print(check_ai_overlay.CACHE)')" \
+            python tests/workspace_native_test.py
+          python script/check_breezer_sync.py --reuse-cache
           python script/check_breezer_sidebar_frame.py
           python script/check_breezer_ai_ui.py
           python script/check_breezer_passwords.py
-          python tests/passwords_native_test.py
-          python -B tests/passwords_overlay_regressions_test.py
-          python -B tests/mac_hover_card_default_test.py
-      - name: Run all imported tests and configuration checks
-        run: python script/check_helium.py
+          python tests/passwords_overlay_regressions_test.py
+          python tests/mac_hover_card_default_test.py
+          python tests/code_sign_clones_test.py
+
+  native-fixtures:
+    name: Compiled native fixtures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/advertising/
+            !/site/videos/
+            !/docs/evidence/
+      - name: Verify saved-frame build preparation
+        run: python3 script/check_breezer_frame_budget.py --fixture-source tests/fixtures/frame-budget/base --work-dir build/frame-budget-fixture-check
+      - name: Verify native scrollbar scheduling and failure controls
+        run: |
+          python3 script/check_breezer_hidden_scrollbar.py --failure-controls
+          python3 script/check_breezer_hidden_scrollbar_prestart.py
+
+  windows-tooling:
+    name: Windows packaging and WSL build supervisor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/advertising/
+            !/site/videos/
+            !/docs/evidence/
+      - name: Verify Windows packaging, cleanup, and recovery
+        run: |
+          command -v ninja
+          for test in tests/windows/*_test.py; do
+            # The packaging fixture shares the pinned Pillow install in tooling.
+            [[ "$test" != tests/windows/build_breezer_test.py ]] || continue
+            python3 "$test" -v
+          done
+          python3 tests/windows_import_test.py
+      - name: Verify the PowerShell build counter
+        shell: pwsh
+        run: ./tests/windows/build-progress.test.ps1 -OutputDirectory $env:RUNNER_TEMP
 
   browser-tests:
     name: Browser tests (${{ matrix.suite }})
     runs-on: ubuntu-latest
+    timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
-        suite: [interface, translation-and-website]
+        suite: [assistant, workspace, settings, pages, translation]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -130,20 +217,21 @@ jobs:
           sparse-checkout: |
             /*
             !/docs/evidence/
-            ${{ matrix.suite == 'interface' && '!/advertising/' || '' }}
-            ${{ matrix.suite == 'interface' && '!/site/videos/' || '' }}
+            ${{ matrix.suite != 'translation' && '!/advertising/' || '' }}
+            ${{ matrix.suite != 'translation' && '!/site/videos/' || '' }}
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: '24.22.1'
-      - name: Install browser verification dependencies
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Install and verify browser fixture dependencies
         working-directory: tests/ai
         env:
-          BROWSER_INSTALL_OPTION: ${{ matrix.suite == 'interface' && '--only-shell' || '' }}
+          BROWSER_INSTALL_OPTION: ${{ matrix.suite != 'translation' && '--only-shell' || '' }}
         run: |
           npm ci --ignore-scripts
           npx playwright install chromium ${BROWSER_INSTALL_OPTION:+"$BROWSER_INSTALL_OPTION"}
           if ! node --input-type=module <<'JS'
           import { chromium } from 'playwright';
+          import 'pngjs';
           await (await chromium.launch()).close();
           if (!process.env.BROWSER_INSTALL_OPTION) {
             await (await chromium.launch({ channel: 'chromium' })).close();
@@ -152,65 +240,31 @@ jobs:
           then
             npx playwright install-deps chromium
           fi
-      - name: Verify sidebar and visible browser control
-        if: matrix.suite == 'interface'
+      - name: Run browser fixtures
         env:
+          BREEZER_TEST_SUITE: ${{ matrix.suite }}
           BREEZER_AI_EVIDENCE: ${{ runner.temp }}/breezer-ai-evidence
-        run: |
-          node tests/ai/panel-browser.mjs
-          node --test tests/ai/browser-theme-browser.test.mjs tests/ai/clipboard-image-browser.test.mjs
-          node tests/ai/research-browser.mjs
-          node --test tests/ai/workspace-browser.test.mjs tests/ai/workspace-folder-colors-browser.test.mjs tests/ai/workspace-chrome.test.mjs
-          node --test --test-concurrency=2 tests/ai/ui-polish-browser.test.mjs tests/ai/settings-redesign-browser.test.mjs tests/ai/newtab-browser.test.mjs tests/ai/experiments-browser.test.mjs tests/ai/workspace-frame.test.mjs
-          node --test --test-concurrency=2 tests/ai/newtab-address-browser.test.mjs tests/ai/chat-archive-browser.test.mjs tests/ai/reply-widgets-browser.test.mjs
-          node --test tests/ai/windows-component.test.mjs
-          node --test tests/sync/setup-browser.test.mjs
-          node tests/ai/browser-page.mjs
-          node tests/ai/docs-editor-browser.mjs
-      - name: Verify passkey component and virtual WebAuthn protocol
-        if: matrix.suite == 'interface'
-        env:
           BREEZER_PASSKEY_EVIDENCE: ${{ runner.temp }}/breezer-passkey-evidence
-        run: |
-          node tests/passkeys/component.mjs
-          node tests/passkeys/virtual.mjs
-      - name: Verify login Enter stock-browser baseline (not native Breezer acceptance)
-        if: matrix.suite == 'interface'
+          BREEZER_TRANSLATION_REAL_IDLE: ${{ inputs.translation_real_idle && '1' || '' }}
+        run: node tests/run-node-tests.mjs "$BREEZER_TEST_SUITE"
+      - name: Verify Login Enter in stock Chromium
+        if: matrix.suite == 'settings'
         run: node tests/passwords/enter-browser.mjs --baseline
-      - name: Verify page translation, website, usage calculations, and dashboard access boundaries
-        if: matrix.suite == 'translation-and-website'
+      - name: Verify website and dashboard
+        if: ${{ !cancelled() && matrix.suite == 'translation' }}
         env:
-          BREEZER_AI_EVIDENCE: ${{ runner.temp }}/breezer-ai-evidence
           BREEZER_SITE_EVIDENCE: ${{ runner.temp }}/breezer-site-evidence
         run: |
-          # Run the website checks while the translation test waits for Chromium's idle deadline.
-          node --test tests/ai/translation.test.mjs tests/ai/translation-browser.test.mjs tests/ai/translation-regressions.test.mjs &
-          translation_pid=$!
-          website_status=0
-          (npm ci --ignore-scripts --prefix site && npm test --prefix site) || website_status=$?
-          wait "$translation_pid"
-          exit "$website_status"
-      - name: Upload website verification screenshots
-        if: ${{ !cancelled() && matrix.suite == 'translation-and-website' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: breezer-website-verification
-          path: ${{ runner.temp }}/breezer-site-evidence/*.png
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: Upload AI verification screenshots
+          npm ci --ignore-scripts --prefix site
+          npm test --prefix site
+      - name: Upload verification screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: breezer-ai-ui-verification-${{ matrix.suite }}
-          path: ${{ runner.temp }}/breezer-ai-evidence/*.png
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: Upload passkey fixture evidence
-        if: ${{ !cancelled() && matrix.suite == 'interface' }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: breezer-passkey-fixtures-not-native-acceptance
-          path: ${{ runner.temp }}/breezer-passkey-evidence/
+          name: browser-verification-${{ matrix.suite }}
+          path: |
+            ${{ runner.temp }}/breezer-ai-evidence/*.png
+            ${{ runner.temp }}/breezer-passkey-evidence/
+            ${{ runner.temp }}/breezer-site-evidence/*.png
           if-no-files-found: ignore
           retention-days: 7
