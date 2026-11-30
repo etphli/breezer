@@ -81,13 +81,15 @@ function installProfile() {
       id: 'fixture', getURL: path => `${location.origin}/${path}`, getManifest: () => ({ permissions: [] }), lastError: undefined,
       connect: ({ name }) => {
         const messages = [], closed = [];
+        const emit = value => setTimeout(() => messages.forEach(fn => fn(value)), 0);
+        if (name === 'breezer-panel') fx.emitReply = emit;
         const port = { name, live: true, onMessage: { addListener: fn => messages.push(fn) }, onDisconnect: { addListener: fn => closed.push(fn) },
           disconnect() { port.live = false; },
           postMessage(message) {
             fx.sent.push({ port: name, ...message });
-            const emit = value => setTimeout(() => messages.forEach(fn => fn(value)), 0);
             if (name === 'breezer-newtab') emit({ type: 'view', id: message.id, topSites: [], organato: { enabled: false }, dashboardEnabled: false });
             if (name === 'breezer-panel' && ['init', 'refresh-models'].includes(message.type)) emit({ type: 'status', providers });
+            if (name === 'breezer-panel' && message.type === 'context') emit({ type: 'context', context: null });
             if (name === 'breezer-panel' && message.type === 'chat' && !localStorage.getItem('fx-hold')) {
               emit({ type: 'delta', id: message.id, text: `Answer to ${message.message}` });
               emit({ type: 'complete', id: message.id });
@@ -142,6 +144,168 @@ const ask = async (page, text) => {
 const back = async page => { await page.goBack({ waitUntil: 'commit' }); await page.locator('#composer-input').waitFor(); await page.waitForFunction(() => document.documentElement.dataset.composer === 'on'); };
 const shown = page => page.locator('.message.user .message-body').allInnerTexts();
 const titles = page => page.locator('.recent-chat-title').allInnerTexts();
+
+async function openStoredChat(page, base, fullChat, messages, holdReply = false) {
+  const id = await page.evaluate(async ({ fullChat, messages, holdReply }) => {
+    const { saveChat } = await import('/experiments.js');
+    const id = crypto.randomUUID();
+    await saveChat(chrome, { id, epoch: '', messages });
+    if (!fullChat) await chrome.storage.session.set({ 'breezer-conversation-1': messages, 'breezer-chat-id-window-1': id });
+    if (holdReply) localStorage.setItem('fx-hold', '1');
+    return id;
+  }, { fullChat, messages, holdReply });
+  if (fullChat) {
+    await Promise.all([page.waitForURL('**/panel.html?view=chat'), page.locator('.recent-chat', { hasText: messages[0].text }).click()]);
+  } else {
+    await page.goto(`${base}/panel.html`);
+  }
+  await page.waitForFunction(() => {
+    const panel = document.querySelector('.panel');
+    return panel?.dataset.accountState === 'ready' && panel.dataset.pageState === 'ready';
+  });
+  return id;
+}
+
+for (const fullChat of [false, true]) {
+  const view = fullChat ? 'full chat' : 'sidebar';
+  test(`${view} reopens at the latest reply and loads older messages in place`, { skip, timeout: 60_000 }, async () => {
+    const { open, base, context, errors, stop } = await profile();
+    try {
+      const page = await open();
+      await page.setViewportSize(fullChat ? { width: 1180, height: 820 } : { width: 390, height: 720 });
+      const history = await page.evaluate(() => {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 200;
+        const drawing = canvas.getContext('2d');
+        drawing.fillStyle = '#24507a';
+        drawing.fillRect(0, 0, 200, 200);
+        drawing.fillStyle = '#f8d195';
+        drawing.beginPath();
+        drawing.arc(100, 100, 48, 0, Math.PI * 2);
+        drawing.fill();
+        const source = { sourceId: 'S1', title: 'Example observatory', url: 'https://example.com/observatory', status: 'available' };
+        return Array.from({ length: 24 }, (_, index) => {
+          const turn = index + 1;
+          const rich = turn === 18 || turn === 24;
+          return [
+            { id: `prompt-${turn}`, role: 'user', text: `Observing log ${turn}`, contextTitle: 'Night sky' },
+            { id: `reply-${turn}`, role: 'assistant', text: rich ? `## Observing log ${turn} summary\n\nThe moon is visible after sunset [S1].\n\n- Look west first.\n- Check again after dusk.` : `Observing log ${turn} summary`,
+              ...(rich ? { citations: [source] } : {}),
+              ...(turn === 18 ? { generatedImage: canvas.toDataURL('image/webp') } : {}),
+            },
+          ];
+        }).flat();
+      });
+      const chatId = await openStoredChat(page, base, fullChat, history, true);
+      const prompt = page.getByRole('textbox', { name: 'Message Breezer' });
+      const messages = page.locator('#messages .message');
+      const older = page.getByRole('button', { name: 'Load older messages' });
+      const scroller = page.locator('#conversation');
+      const bottomGap = () => scroller.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop);
+      assert.equal(await messages.count(), 12, 'only six recent pairs are initially rendered');
+      assert.match(await messages.last().innerText(), /Observing log 24 summary/);
+      assert.equal(await bottomGap(), 0, 'the saved chat opens at the latest reply');
+      assert.equal(await prompt.evaluate(node => node === document.activeElement), true);
+      await mkdir(evidence, { recursive: true });
+      const capture = name => page.screenshot({ path: join(evidence, `long-chat-${fullChat ? 'page' : 'sidebar'}-${name}.png`) });
+      await capture('reopened');
+
+      // Send while older turns are still out of the DOM, then advance the reply in two steps.
+      await prompt.fill('What should I look for next?');
+      await prompt.press('Enter');
+      const request = await page.evaluate(() => fx.sent.find(message => message.type === 'chat'));
+      assert.equal(request.history.length, 30);
+      assert.equal(request.history[0].content, 'Observing log 10');
+      await page.evaluate(id => fx.emitReply({ type: 'delta', id, text: 'Look for Saturn' }), request.id);
+      await page.getByText('Look for Saturn', { exact: true }).waitFor();
+      assert.equal(await bottomGap(), 0, 'the transcript follows a streaming reply at the bottom');
+
+      // Use the keyboard tab order to reach the action and keep the same article in view.
+      const lastToolbarButton = page.locator('.toolbar-actions button:visible').last();
+      await lastToolbarButton.focus();
+      await page.keyboard.press('Tab');
+      assert.equal(await older.evaluate(node => node === document.activeElement), true);
+      const anchor = messages.filter({ has: page.getByText('Observing log 19', { exact: true }) });
+      const top = async () => (await anchor.boundingBox()).y;
+      const before = await top();
+      const anchorNode = await anchor.elementHandle();
+      await capture('older-action');
+      await page.keyboard.press('Enter');
+      assert.equal(await messages.count(), 26);
+      assert.ok(Math.abs(await top() - before) <= 1, 'the same message stays at the same screen position');
+      assert.equal(await anchorNode.evaluate(node => node === document.activeElement), true, 'focus stays with the transcript');
+      await capture('older-loaded');
+      const reply = messages.filter({ has: page.getByRole('heading', { name: 'Observing log 18 summary' }) });
+      assert.equal(await reply.getByRole('link', { name: 'Source 1' }).getAttribute('href'), 'https://example.com/observatory');
+      await page.keyboard.press('Shift+Tab');
+      assert.equal(await reply.getByRole('link', { name: 'Save image' }).evaluate(node => node === document.activeElement), true);
+      await reply.getByRole('img', { name: 'Generated image' }).scrollIntoViewIfNeeded();
+      await reply.getByRole('img', { name: 'Generated image' }).evaluate(node => node.decode());
+      await capture('older-image');
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      const oldPrompt = messages.filter({ has: page.getByText('Observing log 18', { exact: true }) }).getByRole('button', { name: 'Copy prompt' });
+      await oldPrompt.focus();
+      await page.keyboard.press('Enter');
+      await page.getByText('Prompt copied.', { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Observing log 18');
+
+      const reading = await scroller.evaluate(node => node.scrollTop);
+      await page.evaluate(id => fx.emitReply({ type: 'delta', id, text: ' near the horizon.' }), request.id);
+      await page.getByText('Look for Saturn near the horizon.', { exact: true }).waitFor();
+      await page.evaluate(id => fx.emitReply({ type: 'complete', id }), request.id);
+      await page.waitForFunction(() => document.querySelector('.panel').dataset.running === 'false');
+      assert.equal(await scroller.evaluate(node => node.scrollTop), reading, 'streaming leaves the reader in older messages');
+      const savedHandle = await page.waitForFunction(async id => {
+        const { loadChat } = await import('/experiments.js');
+        const chat = await loadChat(chrome, id);
+        return chat?.messages.at(-1).text === 'Look for Saturn near the horizon.' && chat.messages;
+      }, chatId);
+      const saved = await savedHandle.jsonValue();
+      assert.equal(saved.length, 50);
+      assert.equal(saved[0].text, 'Observing log 1');
+
+      await older.click();
+      await older.focus();
+      const oldestShown = messages.first();
+      const oldestShownNode = await oldestShown.elementHandle();
+      const oldestTop = (await oldestShownNode.boundingBox()).y;
+      await page.keyboard.press('Space');
+      assert.equal(await older.isVisible(), false, 'the action disappears at the start');
+      assert.ok(Math.abs((await oldestShownNode.boundingBox()).y - oldestTop) <= 1, 'removing the action keeps the reading position');
+      assert.equal(await messages.count(), 50);
+      assert.deepEqual((await shown(page)).slice(0, 24), Array.from({ length: 24 }, (_, index) => `Observing log ${index + 1}`));
+
+      await page.reload();
+      await page.getByText('Look for Saturn near the horizon.', { exact: true }).waitFor();
+      assert.equal(await messages.count(), 12, 'reopening starts with the recent batch again');
+      await page.getByRole('button', { name: 'New conversation' }).click();
+      assert.equal(await messages.count(), 0);
+      assert.equal(await older.isVisible(), false);
+      assert.deepEqual(errors, []);
+    } finally { await stop(); }
+  });
+
+  test(`${view} preserves position when the recent batch fits without scrolling`, { skip, timeout: 60_000 }, async () => {
+    const { open, base, stop } = await profile();
+    try {
+      const page = await open();
+      await page.setViewportSize({ width: fullChat ? 1180 : 390, height: 1100 });
+      const messages = Array.from({ length: 8 }, (_, index) => [
+        { id: `prompt-${index}`, role: 'user', text: `Question ${index + 1}` },
+        { id: `reply-${index}`, role: 'assistant', text: `Answer ${index + 1}` },
+      ]).flat();
+      await openStoredChat(page, base, fullChat, messages);
+      const scroller = page.locator('#conversation');
+      assert.equal(await scroller.evaluate(node => node.scrollHeight - node.clientHeight), 0);
+      const firstShown = page.getByText('Question 3', { exact: true });
+      const before = (await firstShown.boundingBox()).y;
+      await page.getByRole('button', { name: 'Load older messages' }).click();
+      assert.equal(await page.locator('#messages .message').count(), 16);
+      const shift = (await firstShown.boundingBox()).y - before;
+      assert.ok(Math.abs(shift) <= 1, `the message should stay in place, moved ${shift}px`);
+    } finally { await stop(); }
+  });
+}
 
 test('each New Tab question is its own chat, and Back, Forward and reload keep them apart', { skip, timeout: 60_000 }, async () => {
   await mkdir(evidence, { recursive: true });

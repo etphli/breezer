@@ -310,6 +310,20 @@ h1 {
   overflow-wrap: anywhere;
 }
 
+.messages.is-paged { margin-block-start: auto; }
+
+#load-older-messages {
+  display: block;
+  margin: 0 auto 16px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+  overflow-anchor: none;
+}
+#load-older-messages:hover { background: var(--hover); }
+#saved-messages .message:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+
 .message {
   margin: 0 0 24px;
 }
@@ -594,7 +608,7 @@ h1 {
   color: var(--muted);
 }
 
-.messages:empty { padding: 0; }
+.messages:not(:has(.message)) { padding: 0; }
 
 .compose-area {
   flex-shrink: 0;

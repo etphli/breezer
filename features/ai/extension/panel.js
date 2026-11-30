@@ -23,6 +23,7 @@ const BROWSER_TASKS = {
 const MAX_ATTACHMENT_TOTAL = 2 * 1024 * 1024;
 const attachmentSize = file => (file.text || file.image || '').length;
 const STORED_IMAGE_BUDGET = 2_500_000;
+const SAVED_MESSAGE_BATCH = 12;
 const textExtension = /\.(txt|md|markdown|csv|tsv|json|jsonl|xml|html?|css|scss|js|jsx|mjs|cjs|ts|tsx|py|rb|rs|go|java|kt|swift|c|h|cpp|hpp|cs|sh|bash|zsh|sql|ya?ml|toml|ini|cfg|log|svg)$/i;
 
 async function readAttachment(file, { validatedImage = false } = {}) {
@@ -97,7 +98,7 @@ const research = new ResearchSources({ api: chrome, root: document,
 });
 const messageNodes = new Map();
 const themeCards = new Set();
-let lastContextTitle = null;
+let firstShownMessage = 0;
 let scheduledRender = false;
 let modelChangeObserved = false;
 let workingTimer;
@@ -529,9 +530,7 @@ function applyProfile() {
   $('profile-initial').textContent = (state.profile.name.trim()[0] || 'Y').toLocaleUpperCase();
 }
 
-function appendMessage(message) {
-  const repeatedContext = message.role === 'user' && message.contextTitle === lastContextTitle && !Array.isArray(message.sourceMetadata);
-  if (message.role === 'user') lastContextTitle = message.contextTitle || '';
+function createMessageArticle(message, index) {
   const article = document.createElement('article');
   article.className = `message ${message.role}`;
   article.setAttribute('aria-label', message.role === 'user' ? 'You' : 'Breezer');
@@ -540,7 +539,7 @@ function appendMessage(message) {
   if (message.role === 'assistant') {
     const heading = document.createElement('div');
     heading.className = 'assistant-heading';
-    if ($('messages').querySelector('.message.assistant')) heading.classList.add('sr-only');
+    if (index !== state.messages.findIndex(item => item.role === 'assistant')) heading.classList.add('sr-only');
     const logo = document.createElement('img');
     logo.src = 'icon128.png';
     logo.alt = '';
@@ -577,16 +576,56 @@ function appendMessage(message) {
   if (message.contextTitle) {
     const meta = document.createElement('div');
     meta.className = 'message-meta context-meta';
+    const previousUser = state.messages.findLast((item, i) => i < index && item.role === 'user');
+    const repeatedContext = message.role === 'user' && message.contextTitle === previousUser?.contextTitle && !Array.isArray(message.sourceMetadata);
     if (repeatedContext) { meta.classList.add('sr-only'); article.title = `Included context: ${message.contextTitle}`; }
     meta.textContent = message.contextTitle;
     if (Array.isArray(message.sourceMetadata)) renderSourceMetadata(meta, message.sourceMetadata);
     article.append(meta);
   }
-  $('messages').append(article);
-  messageNodes.set(message.id, body);
-  $('welcome').hidden = true;
-  return body;
+  return article;
 }
+
+function appendMessage(message) {
+  const index = state.messages.push(message) - 1;
+  const article = createMessageArticle(message, index);
+  $('live-messages').append(article);
+  messageNodes.set(message.id, article.querySelector('.message-body'));
+  $('welcome').hidden = true;
+}
+
+function prependSavedMessages(end) {
+  let start = Math.max(0, end - SAVED_MESSAGE_BATCH);
+  if (state.messages[start]?.role === 'assistant' && state.messages[start - 1]?.role === 'user') start--;
+  const batch = document.createDocumentFragment();
+  for (let index = start; index < end; index++) {
+    const message = state.messages[index];
+    const article = createMessageArticle(message, index);
+    if (!messageNodes.has(message.id)) messageNodes.set(message.id, article.querySelector('.message-body'));
+    batch.append(article);
+  }
+  $('saved-messages').prepend(batch);
+  $('welcome').hidden = true;
+  firstShownMessage = start;
+  $('load-older-messages').hidden = start === 0;
+}
+
+$('load-older-messages').addEventListener('click', () => {
+  const scroller = $('conversation');
+  const anchor = $('saved-messages').firstElementChild;
+  const top = anchor.getBoundingClientRect().top;
+  const hadFocus = document.activeElement === $('load-older-messages');
+  const previousStart = firstShownMessage;
+  prependSavedMessages(previousStart);
+  // Measure the existing article so we also account for the button disappearing.
+  const shift = anchor.getBoundingClientRect().top - top;
+  scroller.scrollTop += shift;
+  if (hadFocus) {
+    anchor.tabIndex = -1;
+    anchor.focus({ preventScroll: true });
+  }
+  $('announcer').textContent = `${previousStart - firstShownMessage} older messages loaded.${firstShownMessage ? '' : ' Start of conversation.'}`;
+});
 
 function renderStats(body, { windowTabCount, totalTabCount, browserMemory, systemMemory }) {
   const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
@@ -1031,7 +1070,6 @@ async function send(automatic = false) {
   }
   const userMessage = { id, role: 'user', text, attachments: state.attachments, contextTitle: BROWSER_TASKS[browserTask]?.label ?? (research.size ? [...research.selected.values()].map((tab, index) => `[S${index + 1}] ${maskSecrets(tab.title)}`).join(' · ') : includeContext ? state.page?.title || 'Current page' : '') };
   const assistantMessage = { id: assistantId, role: 'assistant', text: '' };
-  state.messages.push(userMessage, assistantMessage);
   appendMessage(userMessage);
   appendMessage(assistantMessage);
   state.running = {
@@ -1121,23 +1159,23 @@ function restoreTurn({ id, user, text, browserTask, terminal, themeImage, stats 
     renderDelta();
   } else {
     if (state.running) return;
-    if (messageNodes.has(assistantId)) {
-      const index = state.messages.findIndex(message => message.id === assistantId);
+    const index = state.messages.findIndex(message => message.id === assistantId);
+    if (index !== -1) {
       // The worker saved this reply after its page closed. Restore it in full.
       if (!terminal || !state.messages[index]?.unread) {
         if (terminal) post({ type: 'turn-saved', id });
         return;
       }
       state.messages.splice(index, 1);
-      messageNodes.get(assistantId).closest('.message').remove();
+      messageNodes.get(assistantId)?.closest('.message').remove();
       messageNodes.delete(assistantId);
+      if (index < firstShownMessage) {
+        firstShownMessage--;
+        $('load-older-messages').hidden = firstShownMessage === 0;
+      }
     }
     const message = { id: assistantId, role: 'assistant', text: '', citations: user.sourceMetadata, stats };
-    if (!messageNodes.has(id)) {
-      state.messages.push(user);
-      appendMessage(user);
-    }
-    state.messages.push(message);
+    if (!state.messages.some(item => item.id === id)) appendMessage(user);
     appendMessage(message);
     message.text = text;
     setControl(false);
@@ -1416,11 +1454,14 @@ function startOver() {
   state.attachments = [];
   renderAttachments();
   state.messages = [];
-  lastContextTitle = null;
+  firstShownMessage = 0;
   messageNodes.clear();
   for (const card of themeCards) card.destroy();
   themeCards.clear();
-  $('messages').replaceChildren();
+  $('saved-messages').replaceChildren();
+  $('live-messages').replaceChildren();
+  $('load-older-messages').hidden = true;
+  $('messages').classList.remove('is-paged');
   $('welcome').hidden = false;
   setControl(false);
   notify('');
@@ -1726,7 +1767,9 @@ async function initialize() {
     if (cleared && messages.length) setChatId(crypto.randomUUID());
     else {
       state.messages = messages;
-      state.messages.forEach(appendMessage);
+      if (messages.length) prependSavedMessages(messages.length);
+      // Keep a short recent batch at the bottom so older messages can fill the space above it.
+      $('messages').classList.toggle('is-paged', firstShownMessage > 0);
     }
     if (state.messages.some(message => message.localOnly)) setDraftOpen(true);
     if (fullChat) {
@@ -1749,7 +1792,7 @@ async function initialize() {
     updateControls();
     scrollToBottom();
     revealPanel();
-    $('prompt').focus();
+    $('prompt').focus({ preventScroll: true });
   } catch (error) {
     notify(`Could not open the assistant: ${error.message}`);
   }

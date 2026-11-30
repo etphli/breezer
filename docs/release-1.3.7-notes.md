@@ -16,6 +16,7 @@ These notes collect fixes for the patch after 1.3.6. The bundled update page kee
 
 ## Breezer AI
 
+- Long chats reopen at the latest reply. Choose **Load older messages** to see earlier turns without losing your place.
 - Choose **Search web and news** in Tools to look up public information with Brave Search. Add a Brave Search API key under Assistant in Settings first.
 - Breezer can look for a phrase across selected tabs and show expandable excerpts inside the conversation. Search replies can include the same kind of preview for result snippets.
 - Saved research replies keep their source links if you close the sidebar before the answer finishes. Open Assistant settings tabs reflect Brave Search key changes.

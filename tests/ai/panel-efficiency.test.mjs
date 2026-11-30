@@ -37,13 +37,14 @@ function harness(code, initial = [], ids = []) {
   const frames = [], posts = [], writes = [], events = [], renders = [], streams = [], elements = new Map();
   const counts = { reads: 0, findCallbacks: 0, filterCallbacks: 0, resultArrays: 0, resultSlots: 0, frames: 0 };
   const node = () => ({ children: [], style: {}, value: '', hidden: false, scrollTop: 0, scrollHeight: 300, clientHeight: 100,
-    classList: { add() {}, toggle() {} }, setAttribute() {}, focus() {}, setSelectionRange() {}, scrollIntoView() {},
+    classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {}, focus() {}, setSelectionRange() {}, scrollIntoView() {},
     append(...children) { for (const child of children) { this.children.push(child); child.parentElement = this; } },
+    prepend(fragment) { this.replaceChildren(...fragment.children, ...this.children); },
     replaceChildren(...children) { this.children = []; this.append(...children); }, querySelector(selector) { return this.children.find(child => '.' + child.className === selector); },
     addEventListener(type, fn) { this[type] = fn; },
   });
   const get = id => { if (!elements.has(id)) elements.set(id, node()); return elements.get(id); };
-  const document = { getElementById: get, createElement: node, createElementNS: node, body: node(), activeElement: null };
+  const document = { getElementById: get, createElement: node, createElementNS: node, createDocumentFragment: node, body: node(), activeElement: null };
   const instrument = array => new Proxy(array, { get(target, key, receiver) {
     if (/^\d+$/.test(String(key))) counts.reads++;
     if (key === 'find' || key === 'filter') return callback => {
