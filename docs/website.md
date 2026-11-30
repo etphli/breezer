@@ -11,11 +11,24 @@ published. The download HTML contains the verified Mac fallback for 1.3.1.
 
 ## Pages and visual direction
 
+The public pages (home, download, privacy) use Breezer's Charcoal look:
+background `#121213`, surfaces `#1b1b1d`, bone ink `#ecebe7`, muted `#b9b7b1`
+and far-light gold `#e2c27a`. The accent is computed in OKLCH from `--h`, `--c`
+and `--al` on `:root`; the homepage colour picker changes only those three, so
+every accent, glow and the moving-air canvas follow it. Type is Newsreader for
+display and Geist for text, self-hosted from `site/fonts` (SIL Open Font
+License) so the site makes no third-party font requests.
+
+The homepage centres on a product window built from real screenshots in
+`site/shots`. Regenerate them with `node script/site_screenshots.mjs`: it renders
+the shipped New Tab, sidebar, assistant and Settings pages in Chrome against the
+browser-test fixtures, in the Charcoal look and dark mode, with every experiment
+on except the sidebar address field. `browser-control.png` and `whats-new.jpg`
+are older captures. The site has no videos.
+
 The privacy page borrows the readable introduction, sticky contents navigation,
 revision dates, and long-form sections of https://t3.codes/privacy-policy. Its
-copy is original and describes Breezer's actual behavior. It uses Breezer's
-paper `#fcf8ef`, ink `#1e2a2a`, teal `#1d5458`, mint `#8fd5c4`, and muted
-`#59625f`, with New York/Iowan display type and system sans-serif body type.
+copy is original and describes Breezer's actual behavior.
 
 The dashboard uses pale sage `#eaf1ee`, white, dark green `#203c3b`, and the
 existing browser icon. A narrow left navigation anchors three comparable
