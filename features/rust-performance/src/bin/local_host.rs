@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::env;
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, Read, Write};
 use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -142,9 +142,22 @@ fn forward(host: &Path, frame: Vec<u8>) -> io::Result<()> {
     }
     let mut child = command.stdin(Stdio::piped()).spawn()?;
     let mut input = child.stdin.take().expect("pipe configured");
-    thread::spawn(move || {
-        if send_bytes(&mut input, &frame).is_ok() {
-            let _ = io::copy(&mut io::stdin().lock(), &mut input);
+    thread::spawn(move || -> io::Result<()> {
+        send_bytes(&mut input, &frame)?;
+        let mut incoming = io::stdin().lock();
+        // Read and write explicitly because Linux's splice-based copy can
+        // delay replies on an open native messaging connection.
+        loop {
+            let chunk = match incoming.fill_buf() {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                result => result?,
+            };
+            if chunk.is_empty() {
+                return Ok(());
+            }
+            input.write_all(chunk)?;
+            let count = chunk.len();
+            incoming.consume(count);
         }
     });
     if child.wait()?.success() {
