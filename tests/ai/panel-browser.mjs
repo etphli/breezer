@@ -861,7 +861,7 @@ try {
   await studio.getByText('Blackberry', { exact: true }).waitFor();
   await studio.waitForFunction(id => window.sent.some(message => message.type === 'turn-saved' && message.id === id), resumed.id);
   await studio.getByRole('button', { name: 'Browser tools' }).click();
-  await studio.getByRole('button', { name: 'Search web and news' }).click();
+  await studio.getByRole('button', { name: 'Search web, news and images' }).click();
   await studio.getByLabel('Message Breezer').fill('Find the tower opening hours.');
   await studio.getByRole('button', { name: 'Send message', exact: true }).click();
   const search = await studio.evaluate(() => window.sent.findLast(message => message.type === 'chat'));
@@ -875,12 +875,25 @@ try {
     window.emit({ type: 'complete', id, citations: [{ ...source, sourceId: 'W1' }], previews: [{ ...source, kind: 'web', text: 'Last entry is at 4:30 pm.' }] });
   }, search.id);
   assert.equal(await studio.getByRole('link', { name: 'Source 1' }).getAttribute('href'), 'https://example.com/tower');
-  const preview = studio.locator('.source-preview');
+  const preview = studio.locator('.source-preview:not(.search-sources)');
   await preview.locator('summary').click();
   await preview.getByText('Last entry is at 4:30 pm.').waitFor();
   assert.equal(await preview.getByRole('link', { name: 'Open in a new tab' }).getAttribute('href'), 'https://example.com/tower');
   await preview.getByRole('link', { name: 'Open in a new tab' }).scrollIntoViewIfNeeded();
+  await studio.getByText('1 web result', { exact: true }).click();
+  assert.equal(await studio.locator('.search-sources').getByRole('link', { name: 'Tower visitor information' }).getAttribute('href'), 'https://example.com/tower');
   await studio.screenshot({ path: `${evidence}/sidebar-web-search-preview.png` });
+  await studio.getByLabel('Message Breezer').fill('Search the web for ferry times');
+  await studio.getByRole('button', { name: 'Send message', exact: true }).click();
+  const fallbackId = await studio.evaluate(() => window.sent.findLast(message => message.type === 'chat').id);
+  await studio.evaluate(id => {
+    window.defaultSearches = [];
+    chrome.search = { query: async request => window.defaultSearches.push(request) };
+    window.emit({ type: 'complete', id, previews: [{ kind: 'search-fallback', query: 'ferry times' }] });
+  }, fallbackId);
+  assert.deepEqual(await studio.evaluate(() => window.defaultSearches), []);
+  await studio.getByRole('button', { name: 'Search the web', exact: true }).click();
+  assert.deepEqual(await studio.evaluate(() => window.defaultSearches), [{ text: 'ferry times', disposition: 'NEW_TAB' }]);
   await studio.close();
   const draft = await browser.newPage({ viewport: { width: 380, height: 680 }, colorScheme: 'dark' });
   const draftOrigin = `http://127.0.0.1:${server.address().port}`;
@@ -1026,6 +1039,20 @@ try {
     return [old, getComputedStyle(node).fill];
   });
   assert.notEqual(...fills, 'diagram nodes follow live theme changes');
+  const expand = visuals.getByRole('button', { name: 'Expand diagram' });
+  await expand.click();
+  const diagramDialog = visuals.getByRole('dialog', { name: 'Weekend plan' });
+  await diagramDialog.waitFor();
+  const zoomed = diagramDialog.locator('svg');
+  const width = (await zoomed.boundingBox()).width;
+  await visuals.screenshot({ animations: 'disabled', path: evidence + '/sidebar-expanded-diagram.png' });
+  await diagramDialog.getByRole('button', { name: 'Zoom in' }).click();
+  assert.ok((await zoomed.boundingBox()).width > width, 'expanded diagrams zoom');
+  await diagramDialog.getByRole('button', { name: 'Fit' }).click();
+  assert.equal((await zoomed.boundingBox()).width, width, 'Fit restores the full diagram');
+  await visuals.keyboard.press('Escape');
+  await diagramDialog.waitFor({ state: 'hidden' });
+  assert.equal(await expand.evaluate(button => button === document.activeElement), true, 'Escape returns focus to the preview button');
   assert.equal(await visuals.locator('.reply-chart-bar').count(), 2);
   assert.equal(await visuals.locator('.reply-widget iframe').count(), 0);
   assert.equal(mapRequests, 0, 'generated maps never contact the provider before opening');
@@ -1040,6 +1067,10 @@ try {
   assert.equal(await visuals.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await visuals.locator('.reply-flow').scrollIntoViewIfNeeded();
   await visuals.screenshot({ animations: 'disabled', path: evidence + '/sidebar-visual-replies.png' });
+  await visuals.getByLabel('Message Breezer').fill('Show me an image of Belém Tower');
+  await visuals.getByRole('button', { name: 'Clear Web search' }).waitFor();
+  await visuals.getByRole('button', { name: 'Send message', exact: true }).click();
+  assert.equal(await visuals.evaluate(() => sent.findLast(message => message.type === 'chat').browserTask), 'search');
   await visuals.close();
 
   const full = await browser.newPage({ viewport: { width: 1050, height: 800 } });
@@ -1068,6 +1099,26 @@ try {
   await full.waitForFunction(() => testStorage.session['breezer-full-conversation-tab-11']?.length === 2);
   await full.locator('.reply-flow').scrollIntoViewIfNeeded();
   await full.screenshot({ animations: 'disabled', path: evidence + '/full-chat-visual-replies.png' });
+  await full.getByLabel('Message Breezer').fill('Draw the browser login as a sequence diagram.');
+  await full.getByRole('button', { name: 'Send message', exact: true }).click();
+  const sequenceId = await full.evaluate(() => sent.findLast(message => message.type === 'chat').id);
+  const sequence = {
+    type: 'sequence', title: 'Browser sign-in',
+    participants: [{ id: 'browser', label: 'Browser' }, { id: 'server', label: 'Server' }, { id: 'account', label: 'Account store' }],
+    messages: [{ from: 'browser', to: 'server', label: 'Request sign-in' }, { from: 'server', to: 'account', label: 'Check credentials' },
+      { from: 'account', to: 'server', label: 'Verify account', reply: true }, { from: 'server', to: 'browser', label: 'Return session', reply: true }],
+  };
+  await full.evaluate(({ id, block }) => {
+    emit({ type: 'delta', id, text: block });
+    emit({ type: 'complete', id });
+  }, { id: sequenceId, block: fence + 'breezer\n' + JSON.stringify(sequence) + '\n' + fence });
+  await full.locator('svg.reply-sequence').waitFor();
+  assert.equal(await full.locator('svg.reply-sequence .reply-sequence-return').count(), 2);
+  await full.getByText('Message order', { exact: true }).click();
+  await full.getByText('Browser → Server (Request sign-in)', { exact: true }).waitFor();
+  await full.setViewportSize({ width: 280, height: 640 });
+  assert.equal(await full.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  assert.equal(await full.locator('.reply-sequence').evaluate(node => node.parentElement.scrollWidth > node.parentElement.clientWidth), true);
   await full.close();
 
   console.log('PASS: file picker, drop, removal, unsupported/oversize errors, image decoding, attachment-only send, retry restoration and follow-up history; real-browser sidebar rendering, profile, model/reasoning/speed selection and persistence, provider capability changes, chat settings/context, streaming Markdown, Enter/Shift+Enter, keyboard model menu, per-tab control consent across replies, control/cancel, Edit and resend without automatic retry, page and control status, signed-out and no-page empty states, injection safety, narrow, dark and reduced-motion layouts.');

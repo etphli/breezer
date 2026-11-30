@@ -29,6 +29,9 @@ class BundledIdentityTest(unittest.TestCase):
         self.assertEqual(manifest['host_permissions'], [
             'https://breezer-browser.vercel.app/*',
             'https://api.search.brave.com/*',
+            'https://search.brave.com/*',
+            'https://commons.wikimedia.org/*',
+            'https://en.wikipedia.org/*',
         ])
         self.assertEqual(manifest['incognito'], 'not_allowed')
         self.assertIn('connect-src https://breezer-browser.vercel.app', manifest['content_security_policy']['extension_pages'])

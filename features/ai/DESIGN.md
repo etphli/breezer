@@ -4,7 +4,11 @@ The native side panel gives the page most of the window. The assistant reads the
 
 The palette is pearl `#f5f7f9`, paper `#ffffff`, ink `#182c31`, muted slate `#738388`, Breezer mint `#c8f2e8`, and active blue `#367af6`. Native system type uses 13 px for controls, 15 px for conversation, and 28 px for the greeting. Left alignment and generous vertical space keep the narrow panel readable.
 
-**Tools → Search web and news** enables public search for one reply. The worker calls Brave Search with a key saved locally in Assistant settings. The model receives the current message and numbered search snippets. Browser control and account tools are unavailable for that reply. When you select tabs with **Sources**, Breezer can search their captured text. Both modes can add expandable source excerpts to the reply and link you to the original page.
+**Tools → Search web, news and images** enables public search for one reply. Explicit lookup requests can select the same mode from the composer. The worker reads Brave's public results or uses the optional key saved in Assistant settings. Image searches query Wikimedia Commons. The model receives the current message and numbered search results. Browser control and account tools are unavailable for that reply. When you select tabs with **Sources**, Breezer can search their captured text. Both modes can add expandable source excerpts to the reply and link you to the original page.
+
+When the public Brave results are unavailable, Wikipedia can supply background snippets for a web query without a date filter. Breezer also offers the query in the user's default search engine when broad results are unavailable.
+
+Flow and sequence diagrams use the sidebar's existing ink, accent, and canvas colors. The inline diagram leaves space for the conversation, and **Expand diagram** opens a zoomable dialog. The same dialog enlarges a loaded image. Commons images preserve their file-page links and load only when requested.
 
 ```text
  Breezer                           +  profile

@@ -302,10 +302,10 @@
             <div id="assistant-search-settings" data-native-helper>
               <section class="settings-section" aria-labelledby="assistant-search-heading" data-search-terms="web search news brave api key">
                 <h2 id="assistant-search-heading">Web search</h2>
-                <p class="section-note">Add a <a href="https://brave.com/search/api/" target="_blank" rel="noreferrer">Brave Search API key</a> to search the web and news from Breezer AI. When you select Web search in Tools, Breezer sends search queries to Brave.</p>
+                <p class="section-note">Breezer searches Brave for web and news results and Wikimedia Commons for images. If Brave is unavailable, Breezer can look up background information on Wikipedia. If you add a <a href="https://brave.com/search/api/" target="_blank" rel="noreferrer">Brave Search API key</a>, Breezer uses it for web and news searches.</p>
                 <div class="setting-group">
                   <div class="key-field">
-                    <label for="brave-search-key">Brave Search API key</label>
+                    <label for="brave-search-key">Brave Search API key (optional)</label>
                     <div class="key-row">
                       <input id="brave-search-key" class="text-input" type="password" maxlength="128" autocomplete="off" spellcheck="false" aria-describedby="brave-search-status">
                       <button id="brave-search-save" class="button primary" type="button">Save key</button>
@@ -530,7 +530,7 @@
           <p class="wl-lede">Connect a Codex or Claude account from the AI sidebar to start chatting.</p>
           <ul class="wl-overview">
             <li><strong>Share a page or selected tabs</strong><span>Use the page chip or Sources when you want an answer based on your tabs.</span></li>
-            <li><strong>Search the web</strong><span>Add a Brave Search API key in Assistant settings, then choose Search web and news from Tools.</span></li>
+            <li><strong>Search the web</strong><span>Choose Search web, news and images from Tools to look up public information without an API key.</span></li>
             <li><strong>Choose what stays on this device</strong><span>Local activity memory is optional. Manage it in Assistant settings.</span></li>
           </ul>
           <a class="button" href="#/settings/assistant" target="_blank" rel="noopener">Open Assistant settings</a>

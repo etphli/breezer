@@ -146,24 +146,48 @@ Xcode is available; licence acceptance is no longer a compilation blocker. Main 
 
 ## Visual replies and images
 
-Ask either provider to explain a process in a flow diagram, compare figures in a
-chart, mark a known location on a map, or group details into expandable cards.
-Breezer renders these from bounded JSON in the sidebar and in **Open chat in a
-tab**. Each chat tab has its own conversation, and each New Tab question starts a new one. The sidebar
-provides page sharing and browser control.
+Ask either provider to explain a process in a flow diagram, diagram an exchange
+as a sequence, compare figures in a chart, mark a known location on a map, or
+group details into expandable cards. Breezer renders these in the sidebar and
+full chat. Each chat tab has its own conversation, and each New Tab question
+starts a new one. The sidebar provides page sharing and browser control.
 
-Diagrams and charts follow the current Breezer appearance. Maps show the
-coordinates supplied by the assistant and contact OpenStreetMap when you choose
-to load them or follow an OpenStreetMap link. A place name can also open a map
-search. Choose **View image** to load a linked HTTPS image from its source.
+Diagrams and charts follow the current Breezer appearance, including custom colors
+and light or dark mode. Choose **Expand diagram** to zoom and inspect the flow or
+message order. Maps show the coordinates supplied by the assistant and contact
+OpenStreetMap when you choose to load them or follow an OpenStreetMap link. A
+place name can also open a map search. Choose **View image** to load a linked
+HTTPS image, then click the image to enlarge it. Escape closes an expanded preview.
 
-With Browser control enabled, the assistant can search in the controlled tab.
-When it is off, a **Search the web** button can open a suggested query in your
-default search engine. The query runs when you click it.
+## Web, news and image search
+
+Choose **Tools → Search web, news and images**, or type a request like “Search the
+web for Belém Tower's opening hours” or “Show me an image of Belém Tower”. Search
+runs inside Breezer without a search API key and works with either chat provider.
+The composer marks the request as **Web search** before you send. This mode
+shares the current message with the model, which sends public queries to Brave
+Search or Wikimedia. The turn has no tab access, attachments, saved
+profile instructions, chat history, browser control, or account tools.
+
+Web and news answers can link to numbered results and show source snippets.
+Expand the results list to see the other pages found. Some Brave result links
+open through Brave's own redirect. Breezer reads snippets in this mode. If
+Brave is unavailable, Breezer can show Wikipedia excerpts for background
+queries. When broad web or news results are unavailable, **Search the web**
+opens the query in your default engine. You can still use an optional Brave
+Search API key under **Settings → Assistant**.
+
+Image search includes a Wikimedia Commons gallery. Choose **Load images** to
+contact Wikimedia's image servers, then click an image to enlarge it. Each
+result links to its file page with attribution and license details. [MediaWiki image API](https://www.mediawiki.org/wiki/API:Imageinfo).
+
+With Browser control enabled, the assistant can still search in the controlled tab.
+
+## Image generation
 
 With a GPT model selected, use **Tools → Create an image** or ask for an image
-directly. The local helper sends only the image prompt to the OpenAI Images API
-and shows the result with **Save image**. The helper uses
+directly. The local helper sends only the image prompt to the OpenAI Images API.
+Click the result to enlarge it or choose **Save image**. The helper uses
 `BREEZER_OPENAI_IMAGE_API_KEY` or `OPENAI_API_KEY` from Breezer's environment.
 Start Breezer with the variable set in that environment. The API key needs
 access to GPT Image 2.5 Flare and API usage is billed through the API account.
