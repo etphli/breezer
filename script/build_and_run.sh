@@ -295,6 +295,9 @@ test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$BREEZER_APP/Con
 BREEZER_NODE_ARCH=arm64
 if [[ "$_arch" == x86_64 ]]; then BREEZER_NODE_ARCH=x64; fi
 BREEZER_PACKAGE_ARGS=("$BREEZER_APP" --arch "$BREEZER_NODE_ARCH")
+if [[ -n "${BREEZER_RUST_LOCAL_HOST:-}" ]]; then
+  BREEZER_PACKAGE_ARGS+=(--rust-local-host "$BREEZER_RUST_LOCAL_HOST")
+fi
 if [[ -n "${BREEZER_MEMORY_PACKET:-}" ]]; then
   BREEZER_PACKAGE_ARGS+=(--memory-packet "$BREEZER_MEMORY_PACKET")
 fi

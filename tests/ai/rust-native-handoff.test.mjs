@@ -5,6 +5,7 @@ import { chmod, copyFile, cp, mkdir, mkdtemp, rm, symlink } from 'node:fs/promis
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { NativeDecoder, encodeMessage } from '../../features/ai/host/protocol.mjs';
 
 const origin = 'chrome-extension://namgcidocfgliiedlkdafcmifpdfiakj/';
@@ -30,7 +31,6 @@ async function runHost(t, requests, check) {
   await chmod(executable, 0o755);
 
   const child = spawn(executable, [origin], {
-    env: { ...process.env, HOME: directory },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   const exited = once(child, 'close');
@@ -50,9 +50,13 @@ async function runHost(t, requests, check) {
       });
       child.once('exit', () => reject(new Error('Native host exited before replying. ' + stderr)));
       child.once('error', reject);
+      child.stdin.once('error', reject);
     });
     child.stdin.write(Buffer.concat(requests.map(encodeMessage)));
-    await check(child.pid, await received);
+    const replyDeadline = delay(5_000, undefined, { ref: false }).then(() => {
+      throw new Error('Native host reply timed out. ' + stderr);
+    });
+    await check(child.pid, await Promise.race([received, replyDeadline]));
     child.stdin.end();
     assert.deepEqual(await exited, [0, null], stderr);
   } finally {
