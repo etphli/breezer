@@ -8,6 +8,7 @@ These notes collect fixes for the patch after 1.3.6. The bundled update page kee
 - Settings centers the heading and content in the pane beside the category list.
 - The floating sidebar opens with rounded corners and a gap around it. The footer uses compact controls and a transparent background around the space icons.
 - The sidebar address experiment lets you search and edit URLs in place. It shows the start of long addresses and hides the top bar during browsing.
+- Downloads appear above the space dock, where you can check progress, pause or resume transfers, and find completed files even with the top bar hidden.
 - Settings has a wider AI model selector with taller options and visible provider headings.
 
 ## New Tab

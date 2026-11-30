@@ -65,7 +65,7 @@ const executablePath = process.env.BREEZER_TEST_BROWSER
 const skip = !chromium ? 'playwright is not installed' : executablePath && !existsSync(executablePath) && 'browser is missing';
 const contentTypes = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css' };
 
-test('sidebar checks once, offers restart after a validated reply, and edits and submits the address in the sidebar only when enabled', { skip }, async () => {
+async function startServer() {
   const root = resolve('features/ai/extension');
   const server = createServer(async (req, res) => {
     const path = resolve(root, '.' + new URL(req.url, 'http://127.0.0.1').pathname);
@@ -77,6 +77,11 @@ test('sidebar checks once, offers restart after a validated reply, and edits and
     } catch { res.writeHead(404).end(); }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  return server;
+}
+
+test('sidebar checks once, offers restart after a validated reply, and edits and submits the address in the sidebar only when enabled', { skip }, async () => {
+  const server = await startServer();
   let browser;
   try {
     browser = await chromium.launch({ executablePath, headless: true });
@@ -192,6 +197,106 @@ test('sidebar checks once, offers restart after a validated reply, and edits and
       fx.fire('tabs.onUpdated', id, { url: tab.url }, { ...tab });
     }, target.id);
     assert.equal(await url.textContent(), label, 'nothing follows tabs while it is off');
+    assert.deepEqual(errors, []);
+  } finally {
+    try { await browser?.close(); } finally { await new Promise(resolve => server.close(resolve)); }
+  }
+});
+
+test('the downloads footer follows browser state and keeps actions on eligible downloads', { skip }, async () => {
+  const server = await startServer();
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath, headless: true });
+    const page = await browser.newPage({ viewport: { width: 230, height: 720 }, reducedMotion: 'reduce' });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript({ content: `
+      (${installFixture})(${JSON.stringify({ seed: seed(), bridge: true })});
+      const listeners = new Map();
+      const event = name => ({
+        addListener: listener => listeners.set(name, listener),
+        removeListener: () => listeners.delete(name),
+      });
+      const items = [];
+      window.changeDownloads = (rows, event = 'changed') => {
+        items.splice(0, items.length, ...rows);
+        if (event) listeners.get(event)?.();
+      };
+      chrome.downloads = {
+        search: async ({ state, endedAfter }) => items.filter(item =>
+          item.state === state && (!endedAfter || item.endTime > endedAfter)),
+        onCreated: event('created'), onChanged: event('changed'), onErased: event('erased'),
+        pause: id => fx.calls.push(['pause', id]),
+        resume: id => fx.calls.push(['resume', id]),
+        open: id => fx.calls.push(['open', id]),
+        show: id => fx.calls.push(['show', id]),
+      };
+    ` });
+    await page.clock.install();
+    await page.goto(`http://127.0.0.1:${server.address().port}/workspace.html#/sidebar?w=7`);
+    await page.locator('.sidebar').waitFor();
+    const trigger = page.locator('#sidebar-downloads');
+    const panel = page.locator('#sidebar-download-panel');
+    assert.equal(await trigger.isVisible(), false);
+    const known = {
+      id: 1, filename: 'C:\\Downloads\\sample.txt', state: 'in_progress', bytesReceived: 256,
+      totalBytes: 1024, exists: true, danger: 'safe', paused: false,
+    };
+    const unknown = { ...known, id: 2, filename: '/test/unknown.txt', totalBytes: -1 };
+    const blocked = { ...known, id: 3, filename: '/test/review.txt', danger: 'file' };
+    const privateItem = { ...known, id: 4, filename: '/test/private.txt', incognito: true };
+    const show = (rows, event) => page.evaluate(([rows, event]) => changeDownloads(rows, event), [rows, event]);
+    await show([privateItem], 'created');
+    assert.equal(await trigger.isVisible(), false);
+    await show([known, unknown, blocked, privateItem], 'created');
+    await trigger.click();
+    const item = filename => panel.locator('.download-row').filter({ hasText: filename });
+    const sample = item('sample.txt');
+    const streaming = item('unknown.txt');
+    assert.equal(await item('private.txt').count(), 0);
+    assert.equal(await sample.locator('progress').getAttribute('value'), '25');
+    assert.equal(await streaming.locator('progress').getAttribute('value'), null);
+    assert.equal(await item('review.txt').getByText('Check Downloads').isVisible(), true);
+    assert.equal(await item('review.txt').getByRole('button').count(), 0);
+    await show([{ ...known, bytesReceived: 512 }, unknown, blocked], null);
+    await sample.locator('progress[value="50"]').waitFor();
+    await sample.getByRole('button', { name: 'Pause' }).click();
+    await show([{ ...known, bytesReceived: 512, paused: true, canResume: true },
+      { ...unknown, paused: true, canResume: false }]);
+    await sample.getByRole('button', { name: 'Resume' }).click();
+    assert.equal(await streaming.getByText(/^Paused/).isVisible(), true);
+    assert.equal(await streaming.getByRole('button').count(), 0);
+    assert.equal(await streaming.locator('progress').isVisible(), false);
+
+    const endTime = await page.evaluate(() => new Date().toISOString());
+    const complete = { ...known, state: 'complete', endTime };
+    await show([complete, { ...unknown, state: 'complete', endTime, exists: false }]);
+    await sample.getByRole('button', { name: 'Show in folder' }).click();
+    await sample.getByRole('button', { name: 'Open' }).click();
+    assert.equal(await streaming.getByText('File missing').isVisible(), true);
+    assert.equal(await streaming.getByRole('button').count(), 0);
+    assert.deepEqual((await page.evaluate(() => fx.calls)).filter(([name]) =>
+      ['pause', 'resume', 'show', 'open'].includes(name)), [['pause', 1], ['resume', 1], ['show', 1], ['open', 1]]);
+    const bounds = await panel.boundingBox();
+    const buttonBounds = await trigger.boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 230);
+    assert.ok(Math.abs(buttonBounds.y - (bounds.y + bounds.height) - 5) <= 1, 'panel opens immediately above the footer');
+    await page.clock.fastForward(16000);
+    assert.equal(await sample.getByText('Complete', { exact: true }).isVisible(), true);
+    await page.keyboard.press('Escape');
+    await trigger.waitFor({ state: 'hidden' });
+
+    await show([known], 'created');
+    await trigger.click();
+    await panel.waitFor();
+    await page.setViewportSize({ width: 55, height: 720 });
+    await panel.waitFor({ state: 'hidden' });
+    await trigger.click();
+    assert.equal(await panel.isVisible(), false);
+    await page.waitForFunction(() => fx.tabs.some(tab => tab.url === 'chrome://downloads/'));
+    await show([], 'erased');
+    await trigger.waitFor({ state: 'hidden' });
     assert.deepEqual(errors, []);
   } finally {
     try { await browser?.close(); } finally { await new Promise(resolve => server.close(resolve)); }

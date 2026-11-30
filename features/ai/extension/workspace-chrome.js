@@ -210,6 +210,158 @@ async function checkWindowsUpdate(container) {
   }
 }
 
+const RECENT_DOWNLOAD_MS = 15000;
+const READY_DOWNLOADS = new Set(['safe', 'accepted', 'allowlistedByPolicy', 'deepScannedSafe']);
+
+function mountDownloads(api, sidebar) {
+  const downloads = api.downloads;
+  if (!downloads?.search) return;
+  const trigger = sidebar.querySelector('#sidebar-downloads');
+  const label = sidebar.querySelector('#sidebar-download-label');
+  const panel = sidebar.querySelector('#sidebar-download-panel');
+  const list = sidebar.querySelector('#sidebar-download-list');
+  const template = sidebar.querySelector('#sidebar-download-row');
+  const empty = sidebar.querySelector('#sidebar-download-empty');
+  const error = sidebar.querySelector('#sidebar-download-error');
+  const events = [downloads.onCreated, downloads.onChanged, downloads.onErased];
+  const rows = new Map();
+  let timer, openedAt, stopped, refreshing, queued;
+
+  function paintRow(item) {
+    const { id } = item;
+    let row = rows.get(id);
+    if (!row) {
+      row = template.content.firstElementChild.cloneNode(true);
+      const nameId = `sidebar-download-name-${id}`;
+      row.querySelector('.download-name').id = nameId;
+      row.querySelector('progress').setAttribute('aria-labelledby', nameId);
+      for (const button of row.querySelectorAll('button')) {
+        button.setAttribute('aria-describedby', nameId);
+        button.addEventListener('click', () => {
+          const action = button.dataset.action === 'transfer'
+            ? (button.textContent === 'Pause' ? 'pause' : 'resume')
+            : button.dataset.action;
+          // Call directly from the click so Chromium receives the user gesture.
+          void runAction(() => downloads[action](id));
+        });
+      }
+      rows.set(id, row);
+      list.prepend(row);
+    }
+    const name = row.querySelector('.download-name');
+    const filename = item.filename.split(/[\\/]/).pop() || 'Download';
+    if (name.textContent !== filename) name.textContent = filename;
+    name.title = filename;
+
+    const running = item.state === 'in_progress';
+    const ready = Boolean(item.filename) && READY_DOWNLOADS.has(item.danger);
+    const progress = row.querySelector('progress');
+    const percent = item.totalBytes > 0 ? Math.min(100, Math.floor(item.bytesReceived / item.totalBytes * 100)) : null;
+    progress.hidden = !running || !ready || (item.paused && percent === null);
+    if (percent === null) progress.removeAttribute('value');
+    else progress.value = percent;
+    let status = ready ? 'Complete' : 'Check Downloads';
+    if (running && ready) {
+      status = item.paused ? 'Paused' : 'Downloading';
+      if (percent !== null) status += ` · ${percent}%`;
+      else if (item.bytesReceived >= 1024) status += ` · ${Math.floor(item.bytesReceived / 1024).toLocaleString()} KB`;
+      else if (item.bytesReceived > 0) status += ` · ${item.bytesReceived} B`;
+    } else if (!item.filename) {
+      status = 'Waiting to start';
+    } else if (ready && !item.exists) {
+      status = 'File missing';
+    }
+    const detail = row.querySelector('.download-status');
+    if (detail.textContent !== status) detail.textContent = status;
+    const transfer = row.querySelector('[data-action="transfer"]');
+    const action = item.paused ? 'Resume' : 'Pause';
+    if (transfer.textContent !== action) transfer.textContent = action;
+    transfer.hidden = !running || !ready || (item.paused && !item.canResume);
+    row.querySelector('[data-action="open"]').hidden = running || !ready || !item.exists || !downloads.open;
+    row.querySelector('[data-action="show"]').hidden = running || !ready || !item.exists || !downloads.show;
+  }
+
+  async function runAction(action) {
+    error.hidden = true;
+    try { await action(); } catch { error.hidden = false; }
+    void refresh();
+  }
+
+  async function refresh() {
+    clearTimeout(timer);
+    if (stopped || document.hidden) return;
+    queued = true;
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      while (queued && !stopped && !document.hidden) {
+        queued = false;
+        const endedAfter = new Date((openedAt ?? Date.now()) - RECENT_DOWNLOAD_MS).toISOString();
+        const [active, completed] = await Promise.all([
+          downloads.search({ state: 'in_progress' }),
+          downloads.search({ state: 'complete', endedAfter }),
+        ]);
+        if (queued || stopped || document.hidden) continue;
+        const items = new Map();
+        for (const item of [...active, ...completed]) {
+          if (!item.incognito) items.set(item.id, item);
+        }
+        for (const [id, row] of rows) {
+          if (!items.has(id)) { row.remove(); rows.delete(id); }
+        }
+        for (const item of items.values()) paintRow(item);
+        const count = [...items.values()].filter(item => item.state === 'in_progress').length;
+        label.textContent = count ? `${count} ${count === 1 ? 'download' : 'downloads'}` : 'Downloads';
+        trigger.setAttribute('aria-label', count ? `Downloads (${count} active)` : 'Downloads');
+        const open = panel.matches(':popover-open');
+        trigger.hidden = !items.size && !open;
+        empty.hidden = Boolean(items.size);
+        if (open) {
+          // Chromium's onChanged skips byte counts.
+          if (active.some(item => !item.incognito && !item.paused)) timer = setTimeout(refresh, 1000);
+        } else if (items.size > count) {
+          const lastEnd = Math.max(...[...items.values()].filter(item => item.state === 'complete')
+            .map(item => Date.parse(item.endTime)));
+          timer = setTimeout(refresh, Math.max(1, lastEnd + RECENT_DOWNLOAD_MS - Date.now() + 1));
+        }
+      }
+    } catch {
+      // The browser can tear down the extension context while a query is pending.
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  const openDownloads = () => {
+    panel.hidePopover();
+    void runAction(() => api.tabs.create({ url: 'chrome://downloads/' }));
+  };
+  sidebar.querySelector('#sidebar-download-all').addEventListener('click', openDownloads);
+  trigger.addEventListener('click', event => {
+    if (sidebar.clientWidth > 150) return;
+    event.preventDefault();
+    openDownloads();
+  });
+  addEventListener('resize', () => {
+    if (sidebar.clientWidth <= 150 && panel.matches(':popover-open')) panel.hidePopover();
+  });
+  panel.addEventListener('toggle', () => {
+    openedAt = panel.matches(':popover-open') ? Date.now() : undefined;
+    error.hidden = true;
+    void refresh();
+  });
+  panel.addEventListener('wheel', event => event.stopPropagation());
+  for (const event of events) event.addListener(refresh);
+  document.addEventListener('visibilitychange', refresh);
+  addEventListener('pagehide', () => {
+    stopped = true;
+    clearTimeout(timer);
+    for (const event of events) event.removeListener(refresh);
+    document.removeEventListener('visibilitychange', refresh);
+  }, { once: true });
+  void refresh();
+}
+
 function mountSidebarChrome() {
   const api = globalThis.chrome;
   if (!api?.runtime || api.extension?.inIncognitoContext || location.hash.startsWith('#/welcome')
@@ -217,6 +369,7 @@ function mountSidebarChrome() {
   const sidebar = document.getElementById('sidebar');
   const update = sidebar.querySelector('#sidebar-update');
   mountExperiments(api, sidebar);
+  mountDownloads(api, sidebar);
 
   let started = false;
   const check = async () => {

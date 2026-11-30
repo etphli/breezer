@@ -10,6 +10,8 @@
     "scripting",
     "tabs",
     "debugger",
+    "downloads",
+    "downloads.open",
     "sidePanel",
     "nativeMessaging",
     "storage",

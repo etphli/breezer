@@ -45,6 +45,31 @@
       <button id="sidebar-update-check" class="sidebar-update-action" type="button" hidden>Check again</button>
       <a id="sidebar-update-download" class="sidebar-update-action" hidden>Download</a>
     </div>
+    <button id="sidebar-downloads" type="button" popovertarget="sidebar-download-panel" title="Downloads" hidden>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7m-2.5-2.5L8 9.5 10.5 7M3 11v2h10v-2"/></svg>
+      <span id="sidebar-download-label">Downloads</span>
+    </button>
+    <section id="sidebar-download-panel" popover aria-labelledby="sidebar-download-heading">
+      <header class="download-header">
+        <h2 id="sidebar-download-heading">Downloads</h2>
+        <button id="sidebar-download-all" type="button">View all</button>
+      </header>
+      <ul id="sidebar-download-list"></ul>
+      <p id="sidebar-download-empty" hidden>No active downloads</p>
+      <p id="sidebar-download-error" role="status" hidden>That action is unavailable. Try View all.</p>
+    </section>
+    <template id="sidebar-download-row">
+      <li class="download-row">
+        <p class="download-name" dir="auto"></p>
+        <p class="download-status"></p>
+        <progress max="100"></progress>
+        <div class="download-actions">
+          <button type="button" data-action="transfer" hidden></button>
+          <button type="button" data-action="open" hidden>Open</button>
+          <button type="button" data-action="show" hidden>Show in folder</button>
+        </div>
+      </li>
+    </template>
     <footer id="space-dock" class="dock">
       <button id="open-updates" class="icon-button" type="button" aria-label="What’s new in Breezer" title="What’s new in Breezer"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7v4M8 4.5v.5"/></svg></button>
       <div id="spaces" class="space-dots" role="tablist" aria-label="Spaces"></div>
