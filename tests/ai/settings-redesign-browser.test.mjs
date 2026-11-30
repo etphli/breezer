@@ -7,6 +7,7 @@ import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { installFixture } from './settings-browser-fixture.mjs';
 import { TRANSLATION_KEY } from '../../features/ai/extension/translation-provider.js';
+import { SEARCH_KEY } from '../../features/ai/extension/assistant-search.js';
 
 // Drives the redesigned Settings page (category navigation, search and the Other tab)
 // in a headless browser against fake chrome.* APIs. Native hosting is out of scope.
@@ -85,11 +86,18 @@ test('settings categories, search, Other and narrow layout work in a real browse
     assert.equal(await engine.evaluate(node => node === document.activeElement), true);
     await preferences.getByRole('link', { name: 'Assistant', exact: true }).click();
     const key = preferences.locator('#brave-search-key');
+    const removeKey = preferences.getByRole('button', { name: 'Remove key' });
+    await preferences.locator('#brave-search-status', { hasText: 'No API key saved.' }).waitFor();
+    await preferences.evaluate(storageKey => chrome.storage.local.set({ [storageKey]: 'FixtureSearchKey0123456' }), SEARCH_KEY);
+    await preferences.waitForFunction(() => !document.getElementById('brave-search-remove').disabled);
+    assert.equal(await key.inputValue(), '');
+    await preferences.evaluate(storageKey => chrome.storage.local.remove(storageKey), SEARCH_KEY);
+    await preferences.waitForFunction(() => document.getElementById('brave-search-remove').disabled);
     await key.fill('FixtureSearchKey0123456');
     await preferences.getByRole('button', { name: 'Save key' }).click();
     await preferences.getByText('API key saved on this device.', { exact: true }).waitFor();
     assert.equal(await key.inputValue(), '');
-    await preferences.getByRole('button', { name: 'Remove key' }).click();
+    await removeKey.click();
     await preferences.locator('#brave-search-status', { hasText: 'No API key saved.' }).waitFor();
     await preferences.context().close();
 

@@ -540,6 +540,7 @@ export function installBackground(api) {
   const saveEndedRun = (run, terminal) => {
     if (!run.archive || !run.conversation) return;
     const { name, theme, colorMode, html } = terminal.themeProposal ?? {};
+    const citations = terminal.citations ?? run.tabSources?.map(({ sourceId, title, url, status }) => ({ sourceId, title, url, status }));
     const reply = {
       id: `${run.id}-reply`, role: 'assistant', unread: true,
       text: run.text || (terminal.type === 'error' ? 'The reply ended before it finished.' : terminal.cancelled ? 'Stopped.'
@@ -547,7 +548,7 @@ export function installBackground(api) {
           : run.statsSummary ? 'Browser stats measured.' : terminal.previews ? 'Source previews' : 'The provider returned no response.'),
       ...(run.statsSummary ? { stats: run.statsSummary } : {}),
       ...(terminal.previews ? { previews: terminal.previews } : {}),
-      ...(terminal.citations ? { citations: terminal.citations } : {}),
+      ...(citations ? { citations } : {}),
       ...(terminal.generatedImage ? { generatedImage: terminal.generatedImage } : {}),
       ...(terminal.themeProposal ? { themeProposal: { name, theme, colorMode, ...(html === undefined ? {} : { html }), ...(terminal.themeImage ? { image: terminal.themeImage } : {}) } } : {}),
     };

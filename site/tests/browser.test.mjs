@@ -35,6 +35,15 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
   const executablePath = process.env.BREEZER_TEST_BROWSER || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : undefined);
   const browser = await chromium.launch({ executablePath, headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1050 } });
+  await page.addInitScript(() => {
+    const stroke = CanvasRenderingContext2D.prototype.stroke;
+    CanvasRenderingContext2D.prototype.stroke = function (...args) {
+      if (this.canvas.classList.contains('wind')) {
+        window.windChannels = this.strokeStyle.match(/^rgba?\(\s*\d+,\s*\d+,\s*\d+/)?.[0];
+      }
+      return stroke.apply(this, args);
+    };
+  });
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   try {
     const version = '1.3.99';
@@ -57,8 +66,27 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
     assert.equal(await page.locator('video, a[href="#videos"]').count(), 0);
     assert.equal((await page.request.get(`${origin}/videos/breezer-01-blink.mp4`)).status(), 404);
     await page.screenshot({ path: `${evidence}/home-desktop.png` });
+    const tour = page.getByRole('region', { name: 'Look around Breezer' });
+    const screenshots = tour.locator('.app-view').getByRole('img');
+    assert.equal(await screenshots.count(), 1);
+    assert.match(await screenshots.first().getAttribute('alt'), /New Tab/);
+    await tour.getByRole('button', { name: 'Settings', exact: true }).click();
+    assert.equal(await screenshots.count(), 1);
+    assert.match(await screenshots.first().getAttribute('alt'), /Breezer Settings/);
+    const assistant = tour.getByRole('img', { name: /The Breezer assistant asking/ });
+    assert.equal(await assistant.count(), 0);
+    await tour.getByRole('button', { name: 'Assistant', exact: true }).click();
+    assert.equal(await assistant.count(), 1);
+    await tour.getByRole('button', { name: 'Assistant', exact: true }).click();
+    assert.equal(await assistant.count(), 0);
+    await page.waitForFunction(() => Boolean(window.windChannels));
+    const originalWind = await page.evaluate(() => window.windChannels);
+    await page.getByRole('radio', { name: 'Tide' }).click();
+    await page.waitForFunction(() => document.querySelector('[aria-label="Tide"]').getAttribute('aria-checked') === 'true');
+    await page.waitForFunction(original => window.windChannels && window.windChannels !== original, originalWind);
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
     await page.screenshot({ path: `${evidence}/home-mobile.png` });
     await page.setViewportSize({ width: 1440, height: 1050 });
     await page.goto(`${origin}/download`);
@@ -70,6 +98,10 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
       `https://github.com/etphli/breezer/releases/tag/${tag}`);
     assert.equal(await page.locator('#sha').textContent(), sha);
     assert.equal(requests, 1, 'homepage and download reuse the same validated release');
+    await page.getByRole('link', { name: 'Features', exact: true }).click();
+    await page.waitForURL(`${origin}/#tour`);
+    assert.equal(await page.evaluate(() => document.querySelector(':target')?.id), 'tour');
+    await page.goBack();
     const fallback = await browser.newPage();
     await fallback.route(apiURL, route => route.fulfill({ json: { tag_name: 'v2.0.0', assets: [
       { name: 'Breezer-v2.0.0-arm64.dmg', state: 'uploaded', size: 2026, digest: `sha256:${sha}` },

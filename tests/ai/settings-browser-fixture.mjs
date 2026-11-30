@@ -28,7 +28,15 @@ export function installFixture({ colorMode, theme, initialLocal = {}, browserPre
         for (const fn of fx.listeners) fn(structuredClone(changes), name);
       }, 0);
     },
-    async remove(key) { delete data[key]; save(); },
+    async remove(key) {
+      const changes = { [key]: { oldValue: data[key] } };
+      delete data[key];
+      save();
+      setTimeout(() => {
+        for (const fn of areaListeners.get(name) || []) fn(structuredClone(changes));
+        for (const fn of fx.listeners) fn(structuredClone(changes), name);
+      }, 0);
+    },
   });
   const event = () => { const list = []; return { list, addListener: (fn) => list.push(fn), removeListener() {} }; };
   window.chrome = {

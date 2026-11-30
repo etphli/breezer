@@ -18,6 +18,7 @@ These notes collect fixes for the patch after 1.3.6. The bundled update page kee
 
 - Choose **Search web and news** in Tools to look up public information with Brave Search. Add a Brave Search API key under Assistant in Settings first.
 - Breezer can look for a phrase across selected tabs and show expandable excerpts inside the conversation. Search replies can include the same kind of preview for result snippets.
+- Saved research replies keep their source links if you close the sidebar before the answer finishes. Open Assistant settings tabs reflect Brave Search key changes.
 - When the model sends a browser action with bad arguments, such as an address without `https://`, Claude now sees the error and can try again. The chat no longer ends with "Invalid URL".
 - A browser action that finishes after the helper's time limit no longer stops the chat on screen while it keeps running in the background. Your next message no longer fails with "Another chat is already running".
 - If the local helper fails to load the chat engine, the chat shows an error instead of spinning.
@@ -84,6 +85,7 @@ These notes collect fixes for the patch after 1.3.6. The bundled update page kee
 ## Settings and New Tab
 
 - The setup guide has a blue-gray layout, a live browser preview, and new steps for search, startup, the default browser, and Breezer AI. Review your choices before opening New Tab.
+- Setup honors Back while a preference saves, refreshes the Review screen when settings change, and explains what opens if you haven't added any startup pages.
 - Choosing Standard after a personality keeps a colour you picked since.
 - Quickly switching personalities keeps the last one you chose.
 - Organato and AI memory consent switches go back to their real state when a change fails, so a failed consent revoke no longer looks revoked.
@@ -108,7 +110,11 @@ These notes collect fixes for the patch after 1.3.6. The bundled update page kee
 
 - The AI sidebar's local helper accepts the window argument Chromium adds when it starts the helper on Windows, so the sidebar can connect. Before publishing, open the sidebar on a packaged Windows build and confirm that a chat starts.
 
-## Developer and site fixes (not user-facing)
+## Website
+
+- The download page's Features link opens the product tour. Screen readers skip hidden tour screenshots, including the assistant when it's closed. Wind particles follow the selected accent.
+
+## Developer and site maintenance
 
 - `script/build_and_run.sh` honors `build/local-update-hold.json`. It quits only the build it manages, waits for Breezer to exit before replacing it, and `--verify` checks the expected app path.
 - The usage dashboard keeps working when report storage exceeds its listing cap and marks its figures as partial, including when reading reports would exceed its time budget. Retention still removes expired reports at that volume. Configure a Vercel Firewall rate limit for `/api/usage` separately.

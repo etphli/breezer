@@ -17,7 +17,7 @@ let chromium = null;
 try { ({ chromium } = await import(process.env.BREEZER_PLAYWRIGHT_MODULE || 'playwright')); } catch { /* reported by skip below */ }
 const skip = !chromium ? 'playwright is not installed' : (executablePath && !existsSync(executablePath) ? `no browser at ${executablePath}` : false);
 
-function installFixture({ bridge, layout, local = {}, organato = {} }) {
+function installFixture({ bridge, layout, local = {}, organato = {}, holdOrganatoView = false }) {
   // fx.organato is the helper's saved state; fx.configure scripts a change: 'ok', 'fail' or 'hang'.
   const fx = { local: structuredClone(local), session: {}, opened: [], updated: [], ports: {}, listeners: [], writes: [],
     organato: { connected: false, enabled: true, allowAI: true, dashboardEnabled: true, ...organato }, configure: 'ok' };
@@ -38,7 +38,9 @@ function installFixture({ bridge, layout, local = {}, organato = {} }) {
   const event = () => { const list = []; return { list, addListener: (fn) => list.push(fn), removeListener() {} }; };
   const appearance = { layout, sidebarMode: 'expanded', theme: 'mint', colorMode: 'light', showBookmarks: true, bookmarkBarMode: 'newTab', sidebarWidth: 240, sidebarFontSize: 15, centeredAddressBar: true, minimalUrl: true, showLoadProgress: true, frameless: true, alwaysShowSidebar: false, alwaysShowTopBar: true };
   fx.appearance = appearance;
-  const prefs = { 'session.restore_on_startup': 5 };
+  const prefs = { 'session.restore_on_startup': 5, 'session.startup_urls': [] };
+  const prefChanges = event();
+  const readPref = key => ({ key, type: Array.isArray(prefs[key]) ? 'LIST' : 'NUMBER', value: prefs[key] });
   const engines = { engines: [{ id: 'a', name: 'Google' }, { id: 'b', name: 'DuckDuckGo' }], selected: 'a', managed: false };
   window.chrome = {
     runtime: {
@@ -51,7 +53,11 @@ function installFixture({ bridge, layout, local = {}, organato = {} }) {
         // configure with a key reports progress and then a connection.
         port.postMessage = (message) => {
           port.sent.push(message);
-          if (message.type === 'view') setTimeout(() => port.reply({ id: message.id, ok: true, value: structuredClone(fx.organato) }), 0);
+          if (message.type === 'view') {
+            const reply = () => port.reply({ id: message.id, ok: true, value: structuredClone(fx.organato) });
+            if (holdOrganatoView) fx.replyToOrganatoView = reply;
+            else setTimeout(reply, 0);
+          }
           if (message.type === 'configure') {
             const { key, ...switches } = message.settings || {};
             if (key) setTimeout(() => port.reply({ id: message.id, type: 'progress', stage: 'Checking your Organato key…' }), 300);
@@ -75,8 +81,13 @@ function installFixture({ bridge, layout, local = {}, organato = {} }) {
       async update(id, props) { fx.updated.push({ id, ...props }); return { id, ...props }; },
     },
     ...(bridge ? { settingsPrivate: {
-      getPref(key, callback) { callback({ key, type: 'NUMBER', value: prefs[key] }); },
-      setPref(key, value, _pageId, callback) { prefs[key] = value; callback(true); },
+      onPrefsChanged: prefChanges,
+      getPref(key, callback) { callback(readPref(key)); },
+      setPref(key, value, _pageId, callback) {
+        prefs[key] = value;
+        prefChanges.list.forEach(listener => listener([readPref(key)]));
+        callback(true);
+      },
     }, breezerPrivate: {
       async getAppearance() { return structuredClone(appearance); },
       async setAppearance(patch) { fx.writes.push(patch); Object.assign(appearance, patch); return structuredClone(appearance); },
@@ -107,12 +118,12 @@ test('first-run setup walks through name, layout, theme, import, Organato and th
   const errors = [];
   // A tester pauses to read; automated runs only wait for animations to settle.
   const pause = (ms) => new Promise((done) => setTimeout(done, videoDir ? ms : 60));
-  const open = async ({ width = 1280, height = 800, reducedMotion = 'no-preference', bridge = true, record = false, layout = 'sidebar', local, organato, platform = 'mac' } = {}) => {
+  const open = async ({ width = 1280, height = 800, reducedMotion = 'no-preference', bridge = true, record = false, layout = 'sidebar', local, organato, holdOrganatoView, platform = 'mac' } = {}) => {
     const context = await browser.newContext({
       viewport: { width, height }, deviceScaleFactor: record ? 1 : 2, colorScheme: 'light', reducedMotion,
       ...(record ? { recordVideo: { dir: videoDir, size: { width, height } } } : {}),
     });
-    await context.addInitScript(installFixture, { bridge, layout, local, organato });
+    await context.addInitScript(installFixture, { bridge, layout, local, organato, holdOrganatoView });
     const page = await context.newPage();
     if (platform === 'windows') {
       await page.route('**/platform.js', async route => route.fulfill({
@@ -131,6 +142,12 @@ test('first-run setup walks through name, layout, theme, import, Organato and th
     await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running' || animation.effect.getTiming().iterations === Infinity));
     await page.screenshot({ path: join(evidence, `onboarding-${name}.png`), fullPage: true });
   };
+  const holdStartupSave = page => page.evaluate(() => {
+    const setPref = chrome.settingsPrivate.setPref;
+    chrome.settingsPrivate.setPref = (...args) => {
+      fx.finishStartupWrite = () => { chrome.settingsPrivate.setPref = setPref; setPref(...args); };
+    };
+  });
   const checkSelectedLabel = async control => {
     assert.equal(await control.getAttribute('aria-checked'), 'true');
     const { color, backgroundColor } = await control.evaluate(node => {
@@ -214,6 +231,7 @@ test('first-run setup walks through name, layout, theme, import, Organato and th
     await page.getByRole('combobox', { name: 'Default search engine' }).selectOption('b');
     const startup = page.getByRole('combobox', { name: 'On startup' });
     await startup.selectOption('4');
+    await page.locator('#browser-startup-status', { hasText: 'Until then, Breezer opens New Tab.' }).waitFor();
     await page.getByRole('button', { name: 'Manage startup pages' }).click();
     await startup.selectOption('1');
     await page.getByRole('button', { name: 'Open default browser settings' }).click();
@@ -308,6 +326,97 @@ test('first-run setup walks through name, layout, theme, import, Organato and th
       await page.waitForFunction(() => fx.updated.length === 1);
       assert.deepEqual(await page.evaluate(() => fx.local['breezer.setup.v1']), { step: 'done', completed: true, skipped: false });
       assert.deepEqual(await page.evaluate(() => fx.local['settings.onboarding.v1']), { dismissed: true });
+      await context.close();
+    }
+
+    {
+      const { context, page } = await open({
+        reducedMotion: 'reduce', local: {
+          'breezer.setup.v1': { step: 'you', completed: false },
+          breezerProfile: { name: 'Original', context: 'Keep this context' },
+        },
+      });
+      await page.evaluate(() => {
+        const set = chrome.storage.local.set;
+        chrome.storage.local.set = async values => {
+          if (values.breezerProfile?.name === 'Temporary') {
+            chrome.storage.local.set = set;
+            await new Promise(resolve => { fx.finishNameWrite = resolve; });
+          }
+          await set(values);
+        };
+      });
+      const name = page.locator('#wl-name');
+      const next = page.locator('#wl-next');
+      await name.fill('Temporary');
+      await next.click();
+      await page.waitForFunction(() => typeof fx.finishNameWrite === 'function');
+      await page.locator('#wl-back').click();
+      await next.click();
+      await name.fill('Original');
+      await next.click();
+      await page.evaluate(() => fx.finishNameWrite());
+      await page.locator('.wl-step[data-step="layout"]').waitFor();
+      assert.deepEqual(await page.evaluate(() => fx.local.breezerProfile), { name: 'Original', context: 'Keep this context' });
+      await context.close();
+    }
+
+    {
+      const { context, page } = await open({ reducedMotion: 'reduce', local: { 'breezer.setup.v1': { step: 'browsing', completed: false } } });
+      const startup = page.locator('#browser-startup');
+      await holdStartupSave(page);
+      await startup.selectOption('1');
+      await page.locator('#wl-next').click();
+      await page.locator('#wl-back').click();
+      assert.equal(await page.locator('.wl-step:not([hidden])').getAttribute('data-step'), 'theme');
+      await page.locator('#wl-next').click();
+      await page.locator('.wl-step[data-step="browsing"]').waitFor();
+      await page.evaluate(() => fx.finishStartupWrite());
+      await page.waitForFunction(() => !document.querySelector('#browser-startup').disabled);
+      assert.equal(await page.locator('.wl-step:not([hidden])').getAttribute('data-step'), 'browsing');
+      await context.close();
+    }
+
+    {
+      const { context, page } = await open({
+        reducedMotion: 'reduce', local: { 'breezer.setup.v1': { step: 'browsing', completed: false } },
+        holdOrganatoView: true,
+      });
+      await holdStartupSave(page);
+      await page.locator('#browser-startup').selectOption('1');
+      await page.locator('#wl-skip').click();
+      await page.waitForFunction(() => typeof fx.replyToOrganatoView === 'function');
+      await page.evaluate(() => fx.replyToOrganatoView());
+      for (const id of ['wl-back', 'wl-next', 'wl-skip']) assert.equal(await page.locator(`#${id}`).isDisabled(), true);
+      await page.evaluate(() => fx.finishStartupWrite());
+      await page.waitForFunction(() => fx.updated.length === 1);
+      assert.deepEqual(await page.evaluate(() => fx.local['breezer.setup.v1']), { step: 'done', completed: true, skipped: true });
+      await context.close();
+    }
+
+    {
+      const { context, page } = await open({
+        reducedMotion: 'reduce', local: { 'breezer.setup.v1': { step: 'done', completed: false } },
+        organato: { enabled: false }, holdOrganatoView: true,
+      });
+      const summary = page.locator('#wl-summary');
+      await summary.getByText('Open New Tab', { exact: true }).waitFor();
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+        chrome.settingsPrivate.setPref('session.restore_on_startup', 4, '', () => {});
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+        document.dispatchEvent(new Event('visibilitychange'));
+      });
+      await summary.getByText('Open New Tab until you add startup pages', { exact: true }).waitFor();
+      await shot(page, '8-startup-empty');
+      await page.evaluate(() => {
+        chrome.settingsPrivate.setPref('session.startup_urls', ['https://example.test/'], '', () => {});
+        window.dispatchEvent(new Event('focus'));
+      });
+      await summary.getByText('Open specific pages', { exact: true }).waitFor();
+      await page.waitForFunction(() => typeof fx.replyToOrganatoView === 'function');
+      await page.evaluate(() => fx.replyToOrganatoView());
+      await summary.getByText('Turned off', { exact: true }).waitFor();
       await context.close();
     }
 

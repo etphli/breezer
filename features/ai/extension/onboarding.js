@@ -86,10 +86,17 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
   let setup = normalizeSetup(saved[SETUP_KEY]);
   let index = setup.completed ? 0 : Math.max(0, steps.indexOf(setup.step));
   let slide = 0;
+  let navigationRevision = 0;
+  let advancingRevision = -1;
+  let finishing = false;
+  let organatoBusy = false;
   let organatoConnected = false;
   // Organato is on unless the helper reports it was turned off.
   let organatoEnabled = true;
-  const browserControls = mountBrowserControls({ container: $('wl-browser-controls'), api, callBridge, setup: true });
+  const browserControls = mountBrowserControls({
+    container: $('wl-browser-controls'), api, callBridge, setup: true,
+    onChange: () => { if (steps[index] === 'done') renderSummary(); },
+  });
   void browserControls.ready.then(() => { $('wl-browser-fallback').hidden = browserControls.summary().length > 0; });
   async function openBrowserSetting(url, error) {
     const note = $('wl-browser-status');
@@ -150,6 +157,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
     note.textContent = available ? '' : (bridgeError
       ? `Couldn’t read browser appearance settings: ${bridgeError} You can change them later in Settings.`
       : 'Layout and color need Breezer’s browser integration, which this build doesn’t include. Defaults are shown.');
+    if (steps[index] === 'done') renderSummary();
   }
 
   // Writes go to the browser one at a time; the page shows what the browser reports back.
@@ -206,23 +214,30 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
   nameInput.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); void next(); } });
   showName();
 
-  async function saveName() {
+  let nameWrites = Promise.resolve(true);
+  function saveName() {
     const name = cleanName(nameInput.value);
     nameInput.value = name;
-    if (name === savedName) return true;
-    try {
-      const current = (await local.get(PROFILE_KEY))[PROFILE_KEY];
-      const context = typeof current?.context === 'string' ? current.context : '';
-      await local.set({ [PROFILE_KEY]: { name, context } });
-      savedName = name;
-      $('wl-name-error').hidden = true;
-      return true;
-    } catch (failure) {
-      $('wl-name-error').textContent = `Couldn’t save your name. ${errorText(failure)}`;
-      $('wl-name-error').hidden = false;
-      nameInput.focus();
-      return false;
-    }
+    nameWrites = nameWrites.then(async () => {
+      try {
+        if (name !== savedName) {
+          const current = (await local.get(PROFILE_KEY))[PROFILE_KEY];
+          const context = typeof current?.context === 'string' ? current.context : '';
+          await local.set({ [PROFILE_KEY]: { name, context } });
+          savedName = name;
+        }
+        $('wl-name-error').hidden = true;
+        return true;
+      } catch (failure) {
+        if (steps[index] === 'you' && nameInput.value === name) {
+          $('wl-name-error').textContent = `Couldn’t save your name. ${errorText(failure)}`;
+          $('wl-name-error').hidden = false;
+          nameInput.focus();
+        }
+        return false;
+      }
+    });
+    return nameWrites;
   }
 
   // ------------------------------------------------------------ import
@@ -258,7 +273,9 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
       $(kind === 'off' ? 'wl-organato-off-status' : 'wl-organato-connect-status').append(status);
     };
     const busy = (value) => {
-      for (const id of ['wl-organato-connect', 'wl-organato-key', 'wl-organato-off', 'wl-organato-later', 'wl-next', 'wl-back', 'wl-skip']) $(id).disabled = value;
+      for (const id of ['wl-organato-connect', 'wl-organato-key', 'wl-organato-off']) $(id).disabled = value;
+      organatoBusy = value;
+      updateNavigationDisabled();
       root.classList.toggle('wl-connecting', value);
     };
     const finish = (text, error = false) => {
@@ -281,6 +298,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
       off.hidden = !organatoEnabled;
       $('wl-organato-off-choice').hidden = !organatoEnabled;
       updateNavigation();
+      if (steps[index] === 'done') renderSummary();
     };
     const connect = () => {
       if (port) return port;
@@ -428,6 +446,12 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
     $('wl-skip').textContent = step === 'tour' ? 'Skip tour' : 'Skip setup';
   }
 
+  function updateNavigationDisabled() {
+    for (const id of ['wl-back', 'wl-next', 'wl-skip', 'wl-organato-later']) {
+      $(id).disabled = finishing || organatoBusy;
+    }
+  }
+
   function render(direction = 0, { focus = true } = {}) {
     const step = steps[index];
     root.querySelector('.wl-stage').scrollTop = 0;
@@ -459,18 +483,19 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
   }
 
   async function finish({ skipped = false } = {}) {
-    $('wl-next').disabled = true;
-    $('wl-skip').disabled = true;
-    await Promise.all([writes, browserControls.flush()]);
+    if (finishing || organatoBusy) return null;
+    finishing = true;
+    updateNavigationDisabled();
     try {
+      await Promise.all([writes, nameWrites, browserControls.flush()]);
       setup = await saveSetup(local, { step: 'done', completed: true, skipped }, skipped ? {} : { [IMPORT_CARD_KEY]: { dismissed: true } });
     } catch (failure) {
       // Leaving now would bring the guide back next time; stay and say so.
       const note = $('wl-bridge-note');
       note.textContent = `Couldn’t save your setup. ${errorText(failure)} Try again.`;
       note.hidden = false;
-      $('wl-next').disabled = false;
-      $('wl-skip').disabled = false;
+      finishing = false;
+      updateNavigationDisabled();
       $(skipped ? 'wl-skip' : 'wl-next').focus({ preventScroll: true });
       return null;
     }
@@ -484,18 +509,21 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
   }
 
   // One step at a time: a second Enter while the name saves must not skip a step.
-  let advancing = false;
   async function next() {
-    if (advancing) return;
-    advancing = true;
-    try { await advance(); } finally { advancing = false; }
+    const revision = navigationRevision;
+    if (finishing || organatoBusy || advancingRevision === revision) return;
+    advancingRevision = revision;
+    try { await advance(revision); } finally {
+      if (advancingRevision === revision) advancingRevision = -1;
+    }
   }
 
-  async function advance() {
+  async function advance(revision) {
     const step = steps[index];
     if (step === 'you' && !(await saveName())) return;
     if (step === 'browsing') await browserControls.flush();
     if (step === 'theme' || step === 'layout') await writes;
+    if (revision !== navigationRevision) return;
     if (step === 'tour' && slide < tourSlides(appearance.layout).length - 1) {
       slide += 1;
       render(0, { focus: true });
@@ -508,8 +536,9 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
   }
 
   function back() {
+    if ($('wl-back').disabled || index === 0) return;
+    navigationRevision++;
     if (steps[index] === 'tour' && slide > 0) { slide -= 1; render(0); return; }
-    if (index === 0) return;
     if (steps[index] === 'you') void saveName();
     index -= 1;
     if (steps[index] === 'tour') slide = tourSlides(appearance.layout).length - 1;
@@ -520,6 +549,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
   $('wl-organato-later').addEventListener('click', () => void next());
   $('wl-back').addEventListener('click', back);
   $('wl-skip').addEventListener('click', () => {
+    navigationRevision++;
     if (steps[index] === 'tour') { index = steps.indexOf('done'); render(1); }
     else void finish({ skipped: true });
   });

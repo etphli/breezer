@@ -1,5 +1,7 @@
 // These controls use the same profile preferences as chrome://settings.
 const startup = [[5, 'Open New Tab'], [1, 'Resume the last session'], [4, 'Open specific pages']];
+const STARTUP_PAGES = 'session.startup_urls';
+const STARTUP_WITHOUT_PAGES = 'Open New Tab until you add startup pages';
 const searchEngine = { id: 'browser-search-engine', title: 'Default search engine', note: 'Used by the address bar and New Tab.', terms: 'google bing duckduckgo brave omnibox' };
 const onStartup = { id: 'browser-startup', key: 'session.restore_on_startup', title: 'On startup', note: 'Choose what opens when you launch Breezer.', options: startup };
 const zoom = { id: 'browser-page-zoom', title: 'Default page zoom', note: 'Sites with their own zoom level keep it.', options: [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500].map(percent => [percent, percent + '%']) };
@@ -106,7 +108,7 @@ export function mountBrowserControls({ container, privacy, api, callBridge, setu
       row.hidden = false;
       section.hidden = false;
       control.disabled = saving || Boolean(data.managed);
-      report(data.managed ? 'Controlled by browser policy or an extension.' : '');
+      report(data.managed ? 'Controlled by browser policy or an extension.' : data.note || '');
     };
     const refresh = async () => {
       if (saving || (doc.visibilityState === 'hidden' && current)) return;
@@ -152,6 +154,7 @@ export function mountBrowserControls({ container, privacy, api, callBridge, setu
   const sections = setup ? [['', [searchEngine, onStartup]]] : groups;
   let engineControl;
   let startupControl;
+  let startupPagesMissing = false;
   for (const [title, specs] of sections) {
     const section = doc.createElement('section');
     section.hidden = true;
@@ -188,26 +191,41 @@ export function mountBrowserControls({ container, privacy, api, callBridge, setu
         const binding = bind(group, section, spec, async () => {
           const value = await settingsCall(api, 'getPref', spec.key);
           if (value?.type?.toLowerCase() !== (spec.options ? 'number' : 'boolean')) throw new Error('Preference is unavailable.');
-          return { ...value, managed: isManaged(value) };
-        }, value => settingsCall(api, 'setPref', spec.key, spec.options ? Number(value) : value, ''), (control, { value }) => {
+          let pagesMissing = false;
+          if (setup && spec === onStartup && value.value === 4) {
+            const pages = await settingsCall(api, 'getPref', STARTUP_PAGES).catch(() => null);
+            pagesMissing = Array.isArray(pages?.value) && pages.value.length === 0;
+          }
+          return { ...value, managed: isManaged(value), pagesMissing,
+            note: pagesMissing ? 'Use Manage startup pages to add a page. Until then, Breezer opens New Tab.' : '' };
+        }, value => settingsCall(api, 'setPref', spec.key, spec.options ? Number(value) : value, ''), (control, { value, pagesMissing }) => {
+          if (spec === onStartup) startupPagesMissing = pagesMissing;
           if (spec.options) setOptions(control, spec.options, value);
           else control.checked = value;
         });
         prefReads.set(spec.key, binding.refresh);
-        if (spec === onStartup) startupControl = binding.control;
+        if (spec === onStartup) {
+          startupControl = binding.control;
+          if (setup) prefReads.set(STARTUP_PAGES, binding.refresh);
+        }
       }
     }
     if (group.children.length) (title === 'Privacy and autofill' && privacy ? privacy : container).append(section);
   }
 
   const refresh = () => Promise.all(reads.map(read => read()));
+  const onVisibility = () => { if (doc.visibilityState === 'visible') void refresh(); };
   const onPrefs = changes => {
     for (const change of changes) void prefReads.get(change.key)?.();
   };
   api.settingsPrivate?.onPrefsChanged?.addListener(onPrefs);
-  if (reads.length) doc.defaultView?.addEventListener('focus', refresh);
+  if (reads.length) {
+    doc.defaultView?.addEventListener('focus', refresh);
+    doc.addEventListener('visibilitychange', onVisibility);
+  }
   doc.defaultView?.addEventListener('pagehide', () => {
     doc.defaultView.removeEventListener('focus', refresh);
+    doc.removeEventListener('visibilitychange', onVisibility);
     api.settingsPrivate?.onPrefsChanged?.removeListener(onPrefs);
   }, { once: true });
   return {
@@ -215,7 +233,8 @@ export function mountBrowserControls({ container, privacy, api, callBridge, setu
     flush: () => Promise.all(writes),
     summary: () => [engineControl, startupControl].flatMap(control => {
       if (!control?.value) return [];
-      return [[control === engineControl ? 'Search' : 'On startup', control.selectedOptions[0].textContent]];
+      if (control === engineControl) return [['Search', control.selectedOptions[0].textContent]];
+      return [['On startup', startupPagesMissing ? STARTUP_WITHOUT_PAGES : control.selectedOptions[0].textContent]];
     }),
   };
 }

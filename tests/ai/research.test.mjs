@@ -5,6 +5,7 @@ import { researchSelection, prepareResearch } from '../../features/ai/extension/
 import { sourceURL, maskSecrets } from '../../features/ai/extension/research-sources.js';
 import { allowedTools, browserAccess, researchParts, validateChat } from '../../features/ai/host/protocol.mjs';
 import { installBackground } from '../../features/ai/extension/background.js';
+import { EXPERIMENTS_KEY, loadChat, readChatEpoch } from '../../features/ai/extension/experiments.js';
 import { fakeChrome, panel, tick, event } from './browser-api-fixture.mjs';
 const selected = [
   { tabId: 7, documentId: 'doc-a', expectedUrl: 'https://one.test/article?q=secret#private' },
@@ -60,14 +61,14 @@ test('source prompts grant only read-only excerpt tools', async () => {
   assert.throws(() => validateChat(chat([{ ...result[0], sourceId: 'S9' }])), /identity/);
 });
 
-async function worker() {
+async function worker(conversation) {
   const fake = fakeChrome();
   fake.setTab({ incognito: false });
   fake.api.sidePanel.onClosed = event();
   fake.api.tabs.get = async id => ({ id, windowId: 3, url: selected.find(source => source.tabId === id)?.expectedUrl, incognito: false });
   const installed = installBackground(fake.api), port = panel();
   fake.api.runtime.onConnect.emit(port);
-  port.onMessage.emit({ type: 'init', windowId: 3 });
+  port.onMessage.emit({ type: 'init', windowId: 3, conversation, epoch: await readChatEpoch(fake.api) });
   await tick(); await tick();
   return { ...fake, installed, port };
 }
@@ -97,6 +98,20 @@ test('worker sends only explicit sources, without active-page screenshot or debu
   assert.deepEqual(fake.native.sent.at(-1).result, { staged: 'S1' });
   fake.native.onMessage.emit({ type: 'complete', id: 'research' });
   assert.deepEqual(fake.port.sent.at(-1).previews, [{ title: 'Source 1', url: 'https://one.test/article', kind: 'tab', text: 'Article 1' }]);
+});
+
+for (const type of ['complete', 'error']) test(`a research reply archived after the sidebar closes retains its citations on ${type}`, async () => {
+  const id = 'a1c51c53-92f5-44df-be45-656b00156ef1';
+  const fake = await worker(id);
+  await fake.api.storage.local.set({ [EXPERIMENTS_KEY]: { newTabComposer: true, newTabRecentChats: true } });
+  await send(fake);
+  fake.port.onDisconnect.emit();
+  fake.native.onMessage.emit({ type: 'delta', id: 'research', text: 'See [S1].' });
+  fake.native.onMessage.emit({ type, id: 'research', ...(type === 'error' ? { error: 'Provider timed out.' } : {}) });
+  await tick();
+  const { messages: [, reply] } = await loadChat(fake.api, id);
+  assert.equal(reply.text, 'See [S1].');
+  assert.deepEqual(reply.citations[0], { sourceId: 'S1', title: 'Source 1', url: 'https://one.test/article', status: 'available' });
 });
 
 for (const kind of ['navigation', 'closed', 'active-tab', 'cancel', 'hidden', 'panel-close']) test(`research revokes future capture on ${kind}`, async () => {
