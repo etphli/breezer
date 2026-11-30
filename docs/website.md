@@ -26,6 +26,14 @@ browser-test fixtures, in the Charcoal look and dark mode, with every experiment
 on except the sidebar address field. `browser-control.png` and `whats-new.jpg`
 are older captures. The site has no videos.
 
+Motion lives in the "Motion layer" at the end of `site/site.css` and in
+`site/site.js`: an opening gust (once per browser session, hidden by CSS after
+4 s if the script fails), letter-by-letter headlines, blown-in pictures, a
+tilting product window with wiped view changes, a colour change that ripples
+out through the View Transitions API, scroll-driven drifting words, a pointer
+light and an air canvas that gusts and bursts on click. All of it is off under
+`prefers-reduced-motion`, and none of it intercepts the pointer.
+
 The privacy page borrows the readable introduction, sticky contents navigation,
 revision dates, and long-form sections of https://t3.codes/privacy-policy. Its
 copy is original and describes Breezer's actual behavior.
