@@ -1,6 +1,6 @@
 # Rust performance options for macOS
 
-The Apple Silicon AI helper handles local Organato view requests and invalid setting values. It passes other native messages to the bundled Node host. A small first Node request uses a private pipe to hand the frame to Node while keeping the same process and browser connection. Large first frames use the streaming fallback.
+The Apple Silicon AI helper handles local Organato view requests and invalid setting values. The framework launches the Rust executable directly at its existing native host path. The helper passes other native messages to the bundled Node host. A first Node frame of up to 512 bytes uses a private pipe to hand the frame to Node while keeping the same process and browser connection. Large first frames use the streaming fallback.
 
 ## Build the local helper
 

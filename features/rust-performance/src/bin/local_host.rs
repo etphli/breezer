@@ -26,11 +26,15 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     let args: Vec<_> = env::args_os().skip(1).collect();
-    if args.as_slice() != [ORIGIN] {
+    let result = if args.as_slice() == [ORIGIN] {
+        serve(&host)
+    } else if args.as_slice() == ["--discover"] {
+        Err(node_command(&host, "--discover").exec())
+    } else {
         eprintln!("Breezer AI rejected the native messaging origin.");
         return ExitCode::FAILURE;
-    }
-    match serve(&host) {
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("Breezer local host: {error}");
@@ -118,16 +122,21 @@ fn exec_node(command: &mut Command, frame: &[u8]) -> io::Result<()> {
     Err(command.exec())
 }
 
-fn forward(host: &Path, frame: Vec<u8>) -> io::Result<()> {
+fn node_command(host: &Path, argument: &str) -> Command {
     let runtime = host.join("../runtime");
     let path = format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", runtime.display());
     let mut command = Command::new(runtime.join("node"));
     command
         .arg(host.join("main.mjs"))
-        .arg(ORIGIN)
+        .arg(argument)
         .env_remove("NODE_OPTIONS")
         .env_remove("NODE_PATH")
         .env("PATH", path);
+    command
+}
+
+fn forward(host: &Path, frame: Vec<u8>) -> io::Result<()> {
+    let mut command = node_command(host, ORIGIN);
     if frame.len() <= MAX_HANDOFF_BODY {
         return exec_node(&mut command, &frame);
     }
@@ -214,6 +223,7 @@ fn view_reply(
         }
     }
 
+    let key = token();
     let dashboard = message.get("dashboardCache").and_then(Value::as_f64) == Some(1.0);
     let revision = if dashboard {
         match read_bounded(&directory.join("organato-cache-revision")) {
@@ -224,7 +234,6 @@ fn view_reply(
     } else {
         String::new()
     };
-    let key = token();
     result["connected"] = Value::Bool(key.is_some());
     if dashboard {
         // Match the Node host's existing cache fingerprint, including null
@@ -323,13 +332,11 @@ mod tests {
             env::temp_dir().join(format!("breezer-local-host-test-{}", std::process::id()));
         std::fs::create_dir(&directory).unwrap();
         std::fs::write(directory.join("organato.json"), br#"{"enabled":false}"#).unwrap();
-        std::fs::write(
-            directory.join("organato-cache-revision"),
-            b"fixture-revision",
-        )
-        .unwrap();
+        let revision = directory.join("organato-cache-revision");
+        std::fs::write(&revision, b"stale-revision").unwrap();
         let message = json!({"type":"organato-view","id":"view","dashboardCache":1});
         let reply = local_response(&message, Some(&directory), || {
+            std::fs::write(&revision, b"fixture-revision").unwrap();
             Some(format!("org_{}", "x".repeat(43)))
         });
         std::fs::remove_dir_all(directory).unwrap();

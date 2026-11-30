@@ -90,11 +90,11 @@ function browserSetup(bridge, compile, useWasmFrame = false) {
       + "const getTrustedTokens = tokens.getTrustedTokens, logger8 = logger.default;"
       + "const compile = " + compile + ";\n"
       + "const countFast = raw => breezerCompileHostnames(utils.preparser.prune(raw, vAPI.webextFlavor.env))?.records.length ?? 0;"
-      + "return {ub, compile, countFast, logger8, io: m.io.default, state: () => breezerRawCompiler, initMs, probe};"
+      + "return {ub, compile, countFast, AstFilterParser, logger8, io: m.io.default, state: () => breezerRawCompiler, initMs, probe};"
       + "})()";
 }
 
-async function prepareMeasurements({ ub, compile, countFast, logger8, io, state, initMs, probe }, fixtures, usePackagedCompiler) {
+async function prepareMeasurements({ ub, compile, countFast, AstFilterParser, logger8, io, state, initMs, probe }, fixtures, usePackagedCompiler) {
     if (probe?.records.length !== 1) throw new Error('Benchmark Wasm constructor did not compile the preflight hostname');
     if (ub.hiddenSettings.disableWebAssembly === true) throw new Error('Wasm disabled in benchmark profile');
     if (!vAPI.webextFlavor.env.includes('chromium')) throw new Error('Compiler missing Chromium environment');
@@ -106,6 +106,28 @@ async function prepareMeasurements({ ub, compile, countFast, logger8, io, state,
         hiddenSettings: { ...ub.hiddenSettings, disableWebAssembly: true },
     });
     const original = usePackagedCompiler ? disabled : ub.compileFilters.bind(ub);
+    let packagedWasmVerified = false;
+    if (usePackagedCompiler) {
+        const raw = '||breezer-compiler-probe.example^';
+        const parse = AstFilterParser.prototype.parse;
+        let parses = 0;
+        AstFilterParser.prototype.parse = function(line) {
+            if (line === raw) parses++;
+            return parse.apply(this, arguments);
+        };
+        try {
+            const expected = original(raw);
+            if (parses !== 1) throw new Error('JavaScript control did not parse the canonical probe');
+            parses = 0;
+            const observed = candidate(raw);
+            if (parses !== 0 || observed !== expected) {
+                throw new Error('The packaged compiler did not compile the canonical probe through Wasm');
+            }
+            packagedWasmVerified = true;
+        } finally {
+            AstFilterParser.prototype.parse = parse;
+        }
+    }
     const packaged = [];
     for (const [assetKey, item] of Object.entries(registry)) {
         const urls = [item.contentURL].flat().filter(u => typeof u === 'string' && u.startsWith('assets/'));
@@ -163,7 +185,7 @@ async function prepareMeasurements({ ub, compile, countFast, logger8, io, state,
 
     if (state() === null || state() === undefined) throw new Error('Wasm runtime inactive');
     const exact = {
-        cases: results, initMs, wasmMemoryBytes: state().memory.buffer.byteLength,
+        cases: results, packagedWasmVerified, initMs, wasmMemoryBytes: state().memory.buffer.byteLength,
         compiledMagic: ub.systemSettings.compiledMagic, environment: vAPI.webextFlavor.env,
     };
 
