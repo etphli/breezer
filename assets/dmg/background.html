@@ -1,0 +1,121 @@
+<!doctype html>
+<!-- Breezer DMG window background. Source for background.tiff; render it with
+     script/render_dmg_background.sh. Finder draws the two icons and their labels
+     on top, at the positions in script/package_breezer_dmg.py (LAYOUT). The
+     design is 660x400; the extra 20px at the bottom is bleed in case Finder's
+     title bar is shorter than expected. Keep content above y=340: people who
+     turned on Finder's path bar lose the bottom of the window to it. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Breezer installer background</title>
+<style>
+  @font-face { font-family: "Newsreader"; src: url("../../site/fonts/newsreader.woff2") format("woff2"); font-weight: 200 800; }
+  @font-face { font-family: "Geist"; src: url("../../site/fonts/geist.woff2") format("woff2"); font-weight: 100 900; }
+
+  :root {
+    --night: #121213;
+    --ink: #ecebe7;
+    --mist: #b9b7b1;
+    --dim: #8f8d88;
+    --indigo: #2f35d8;
+    --air: #c9cbff;
+  }
+  html, body { margin: 0; width: 660px; height: 420px; overflow: hidden; }
+  body {
+    position: relative;
+    background:
+      radial-gradient(420px 260px at 165px 218px, rgb(47 53 216 / .30), transparent 70%),
+      radial-gradient(360px 240px at 500px 222px, rgb(120 124 255 / .10), transparent 72%),
+      radial-gradient(700px 300px at 50% -40px, rgb(70 74 190 / .22), transparent 70%),
+      linear-gradient(180deg, #17171a 0%, var(--night) 55%, #0e0e10 100%);
+    color: var(--ink);
+    font-family: "Geist", -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  svg.wind { position: absolute; inset: 0; }
+
+  header { position: absolute; top: 30px; left: 0; right: 0; text-align: center; }
+  .eyebrow {
+    font-size: 10.5px; font-weight: 500; letter-spacing: .22em; text-transform: uppercase;
+    color: var(--air); opacity: .8;
+  }
+  h1 {
+    margin: 9px 0 0; font: 400 31px/1.1 "Newsreader", Georgia, serif; letter-spacing: -.01em;
+  }
+  h1 em { font-style: italic; color: var(--air); }
+
+  footer {
+    position: absolute; left: 40px; right: 40px; top: 312px;
+    padding-top: 13px; border-top: 1px solid rgb(236 235 231 / .09);
+    display: flex; justify-content: center; gap: 8px; align-items: baseline;
+    font-size: 11px; color: var(--dim); letter-spacing: .01em;
+  }
+  footer b { font-weight: 500; color: var(--mist); }
+  footer .sep { color: rgb(236 235 231 / .28); }
+
+  /* Finder picks black or white label text from the system appearance. These
+     plates sit behind the labels with at least 4.5:1 contrast for either. */
+  .plate {
+    position: absolute; top: 262px; width: 112px; height: 23px; margin-left: -56px;
+    border-radius: 12px; background: #686cc4;
+    box-shadow: 0 0 0 1px rgb(201 203 255 / .18), 0 6px 18px rgb(8 8 30 / .45);
+  }
+</style>
+</head>
+<body>
+  <svg class="wind" viewBox="0 0 660 420" width="660" height="420" aria-hidden="true">
+    <defs>
+      <linearGradient id="streak" x1="0" x2="1">
+        <stop offset="0" stop-color="#c9cbff" stop-opacity="0"/>
+        <stop offset=".5" stop-color="#c9cbff" stop-opacity=".16"/>
+        <stop offset="1" stop-color="#c9cbff" stop-opacity="0"/>
+      </linearGradient>
+      <linearGradient id="arrow" x1="250" x2="414" y1="0" y2="0" gradientUnits="userSpaceOnUse">
+        <stop offset="0" stop-color="#6d72ff" stop-opacity="0"/>
+        <stop offset=".35" stop-color="#8c90ff" stop-opacity=".75"/>
+        <stop offset="1" stop-color="#ecebe7"/>
+      </linearGradient>
+      <radialGradient id="pad" cx=".5" cy=".5" r=".5">
+        <stop offset="0" stop-color="#ecebe7" stop-opacity=".07"/>
+        <stop offset="1" stop-color="#ecebe7" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+
+    <!-- Night-air streamlines drifting across the window. -->
+    <g fill="none" stroke="url(#streak)" stroke-linecap="round">
+      <path d="M-20 150 C 120 132, 220 168, 360 150 S 560 128, 700 146" stroke-width="1"/>
+      <path d="M-20 368 C 140 350, 260 388, 400 368 S 590 350, 700 372" stroke-width="1"/>
+      <path d="M40 392 C 180 380, 300 404, 460 388" stroke-width=".8"/>
+      <path d="M200 128 C 320 116, 420 138, 640 120" stroke-width=".8"/>
+    </g>
+
+    <!-- Soft wells that the Finder icons sit in. -->
+    <ellipse cx="165" cy="204" rx="96" ry="82" fill="url(#pad)"/>
+    <ellipse cx="495" cy="204" rx="96" ry="82" fill="url(#pad)"/>
+
+    <!-- The gust: three streaks gather into one arrow, echoing the app icon. -->
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 -10)">
+      <path d="M252 198 H 370 c 14 0 22 -9 22 -18 c 0 -8 -6 -14 -14 -14 c -6 0 -10 3 -12 6"
+            stroke="url(#arrow)" stroke-width="2.4" opacity=".55"/>
+      <path d="M262 214 H 406" stroke="url(#arrow)" stroke-width="2.6"/>
+      <path d="M272 230 H 356 c 11 0 18 7 18 15 c 0 7 -5 12 -12 12 c -5 0 -8 -2 -10 -5"
+            stroke="url(#arrow)" stroke-width="2.4" opacity=".55"/>
+      <path d="M396 204 L 408 214 L 396 224" stroke="#ecebe7" stroke-width="2.6"/>
+    </g>
+  </svg>
+
+  <div class="plate" style="left: 165px"></div>
+  <div class="plate" style="left: 495px"></div>
+
+  <header>
+    <div class="eyebrow">Breezer for Mac</div>
+    <h1>Drag into <em>Applications</em> to install</h1>
+  </header>
+
+  <footer>
+    <span>First launch: macOS asks you to approve Breezer in</span>
+    <b>System Settings</b><span class="sep">›</span><b>Privacy &amp; Security</b><span class="sep">›</span><b>Open Anyway</b>
+  </footer>
+</body>
+</html>

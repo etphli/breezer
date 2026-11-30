@@ -62,6 +62,7 @@ These notes collect fixes for the patch after 1.3.6. The bundled update page kee
 
 ## Updates
 
+- The download opens as a designed installer window: drag Breezer onto Applications, guided by an arrow and a note about approving the first launch. The disk image shows the Breezer icon.
 - A worker that was force-quit or lost power during an update no longer blocks future in-app updates. If another update really is running, Breezer says so instead of reporting that macOS may have blocked it.
 - Breezer removes the downloaded disk image even when macOS refuses to eject it, and cleans up leftovers from earlier failed updates. It keeps only the most recent in-app update backup and leaves manually made backups alone.
 - A failed update always reports a final status instead of leaving Settings on "downloading". An update that is still running keeps its lock, even after the Mac sleeps.
