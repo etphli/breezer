@@ -3,6 +3,8 @@ use sha2::{Digest, Sha256};
 use std::env;
 use std::fs::File;
 use std::io::{self, Read, Write};
+use std::os::fd::{AsFd, AsRawFd};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::thread;
@@ -11,6 +13,8 @@ use std::time::{Duration, Instant};
 const ORIGIN: &str = "chrome-extension://namgcidocfgliiedlkdafcmifpdfiakj/";
 const CONFIG_DIRECTORY: &str = "Library/Application Support/io.github.etphli.breezer-integrations";
 const MAX_REQUEST: usize = 16 * 1024 * 1024;
+// Leave enough room to write both header and body before Node starts reading.
+const MAX_HANDOFF_BODY: usize = 512 - 4;
 const MAX_LOCAL_FILE: u64 = 64 * 1024;
 const TOGGLES: [&str; 3] = ["enabled", "dashboardEnabled", "allowAI"];
 
@@ -40,7 +44,8 @@ fn serve(host: &Path) -> io::Result<()> {
     let directory = home
         .filter(|path| path.is_absolute())
         .map(|path| path.join(CONFIG_DIRECTORY));
-    let mut input = io::stdin().lock();
+    // Leave any later frames in the original stdin pipe for Node after exec.
+    let mut input = File::from(io::stdin().as_fd().try_clone_to_owned()?);
     while let Some(frame) = match read_frame(&mut input) {
         Ok(frame) => frame,
         Err(error) if error.kind() == io::ErrorKind::InvalidData => {
@@ -67,10 +72,11 @@ fn serve(host: &Path) -> io::Result<()> {
 
 fn read_frame(input: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
     let mut header = [0; 4];
-    if input.read(&mut header[..1])? == 0 {
+    let bytes = input.read(&mut header)?;
+    if bytes == 0 {
         return Ok(None);
     }
-    input.read_exact(&mut header[1..])?;
+    input.read_exact(&mut header[bytes..])?;
     let length = u32::from_le_bytes(header) as usize;
     if length == 0 || length > MAX_REQUEST {
         return Err(io::Error::new(
@@ -93,17 +99,39 @@ fn write_frame(output: &mut impl Write, value: &Value) -> io::Result<()> {
     send_bytes(output, &serde_json::to_vec(value)?)
 }
 
+fn exec_node(command: &mut Command, frame: &[u8]) -> io::Result<()> {
+    let (reader, mut writer) = io::pipe()?;
+    send_bytes(&mut writer, frame)?;
+    drop(writer);
+    let fd = reader.as_raw_fd();
+    command.arg(format!("--breezer-handoff-fd={fd}"));
+    // Keep this end of the private pipe open across exec. The original stdin
+    // and stdout already belong to Chromium, and Node keeps using them.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    Err(command.exec())
+}
+
 fn forward(host: &Path, frame: Vec<u8>) -> io::Result<()> {
     let runtime = host.join("../runtime");
     let path = format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", runtime.display());
-    let mut child = Command::new(runtime.join("node"))
+    let mut command = Command::new(runtime.join("node"));
+    command
         .arg(host.join("main.mjs"))
         .arg(ORIGIN)
         .env_remove("NODE_OPTIONS")
         .env_remove("NODE_PATH")
-        .env("PATH", path)
-        .stdin(Stdio::piped())
-        .spawn()?;
+        .env("PATH", path);
+    if frame.len() <= MAX_HANDOFF_BODY {
+        return exec_node(&mut command, &frame);
+    }
+    let mut child = command.stdin(Stdio::piped()).spawn()?;
     let mut input = child.stdin.take().expect("pipe configured");
     thread::spawn(move || {
         if send_bytes(&mut input, &frame).is_ok() {

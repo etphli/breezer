@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { chmod, copyFile, cp, mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import { NativeDecoder, encodeMessage } from '../../features/ai/host/protocol.mjs';
+
+const origin = 'chrome-extension://namgcidocfgliiedlkdafcmifpdfiakj/';
+const binary = process.env.BREEZER_RUST_HOST_TEST_BINARY;
+const hostSource = fileURLToPath(new URL('../../features/ai/host/', import.meta.url));
+const build = fileURLToPath(new URL('../../build/', import.meta.url));
+const localRequest = { id: 'local', type: 'organato-configure', settings: { enabled: 'invalid-fixture' } };
+const statusRequest = { id: 'status', type: 'update-status' };
+const nextRequest = { id: 'next', type: 'update-status' };
+const statusReply = id => ({ id, type: 'update-result', ok: true, value: {} });
+
+async function runHost(t, requests, check) {
+  await mkdir(build, { recursive: true });
+  const directory = await mkdtemp(join(build, 'native-handoff-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const host = join(directory, 'host');
+  const runtime = join(directory, 'runtime');
+  await cp(hostSource, host, { recursive: true });
+  await mkdir(runtime);
+  await symlink(process.execPath, join(runtime, 'node'));
+  const executable = join(host, 'breezer-local-host');
+  await copyFile(resolve(binary), executable);
+  await chmod(executable, 0o755);
+
+  const child = spawn(executable, [origin], {
+    env: { ...process.env, HOME: directory },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  const exited = once(child, 'close');
+  const decoder = new NativeDecoder();
+  const replies = [];
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', chunk => { stderr += chunk; });
+
+  try {
+    const received = new Promise((resolveReplies, reject) => {
+      child.stdout.on('data', chunk => {
+        try {
+          replies.push(...decoder.push(chunk));
+          if (replies.length >= requests.length) resolveReplies(replies);
+        } catch (error) { reject(error); }
+      });
+      child.once('exit', () => reject(new Error('Native host exited before replying. ' + stderr)));
+      child.once('error', reject);
+    });
+    child.stdin.write(Buffer.concat(requests.map(encodeMessage)));
+    await check(child.pid, await received);
+    child.stdin.end();
+    assert.deepEqual(await exited, [0, null], stderr);
+  } finally {
+    child.stdin.end();
+    if (child.exitCode === null) child.kill('SIGTERM');
+    await exited;
+  }
+}
+
+test('a small Node fallback takes over the same process and preserves queued frames',
+  { skip: !binary, timeout: 10_000 }, async t => {
+    await runHost(t, [localRequest, statusRequest, nextRequest], (pid, replies) => {
+      assert.deepEqual(replies[0], {
+        id: 'local', type: 'organato-result', ok: false, error: 'Invalid Organato setting.',
+      });
+      assert.deepEqual(replies.slice(1).sort((a, b) => a.id.localeCompare(b.id)),
+        [statusReply('next'), statusReply('status')]);
+      const command = execFileSync('ps', ['-p', String(pid), '-o', 'command='], { encoding: 'utf8' });
+      assert.match(command, /\/host\/main\.mjs/, 'Node should own the original native messaging process');
+    });
+  });
+
+test('a large first fallback frame and its queued successor both reach Node',
+  { skip: !binary, timeout: 10_000 }, async t => {
+    await runHost(t, [{ ...statusRequest, padding: 'x'.repeat(32 * 1024) }, nextRequest], (_pid, replies) => {
+      assert.deepEqual(replies.sort((a, b) => a.id.localeCompare(b.id)),
+        [statusReply('next'), statusReply('status')]);
+    });
+  });
