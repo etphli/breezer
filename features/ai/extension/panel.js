@@ -1275,8 +1275,14 @@ function receive(message) {
     }
     const hasPreview = Boolean(run.message?.themeProposal);
     const hasSearchResults = run.browserTask === 'search' && Boolean(run.message.citations?.length);
+    const hasSearchFallback = hasSourcePreviews && message.previews.some(preview => preview?.kind === 'search-fallback');
     const hasResult = hasImage || hasPreview || hasSourcePreviews || hasSearchResults || Boolean(run.message.stats);
-    finish(message.cancelled ? 'Stopped.' : hasPreview ? 'Theme ready to preview.' : hasSearchResults ? 'Search results' : hasSourcePreviews ? 'Source previews' : hasResult ? 'Browser stats measured.' : 'The provider returned no response.', !message.cancelled, completedId);
+    const emptyReply = hasPreview ? 'Theme ready to preview.'
+      : hasSearchResults ? 'Search results'
+        : hasSearchFallback ? 'Open the search in a tab to continue.'
+          : hasSourcePreviews ? 'Source previews'
+            : hasResult ? 'Browser stats measured.' : 'The provider returned no response.';
+    finish(message.cancelled ? 'Stopped.' : emptyReply, !message.cancelled, completedId);
     if (empty && !message.cancelled && !hasResult) offerRetry(run);
   }
   else if (message.type === 'activity' && state.running) {
