@@ -1,0 +1,25 @@
+@font-face { font-family: "Newsreader"; src: url("../../site/fonts/newsreader.woff2") format("woff2"); font-weight: 200 800; }
+@font-face { font-family: "Geist"; src: url("../../site/fonts/geist.woff2") format("woff2"); font-weight: 100 900; }
+
+:root {
+  --serif: "Newsreader", Georgia, serif;
+  --sans: "Geist", -apple-system, "Helvetica Neue", sans-serif;
+  --indigo: #3236d9;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1080px; height: 1920px; overflow: hidden; }
+body { position: relative; font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+.abs { position: absolute; }
+.fill { position: absolute; inset: 0; }
+.grain { position: absolute; inset: -20px; pointer-events: none; mix-blend-mode: overlay; z-index: 50; }
+
+/* Captions: three-tone, word by word. */
+.cap {
+  position: absolute; left: 50%; top: 1530px; width: 900px; z-index: 60;
+  text-align: center; font: 600 64px/1.12 var(--sans); letter-spacing: -.02em;
+  color: var(--cap-future, rgb(255 255 255 / .32));
+  text-wrap: balance; will-change: transform, opacity;
+}
+.cap span { transition: none; }
+.cap .on { color: var(--cap-on, #fff); }
+.cap .past { color: var(--cap-past, rgb(255 255 255 / .92)); }

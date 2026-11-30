@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Breezer — Without the weight</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  body { background: #eef1f6; color: #1b1b1d;
+    --cap-on: #15151a; --cap-past: rgb(21 21 26 / .88); --cap-future: rgb(21 21 26 / .28); }
+  #sky { background: linear-gradient(180deg, #a9c4f0 0%, #cbdaf3 34%, #f1ece3 78%, #f7efe2 100%); }
+  #sun { background: radial-gradient(700px 600px at 82% 6%, rgb(255 246 222 / .95), rgb(255 238 200 / 0) 70%); }
+  #haze { background: linear-gradient(180deg, #8d929c, #b3b1ab); opacity: 0; }
+  canvas { position: absolute; inset: 0; }
+  #clouds { z-index: 1; }
+  #wind { z-index: 12; }
+
+  #rig { position: absolute; left: 70px; top: 280px; width: 940px; height: 1080px; z-index: 5; transform-origin: 50% 60%; }
+  #shadow { position: absolute; left: 60px; right: 60px; bottom: -40px; height: 80px; border-radius: 50%; background: rgb(20 24 40 / .28); filter: blur(30px); }
+  #win { position: absolute; inset: 0; border-radius: 30px; overflow: hidden; background: #fbfaf7;
+    box-shadow: 0 50px 110px rgb(30 40 70 / .28), 0 0 0 1px rgb(20 20 30 / .07); }
+
+  /* The old, simple web. */
+  #old { position: absolute; inset: 0; background: #fffdf8; }
+  .bar { height: 64px; background: #ecebe6; border-bottom: 1px solid #dcdad3; display: flex; align-items: center; gap: 10px; padding: 0 24px; font: 500 21px var(--sans); color: #6f6c66; }
+  .bar i { width: 14px; height: 14px; border-radius: 50%; background: #d1cec6; }
+  .bar span { margin-left: 18px; }
+  #oldc { padding: 110px 80px; font-family: "Times New Roman", Times, serif; color: #222; }
+  #oldc h1 { font: 400 84px/1.02 "Times New Roman", Times, serif; letter-spacing: -.01em; }
+  #oldc p { font-size: 33px; line-height: 1.5; margin: 40px 0 34px; color: #444; }
+  #oldc a { display: block; font-size: 36px; line-height: 1.75; color: #1a3ad6; text-decoration: underline; }
+  #oldc small { display: block; margin-top: 60px; font-size: 24px; color: #8a877f; }
+
+  /* Breezer. */
+  #new { position: absolute; inset: 0; background: #131315; opacity: 0; display: flex; }
+  #side { width: 0; overflow: hidden; flex: none; background: #18181a; border-right: 1px solid rgb(255 255 255 / .06); }
+  #side img { width: 290px; display: block; margin-top: 30px; }
+  #main { flex: 1; position: relative; overflow: hidden; }
+  #main img { position: absolute; height: 100%; left: 50%; top: 0; transform: translateX(-50%); }
+  #lights { position: absolute; left: 26px; top: 24px; display: flex; gap: 10px; z-index: 3; }
+  #lights i { width: 15px; height: 15px; border-radius: 50%; background: #ff5f57; }
+  #lights i:nth-child(2) { background: #febc2e; } #lights i:nth-child(3) { background: #28c840; }
+
+  #assist { position: absolute; left: 540px; top: 80px; width: 430px; border-radius: 30px; overflow: hidden; z-index: 7; opacity: 0;
+    box-shadow: 0 40px 90px rgb(10 12 30 / .45), 0 0 0 1px rgb(255 255 255 / .08); }
+  #assist img { width: 100%; display: block; }
+
+  /* The junk. */
+  #junk { position: absolute; inset: 0; z-index: 6; }
+  .j { position: absolute; opacity: 0; will-change: transform; font-family: var(--sans); }
+  .card { background: #fff; border-radius: 22px; box-shadow: 0 24px 60px rgb(0 0 0 / .28), 0 0 0 1px rgb(0 0 0 / .06); padding: 30px 34px; }
+  .x { position: absolute; right: 18px; top: 14px; font: 400 34px var(--sans); color: #9a9a9a; }
+  .big { font: 800 50px/1.02 var(--sans); letter-spacing: -.03em; }
+  .btn { display: inline-block; padding: 16px 28px; border-radius: 14px; font: 750 25px var(--sans); color: #fff; background: #ff2d6b; }
+  .btn.y { background: #ffd23a; color: #222; } .btn.g { background: #e9e9e9; color: #333; } .btn.b { background: #2463ff; }
+  .tool { height: 58px; display: flex; align-items: center; gap: 14px; padding: 0 22px; font: 700 21px var(--sans); color: #fff; }
+  .ad { display: grid; place-items: center; text-align: center; font: 800 34px/1.05 var(--sans); color: #fff; border-radius: 16px; }
+  .lab { position: absolute; left: 12px; top: 10px; font: 700 15px var(--sans); letter-spacing: .1em; background: rgb(0 0 0 / .55); color: #fff; padding: 4px 9px; border-radius: 6px; }
+  .tile { width: 236px; height: 176px; border-radius: 18px; overflow: hidden; background: #fff; box-shadow: 0 16px 40px rgb(0 0 0 / .22); }
+  .tile div { height: 112px; }
+  .tile b { display: block; padding: 10px 14px 0; font: 700 20px var(--sans); color: #222; }
+  .tile em { display: block; padding: 2px 14px; font: 600 15px var(--sans); font-style: normal; color: #9a9a9a; letter-spacing: .06em; }
+  #dim { position: absolute; inset: 0; background: rgb(10 10 20 / .5); opacity: 0; z-index: 5; }
+
+  .chip { position: absolute; z-index: 9; opacity: 0; padding: 22px 32px; border-radius: 40px; font: 600 34px var(--sans); letter-spacing: -.01em;
+    background: rgb(255 255 255 / .82); color: #17171c; box-shadow: 0 18px 50px rgb(30 40 80 / .16), inset 0 0 0 1px rgb(255 255 255 / .9); backdrop-filter: blur(12px); white-space: nowrap; }
+  .chip i { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: var(--indigo); margin-right: 16px; vertical-align: 3px; }
+
+  #end { z-index: 30; display: grid; justify-items: center; align-content: start; padding-top: 520px; opacity: 0; }
+  #icon { width: 250px; height: 250px; border-radius: 56px; box-shadow: 0 30px 80px rgb(50 54 217 / .35); }
+  #word { font: 500 168px/1 var(--serif); letter-spacing: -.035em; margin-top: 70px; color: #15151a; }
+  #tag { font: 500 52px var(--sans); letter-spacing: -.01em; color: #4b4b55; margin-top: 30px; }
+  #urlend { position: absolute; bottom: 210px; left: 0; right: 0; text-align: center; font: 500 34px var(--sans); color: #6d6d78; }
+  #black { background: #fff; opacity: 0; z-index: 70; }
+</style>
+</head>
+<body>
+<div id="sky" class="fill"></div>
+<div id="sun" class="fill"></div>
+<canvas id="clouds" width="1080" height="1920"></canvas>
+<div id="haze" class="fill"></div>
+
+<div id="rig">
+  <div id="shadow"></div>
+  <div id="win">
+    <div id="old">
+      <div class="bar"><i></i><i></i><i></i><span>my little corner of the web</span></div>
+      <div id="oldc">
+        <h1>Welcome to my corner of the web.</h1>
+        <p>Pull up a chair. Things here load fast and stay put.</p>
+        <a>Things I like</a><a>Photos from the trip</a><a>Recipes worth keeping</a><a>Sign my guestbook</a>
+        <small>Last updated on a sunny afternoon</small>
+      </div>
+    </div>
+    <div id="new">
+      <div id="side"><img src="../../site/shots/sidebar.jpg" alt=""></div>
+      <div id="main"><img src="../../site/shots/newtab.jpg" alt=""></div>
+      <div id="lights"><i></i><i></i><i></i></div>
+    </div>
+  </div>
+  <div id="junk">
+    <div id="dim"></div>
+    <!-- Pop-ups -->
+    <div class="j card" data-t="pop" data-d="0" style="left:150px;top:300px;width:640px;text-align:center;z-index:3">
+      <span class="x">×</span>
+      <div style="font:700 22px var(--sans);letter-spacing:.14em;color:#ff2d6b">WAIT! DON’T GO</div>
+      <div class="big" style="margin:16px 0 14px">Get 10% off<br>your first order</div>
+      <div style="font:500 24px var(--sans);color:#777;margin-bottom:24px">Enter your email to unlock the deal.</div>
+      <span class="btn">Claim my discount</span>
+    </div>
+    <div class="j card" data-t="pop" data-d=".24" style="left:36px;top:96px;width:560px;z-index:2">
+      <div style="font:650 25px/1.3 var(--sans)">daily-deals wants to<br>send you notifications</div>
+      <div style="margin-top:18px;display:flex;gap:12px"><span class="btn g">Block</span><span class="btn b">Allow</span></div>
+    </div>
+    <div class="j card" data-t="pop" data-d=".44" style="left:560px;top:800px;width:350px;padding:24px 28px;z-index:2">
+      <div style="display:flex;gap:14px;align-items:center"><span style="width:52px;height:52px;border-radius:50%;background:#ffb02e;flex:none"></span><div style="font:650 24px/1.25 var(--sans)">Hi there! Can I<br>help you shop?</div></div>
+    </div>
+    <!-- Clutter -->
+    <div class="j tool" data-t="clutter" data-d="0" style="left:0;top:64px;width:940px;background:#5b2bd9">★ SearchBar Pro · Coupons · Weather 72° · Horoscope</div>
+    <div class="j tool" data-t="clutter" data-d=".08" style="left:0;top:122px;width:940px;background:#ff7a00">⚡ Speed Booster Toolbar — Install now</div>
+    <div class="j tool" data-t="clutter" data-d=".16" style="left:0;top:180px;width:940px;background:#00a37a">✓ Price Tracker · 3 new alerts</div>
+    <div class="j ad" data-t="clutter" data-d=".14" style="left:20px;top:260px;width:180px;height:560px;background:linear-gradient(160deg,#ff2d6b,#ff9f1c)"><span class="lab">AD</span>HOT<br>DEALS<br>TODAY</div>
+    <div class="j ad" data-t="clutter" data-d=".26" style="left:560px;top:250px;width:360px;height:220px;background:#111"><span class="lab">AD · 0:15</span><span style="font-size:60px">▶</span></div>
+    <div class="j card" data-t="clutter" data-d=".36" style="left:0;top:880px;width:940px;border-radius:0;padding:28px 36px;z-index:2">
+      <div style="font:700 27px var(--sans)">We value your privacy</div>
+      <div style="font:500 21px/1.35 var(--sans);color:#777;margin:8px 0 18px">We and our 847 partners use cookies to personalise your experience.</div>
+      <span class="btn b">Accept all</span> <span class="btn g">Manage options</span>
+    </div>
+    <!-- Sponsored -->
+    <div class="j tile" data-t="sponsored" data-d="0" style="left:226px;top:470px"><div style="background:linear-gradient(135deg,#ffd23a,#ff7a00)"></div><b>You won’t believe…</b><em>SPONSORED</em></div>
+    <div class="j tile" data-t="sponsored" data-d=".08" style="left:478px;top:470px"><div style="background:linear-gradient(135deg,#2463ff,#00c2ff)"></div><b>Doctors hate this</b><em>SPONSORED</em></div>
+    <div class="j tile" data-t="sponsored" data-d=".16" style="left:226px;top:664px"><div style="background:linear-gradient(135deg,#00a37a,#b4f000)"></div><b>One weird trick</b><em>SPONSORED</em></div>
+    <div class="j tile" data-t="sponsored" data-d=".24" style="left:478px;top:664px"><div style="background:linear-gradient(135deg,#ff2d6b,#a020f0)"></div><b>Top 10 gadgets</b><em>SPONSORED</em></div>
+    <!-- Sign in -->
+    <div class="j card" data-t="sign" data-d="0" style="left:140px;top:330px;width:660px;text-align:center;padding:46px 40px;z-index:6">
+      <div class="big" style="font-size:54px">Sign in to continue</div>
+      <div style="font:500 25px var(--sans);color:#777;margin:16px 0 30px">You’ve reached your limit of free articles.</div>
+      <div class="btn b" style="display:block;margin-bottom:14px">Continue with email</div>
+      <div class="btn g" style="display:block">Create an account</div>
+    </div>
+  </div>
+</div>
+
+<div id="assist"><img src="../../site/shots/assistant.jpg" alt=""></div>
+
+<div class="chip" id="c1" style="left:70px;top:120px"><i></i>Tabs, tucked to the side</div>
+<div class="chip" id="c2" style="left:410px;top:214px"><i></i>Ad blocking built in</div>
+<div class="chip" id="c3" style="left:80px;top:1302px"><i></i>AI when you ask</div>
+<div class="chip" id="c4" style="left:540px;top:1392px"><i></i>Your colours</div>
+<div class="j card" id="ghost" style="z-index:11;width:520px;text-align:center;left:0;top:0;padding:30px">
+  <span class="x">×</span>
+  <div style="font:700 20px var(--sans);letter-spacing:.14em;color:#ff2d6b">WAIT! DON’T GO</div>
+  <div class="big" style="font-size:42px;margin-top:12px">Get 10% off</div>
+</div>
+
+<canvas id="wind" width="1080" height="1920"></canvas>
+
+<div id="end" class="fill">
+  <img id="icon" src="../../site/icon.png" alt="">
+  <div id="word">Breezer</div>
+  <div id="tag">The web, without the weight.</div>
+  <div id="urlend">breezer-browser.vercel.app</div>
+</div>
+<div class="grain" id="grain"></div>
+<div id="black" class="fill"></div>
+
+<script src="voice/light.js"></script>
+<script src="common.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const rig = $('#rig'), clouds = $('#clouds').getContext('2d'), wind = $('#wind').getContext('2d');
+const grainTick = grain($('#grain'), .05);
+const r = rng(11);
+
+const tEasy = T('easy'), tPop = T('pop-ups'), tClut = T('clutter'), tSpon = T('sponsored'), tSign = T('sign'), tThat = TE('that');
+const tWe = T('we'), tBack = TE('back'), tOne = T('one', 1), tYour = T('your'), tAssist = T('assistant'), tQuiet = T('quiet'), tDont = TE("don't");
+const tEvery = T('everything'), tNothing = T('nothing'), tAsk = T('ask'), tEnd = T('breezer', 2), tWeb = T('web');
+const GUST = tWe - .15;
+const START = { pop: tPop, clutter: tClut, sponsored: tSpon, sign: tSign };
+
+// Junk: each piece lands with a spring and leaves on the gust, left side first.
+const junk = [...document.querySelectorAll('#junk .j')].map(el => {
+  const t0 = START[el.dataset.t] + +el.dataset.d;
+  const x = parseFloat(el.style.left) + el.offsetWidth / 2, y = parseFloat(el.style.top);
+  return { el, t0, out: GUST + .05 + (x / 940) * .35 + (1 - y / 1080) * .1 + r() * .1, spin: (r() - .3) * 70, lift: 200 + r() * 500, kind: el.dataset.t };
+});
+
+window.CUES = { lands: junk.map(j => j.t0), gust: GUST };
+const cloudList = Array.from({ length: 9 }, (_, i) => ({ x: r() * 1400 - 200, y: 120 + r() * 1500, w: 380 + r() * 420, h: 120 + r() * 90, sp: 8 + r() * 14, a: .5 + r() * .4 }));
+const gusts = Array.from({ length: 26 }, () => ({ y: 120 + r() * 1700, d: r() * .9, len: 300 + r() * 500, amp: 20 + r() * 60, w: 2 + r() * 5, curl: r() < .35 }));
+
+function drawGust(t, t0, dur, alpha = 1, band = [0, 1920]) {
+  gusts.forEach(g => {
+    const y0 = band[0] + (g.y / 1920) * (band[1] - band[0]);
+    const k = (t - t0 - g.d * dur * .5) / dur;
+    if (k <= 0 || k >= 1) return;
+    const head = lerp(-300, 1500, easeOut(k) * .4 + k * .6);
+    const tail = head - g.len;
+    const a = Math.sin(k * Math.PI) * alpha;
+    const grd = wind.createLinearGradient(tail, 0, head, 0);
+    grd.addColorStop(0, 'rgb(255 255 255 / 0)'); grd.addColorStop(1, `rgb(255 255 255 / ${.85 * a})`);
+    wind.strokeStyle = grd; wind.lineWidth = g.w; wind.lineCap = 'round';
+    wind.beginPath();
+    for (let x = tail; x <= head; x += 12) {
+      const y = y0 + Math.sin(x / 140 + g.d * 9) * g.amp;
+      x === tail ? wind.moveTo(x, y) : wind.lineTo(x, y);
+    }
+    if (g.curl) {
+      const y = y0 + Math.sin(head / 140 + g.d * 9) * g.amp;
+      wind.arc(head, y - 34, 34, Math.PI / 2, -Math.PI * 1.1, true);
+    }
+    wind.stroke();
+  });
+}
+
+window.scene = t => {
+  const endK = ease(prog(t, tEnd - .3, tEnd + .5));
+
+  // Weight: every piece of junk that lands pulls the window down.
+  let sink = 0, tilt = 0, landed = 0;
+  junk.forEach((j, i) => {
+    const land = spring(prog(t, j.t0, j.t0 + .9), .8);
+    const gone = easeIn(prog(t, j.out, j.out + .75));
+    const w = j.kind === 'sign' ? 26 : 7;
+    sink += w * land * (1 - ease(prog(t, GUST, GUST + 1.1)));
+    tilt += (i % 2 ? -1 : 1.4) * .3 * land * (1 - ease(prog(t, GUST, GUST + 1.1)));
+    if (t > j.t0) landed++;
+    const inK = spring(prog(t, j.t0, j.t0 + .55), 1);
+    const sc = lerp(.6, 1, inK);
+    j.el.style.opacity = clamp(prog(t, j.t0, j.t0 + .12)) * (1 - prog(t, j.out + .45, j.out + .75));
+    j.el.style.transform = `translate(${gone * 1500}px, ${-gone * j.lift}px) rotate(${gone * j.spin}deg) scale(${sc})`;
+  });
+  $('#dim').style.opacity = .9 * easeOut(prog(t, tSign - .05, tSign + .3)) * (1 - ease(prog(t, GUST, GUST + .5)));
+
+  // Rig motion: float, sink under clutter, lift on the gust.
+  const bob = Math.sin(t * 1.1) * 10 * (1 - clamp(sink / 120));
+  const lift = -70 * Math.sin(Math.PI * prog(t, GUST + .2, tBack + .6));
+  const intro = easeOut(prog(t, 0, 1.4));
+  let y = lerp(80, 0, intro) + sink + bob + lift;
+  let s = lerp(.94, 1, intro) - sink / 1500;
+  // Calm window grows slightly, then makes room for the chips.
+  s += .03 * ease(prog(t, tOne - .2, tOne + 1.5)) - .14 * ease(prog(t, tEvery - .3, tEvery + .6));
+  y -= 40 * ease(prog(t, tEvery - .3, tEvery + .6));
+  y -= 340 * easeIn(prog(t, tEnd - .4, tEnd + .5));
+  rig.style.transform = `translateY(${y}px) rotate(${tilt}deg) scale(${s})`;
+  rig.style.opacity = intro * (1 - endK);
+  rig.style.filter = `blur(${endK * 14}px)`;
+  $('#shadow').style.opacity = .5 + clamp(sink / 150) * .7;
+  $('#shadow').style.transform = `translateY(${-sink * .5 - lift * .6}px) scaleX(${1 - clamp(-lift / 140) * .2})`;
+
+  // Old web to Breezer.
+  const swap = ease(prog(t, tBack - .55, tBack + .15));
+  $('#old').style.opacity = 1 - swap;
+  $('#new').style.opacity = swap;
+  $('#win').style.background = swap > .5 ? '#131315' : '#fbfaf7';
+  const sideK = ease(prog(t, tYour - .1, tYour + .7));
+  $('#side').style.width = 290 * sideK + 'px';
+  $('#main img').style.transform = `translateX(-50%) scale(${1 + .04 * Math.sin(t * .3)})`;
+
+  // Assistant: in when you want one, gone when you don't.
+  const aIn = easeOut(prog(t, tAssist - .15, tAssist + .55)), aOut = ease(prog(t, tQuiet - .05, tDont + .1));
+  const a = $('#assist');
+  a.style.opacity = aIn * (1 - aOut);
+  a.style.transform = `translate(${(1 - aIn) * 420 + aOut * 380}px, ${330 + y * s}px) rotate(${(1 - aIn) * 6 + aOut * 4}deg) scale(${lerp(.92, 1, aIn)})`;
+
+  // Sky: greys over as the clutter piles on, clears with the gust.
+  const heavy = clamp(landed / junk.length) * (1 - ease(prog(t, GUST, GUST + 1.2)));
+  $('#haze').style.opacity = heavy * .32;
+  $('#sun').style.opacity = 1 - heavy * .6;
+  clouds.clearRect(0, 0, 1080, 1920);
+  const windBoost = 260 * ease(prog(t, GUST, GUST + 1.4));
+  cloudList.forEach(c => {
+    const x = ((c.x + c.sp * t * (1 - heavy * .8) + windBoost * (c.sp / 14)) % 1600) - 300;
+    const g = clouds.createRadialGradient(x, c.y, 0, x, c.y, c.w / 2);
+    g.addColorStop(0, `rgb(255 255 255 / ${c.a})`); g.addColorStop(.6, `rgb(255 255 255 / ${c.a * .35})`); g.addColorStop(1, 'rgb(255 255 255 / 0)');
+    clouds.save(); clouds.translate(x, c.y); clouds.scale(1, c.h / c.w); clouds.translate(-x, -c.y);
+    clouds.fillStyle = g; clouds.beginPath(); clouds.arc(x, c.y, c.w / 2, 0, 7); clouds.fill(); clouds.restore();
+  });
+
+  // Wind.
+  wind.clearRect(0, 0, 1080, 1920);
+  drawGust(t, GUST - .1, 2.1, 1);
+  drawGust(t, tAsk - .45, 1.4, .8, [300, 900]);
+  drawGust(t, tEnd - .5, 1.8, .55);
+
+  // Chips: everything you need.
+  ['#c1', '#c2', '#c3', '#c4'].forEach((id, i) => {
+    const el = $(id), k = spring(prog(t, tEvery - .1 + i * .16, tEvery + .5 + i * .16), .7);
+    const out = ease(prog(t, tEnd - .6, tEnd));
+    el.style.opacity = clamp(prog(t, tEvery - .1 + i * .16, tEvery + .1 + i * .16)) * (1 - out);
+    el.style.transform = `translateY(${(1 - k) * 40 + Math.sin(t * 1.4 + i) * 6 - out * 60}px) scale(${lerp(.8, 1, k)})`;
+  });
+  // Nothing you didn't ask for: a stray pop-up tries again and gets blown off.
+  const gh = $('#ghost');
+  const gIn = easeOut(prog(t, tNothing - .25, tAsk));
+  const gOut = easeIn(prog(t, tAsk - .05, tAsk + .7));
+  gh.style.opacity = gIn * .95 * (1 - gOut);
+  gh.style.transform = `translate(${lerp(-560, 120, gIn) + gOut * 1300}px, ${720 - gOut * 380}px) rotate(${lerp(-12, -3, gIn) + gOut * 50}deg)`;
+
+  // End card.
+  const e = $('#end');
+  e.style.opacity = endK;
+  const ik = prog(t, tEnd - .1, tEnd + .9);
+  $('#icon').style.transform = `scale(${lerp(.55, 1, spring(ik, .5))}) translateY(${Math.sin(t * 1.2) * 6}px)`;
+  $('#icon').style.filter = `blur(${(1 - easeOut(ik)) * 10}px)`;
+  const wk = easeOut(prog(t, tEnd + .05, tEnd + .8));
+  $('#word').style.opacity = wk; $('#word').style.transform = `translateY(${(1 - wk) * 26}px)`;
+  const tk = easeOut(prog(t, tWeb - .3, tWeb + .4));
+  $('#tag').style.opacity = tk; $('#tag').style.transform = `translateY(${(1 - tk) * 20}px)`;
+  $('#urlend').style.opacity = easeOut(prog(t, tWeb + 1.2, tWeb + 2));
+  $('#black').style.opacity = ease(prog(t, VO.duration - .5, VO.duration));
+
+  grainTick(t);
+  captions(t, tEnd - .1);
+};
+</script>
+</body>
+</html>

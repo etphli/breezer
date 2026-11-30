@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Breezer — Unwatched</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  body { background: #08080a; color: #ecebe7; --amber: #ffb054; --cap-on: #ffffff; }
+  #bg { background: radial-gradient(1100px 1300px at 50% 47%, #19191f 0%, #0d0d10 55%, #060607 100%); }
+  #glow { background: radial-gradient(600px 700px at 50% 50%, rgb(70 76 255 / .55), rgb(70 76 255 / 0) 70%); opacity: 0; mix-blend-mode: screen; }
+  #warm { background: radial-gradient(700px 800px at 50% 48%, rgb(255 214 160 / .16), transparent 70%); opacity: 0; }
+  canvas { position: absolute; inset: 0; }
+  #net { z-index: 4; }
+  #fx { z-index: 8; mix-blend-mode: screen; }
+
+  /* The page being read. */
+  #page {
+    position: absolute; width: 760px; height: 1040px; z-index: 3;
+    border-radius: 26px; overflow: hidden; background: #f6f3ec; color: #1c1b19;
+    box-shadow: 0 40px 120px rgb(0 0 0 / .6), 0 0 0 1px rgb(255 255 255 / .06);
+    transform-origin: 50% 50%;
+  }
+  #chrome { height: 74px; background: #e9e5dc; display: flex; align-items: center; gap: 14px; padding: 0 24px; border-bottom: 1px solid #d8d2c5; position: relative; z-index: 2; }
+  .dots { display: flex; gap: 9px; }
+  .dots i { width: 14px; height: 14px; border-radius: 50%; background: #cfc8b9; }
+  #url { flex: 1; height: 42px; border-radius: 21px; background: #f7f4ee; display: flex; align-items: center; padding: 0 20px; gap: 10px; font: 500 19px var(--sans); color: #6d675c; }
+  #url b { font-weight: 600; color: #2a2823; }
+  #favicon { width: 22px; height: 22px; border-radius: 6px; background: #bfb6a4; flex: none; }
+  #shield { display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 20px 0 14px; border-radius: 25px; font-size: 25px !important; background: var(--indigo); color: #fff; font: 650 19px var(--sans); font-variant-numeric: tabular-nums; opacity: 0; }
+  #shield svg { width: 24px; height: 24px; }
+  #content { padding: 38px 52px 0; position: relative; }
+  .kicker { font: 650 17px var(--sans); letter-spacing: .14em; color: #b0582a; }
+  h1 { font: 500 58px/1.04 var(--serif); letter-spacing: -.02em; margin: 14px 0 18px; }
+  .by { font: 500 19px var(--sans); color: #847d70; margin-bottom: 26px; }
+  .hero { height: 250px; border-radius: 16px; position: relative; overflow: hidden;
+    background: radial-gradient(260px 150px at 50% 62%, #d99a52, #b0682c 55%, #6e3c1b 100%), #6e3c1b; }
+  .hero::before { content: ""; position: absolute; left: 50%; top: 60%; width: 330px; height: 170px; transform: translate(-50%, -50%); border-radius: 50%;
+    background: radial-gradient(closest-side, #f2c27f, #d4914a 60%, #9b5525); box-shadow: 0 30px 40px rgb(40 20 5 / .5); }
+  .hero::after { content: ""; position: absolute; left: 50%; top: 52%; width: 200px; height: 8px; transform: translate(-50%, 0) rotate(-8deg); border-radius: 4px; background: rgb(255 240 210 / .7); box-shadow: 0 30px 0 rgb(255 240 210 / .55), 0 -28px 0 rgb(255 240 210 / .45); }
+  .ad { margin: 26px 0; height: 130px; border-radius: 14px; overflow: hidden; position: relative;
+    background: repeating-linear-gradient(135deg, #efe2c8 0 18px, #f3e9d5 18px 36px); border: 2px dashed #d7b77c;
+    display: grid; place-items: center; font: 650 18px var(--sans); letter-spacing: .16em; color: #b08840; }
+  .ad.tall { height: 190px; }
+  p { font: 400 25px/1.55 var(--serif); color: #34312b; margin: 0 0 22px; }
+  p mark { background: linear-gradient(90deg, rgb(255 176 84 / .55), rgb(255 176 84 / .55)) no-repeat 0 85% / 0% 42%; color: inherit; }
+  h2 { font: 600 30px var(--sans); letter-spacing: -.01em; margin: 30px 0 12px; }
+  #heat { position: absolute; width: 320px; height: 320px; border-radius: 50%; z-index: 1; pointer-events: none;
+    background: radial-gradient(closest-side, rgb(255 90 40 / .55), rgb(255 160 60 / .35) 45%, rgb(255 200 90 / 0)); opacity: 0; mix-blend-mode: multiply; }
+  #cursor { position: absolute; width: 34px; height: 34px; z-index: 3; filter: drop-shadow(0 3px 4px rgb(0 0 0 / .35)); }
+  #pageveil { position: absolute; inset: 0; z-index: 2; pointer-events: none; background: rgb(255 176 84 / .0); }
+
+  /* The profile being built about you. */
+  #dossier {
+    position: absolute; left: 110px; top: 96px; width: 860px; z-index: 6;
+    border-radius: 26px; padding: 24px 34px 24px; opacity: 0;
+    background: rgb(22 21 20 / .78); border: 1px solid rgb(255 176 84 / .28);
+    box-shadow: 0 30px 80px rgb(0 0 0 / .55), inset 0 1px 0 rgb(255 255 255 / .05);
+    backdrop-filter: blur(18px);
+    font: 500 25px var(--sans);
+  }
+  #dhead { display: flex; align-items: center; gap: 14px; font: 650 19px var(--sans); letter-spacing: .16em; color: var(--amber); margin-bottom: 12px; }
+  #rec { width: 14px; height: 14px; border-radius: 50%; background: #ff5b3a; box-shadow: 0 0 14px #ff5b3a; }
+  #dhead .id { margin-left: auto; color: rgb(255 176 84 / .6); letter-spacing: .06em; font-variant-numeric: tabular-nums; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; padding: 8px 0; border-top: 1px solid rgb(255 255 255 / .07); overflow: hidden; }
+  .row .k { color: #8e8a82; }
+  .row .v { color: #f3efe6; font-variant-numeric: tabular-nums; }
+  #score { display: flex; align-items: center; gap: 20px; padding-top: 16px; border-top: 1px solid rgb(255 255 255 / .07); overflow: hidden; }
+  #score .k { color: #8e8a82; }
+  #bar { flex: 1; height: 12px; border-radius: 6px; background: rgb(255 255 255 / .08); overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 0; border-radius: 6px; background: linear-gradient(90deg, #ffb054, #ff6b3d); }
+  #scoreN { font: 650 38px var(--sans); color: var(--amber); font-variant-numeric: tabular-nums; width: 70px; text-align: right; }
+
+  #flash { background: #dfe1ff; opacity: 0; z-index: 20; mix-blend-mode: screen; }
+
+  /* End card. */
+  #end { z-index: 30; display: grid; justify-items: center; align-content: start; padding-top: 560px; opacity: 0; }
+  #icon { width: 250px; height: 250px; border-radius: 56px; box-shadow: 0 30px 90px rgb(50 54 217 / .55); }
+  #word { font: 500 168px/1 var(--serif); letter-spacing: -.035em; margin-top: 70px; }
+  #tag { font: 500 52px var(--sans); letter-spacing: -.01em; color: #b9b7b1; margin-top: 30px; }
+  #urlend { position: absolute; bottom: 210px; left: 0; right: 0; text-align: center; font: 500 34px var(--sans); color: #8a8883; letter-spacing: .01em; }
+  .cap { text-shadow: 0 2px 6px rgb(0 0 0 / .9), 0 0 30px rgb(0 0 0 / .85); }
+  #vignette { background: radial-gradient(130% 90% at 50% 50%, transparent 55%, rgb(0 0 0 / .65)); z-index: 40; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="bg" class="fill"></div>
+<canvas id="stars" width="1080" height="1920"></canvas>
+<div id="warm" class="fill"></div>
+<div id="glow" class="fill"></div>
+
+<div id="page">
+  <div id="chrome">
+    <div class="dots"><i></i><i></i><i></i></div>
+    <div id="url"><span id="favicon"></span><b>kitchen notes</b>/ the-slow-loaf</div>
+    <div id="shield"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg><span id="blockN">0</span></div>
+  </div>
+  <div id="content">
+    <div class="kicker">BAKING · WEEKEND PROJECTS</div>
+    <h1>The slow loaf: a beginner’s guide to sourdough</h1>
+    <div class="by">By Maya Okafor · 9 min read</div>
+    <div class="hero"></div>
+    <div class="ad" id="ad1">ADVERTISEMENT</div>
+    <p id="p1"><mark>Good bread asks for one thing above all: patience. Flour, water and salt do the rest, if you give them the time.</mark></p>
+    <p>Feed your starter the night before. By morning it should be bubbly, domed and smell faintly of yoghurt.</p>
+    <div class="ad tall" id="ad2">SPONSORED</div>
+    <h2 id="step4">Step 4 — Let it rest</h2>
+    <p>Cover the dough and leave it somewhere warm. Resist the urge to check on it. It knows what to do.</p>
+    <p>After four hours, it will have grown by half and feel light, airy and alive under your hand.</p>
+  </div>
+  <div id="heat"></div>
+  <svg id="cursor" viewBox="0 0 24 24"><path d="M5 2.5l14 10.2-6.3.9 3.7 7.2-3 1.5-3.6-7.3L5 19.5z" fill="#111" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>
+  <div id="pageveil"></div>
+</div>
+
+<canvas id="net" width="1080" height="1920"></canvas>
+
+<div id="dossier">
+  <div id="dhead"><span id="rec"></span><span id="dlabel">PROFILE · RECORDING</span><span class="id">VISITOR 84-2219</span></div>
+  <div class="row" data-r="device"><span class="k">Device</span><span class="v">MacBook Air · Chrome-based</span></div>
+  <div class="row" data-r="loc"><span class="k">Approx. location</span><span class="v">1.2 km from home</span></div>
+  <div class="row" data-r="read"><span class="k">Reading</span><span class="v">Sourdough, for beginners</span></div>
+  <div class="row" data-r="linger"><span class="k">Lingered on</span><span class="v">Step 4 · 11 s</span></div>
+  <div class="row" data-r="stay"><span class="k">Time on page</span><span class="v" id="stayV">0:00</span></div>
+  <div class="row" data-r="share"><span class="k">Shared with</span><span class="v" id="shareV">38 partners</span></div>
+  <div id="score"><span class="k">Ad value</span><div id="bar"><i></i></div><span id="scoreN">0</span></div>
+</div>
+
+<canvas id="fx" width="1080" height="1920"></canvas>
+<div id="flash" class="fill"></div>
+
+<div id="end" class="fill">
+  <img id="icon" src="../../site/icon.png" alt="">
+  <div id="word">Breezer</div>
+  <div id="tag">Browse unwatched.</div>
+  <div id="urlend">breezer-browser.vercel.app</div>
+</div>
+<div id="vignette" class="fill"></div>
+<div class="grain" id="grain"></div>
+<div id="black" class="fill" style="background:#000;opacity:0;z-index:70"></div>
+
+<script src="voice/unwatched.js"></script>
+<script src="common.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const page = $('#page'), content = $('#content'), cursor = $('#cursor'), heat = $('#heat');
+const net = $('#net').getContext('2d'), fx = $('#fx').getContext('2d'), stars = $('#stars').getContext('2d');
+const grainTick = grain($('#grain'), .06);
+const W = 760, H = 1040;
+
+// Key moments, all from the voice timing.
+const tAnd = T('and'), tCrowd = T('crowd'), tNotes = TE('notes');
+const tWhat = T('what'), tRead = T('read', 2), tWhere = T('where'), tLinger = T('linger'), tHow = T('how'), tStay = TE('stay');
+const tWe = T('we'), tNormal = TE('normal');
+const tB = T('breezer', 1), tAds = T('ads'), tLoad = TE('load');
+const tTele = T('telemetry'), tProf = T('profile'), tScore = T('nobody'), tScoreE = TE('score');
+const tJust = T('just'), tEnd = T('breezer', 2), tBrowse = T('browse');
+
+// Camera: page centre and scale over time.
+function cam(t) {
+  let s = lerp(1.0, 1.03, prog(t, 0, tAnd)), cy = 900;
+  const out = ease(prog(t, tAnd, tNotes + .2));
+  s = lerp(s, .72, out); cy = lerp(cy, 1060, out);
+  s = lerp(s, .66, ease(prog(t, tWe - .3, tNormal + .4)));
+  const hit = ease(prog(t, tB - .05, tB + 1.4));
+  s = lerp(s, .74, hit);
+  const calm = ease(prog(t, tJust - .3, tJust + 1.6));
+  s = lerp(s, .9, calm); cy = lerp(cy, 880, calm);
+  // Impact shake.
+  const sh = Math.exp(-(t - tB) * 7) * (t > tB ? 1 : 0);
+  const cx = 540 + sh * 14 * Math.sin(t * 90);
+  cy += sh * 10 * Math.cos(t * 77);
+  return { s, cx, cy };
+}
+const P = (c, x, y) => [c.cx + (x - W / 2) * c.s, c.cy + (y - H / 2) * c.s];
+
+// Trackers: two waves of nodes in page coordinates, outside the page.
+const r = rng(42);
+const LABELS = ['pixel', 'beacon', 'fingerprint', 'session-replay', 'ad-sync', 'cookie-match', 'heatmap', 'analytics', 'retarget', 'bid-stream', 'scroll-depth', 'id-graph'];
+const nodes = [];
+function addWave(n, rMin, rMax, t0, t1) {
+  for (let i = 0; i < n; i++) {
+    let x, y, tries = 0;
+    do {
+      const a = r() * Math.PI * 2, rad = lerp(rMin, rMax, Math.sqrt(r()));
+      x = W / 2 + Math.cos(a) * rad * 1.0; y = H / 2 + Math.sin(a) * rad * 1.25;
+    } while (x > -60 && x < W + 60 && y > -60 && y < H + 60 && ++tries < 50);
+    nodes.push({ x, y, born: lerp(t0, t1, i / n) + r() * .25, tx: 60 + r() * (W - 120), ty: 150 + r() * (H - 220),
+      size: 4 + r() * 5, ph: r(), label: r() < .2 ? LABELS[nodes.length % LABELS.length] : null, drift: r() * Math.PI * 2 });
+  }
+}
+addWave(54, 470, 640, tCrowd - .2, tNotes + .3);
+addWave(120, 560, 980, tWe, tNormal + .2);
+nodes.forEach(n => { n.snap = tB + .04 + Math.hypot(n.x - W / 2, n.y - H / 2) / 2600; });
+
+// Blocked arrivals after Breezer arrives.
+const shots = [];
+for (let i = 0; i < 30; i++) {
+  const a = r() * Math.PI * 2;
+  shots.push({ a, hit: lerp(tAds - .1, tLoad + .5, i / 30) + r() * .12 });
+}
+// Where a ray from the page centre meets the shield (page inflated by 34px, as an ellipse-ish box).
+window.CUES = { hits: shots.map(s => s.hit) };
+function edge(a) {
+  const hw = W / 2 + 34, hh = H / 2 + 34, c = Math.cos(a), s = Math.sin(a);
+  const k = Math.min(hw / Math.abs(c || 1e-6), hh / Math.abs(s || 1e-6));
+  return [W / 2 + c * k, H / 2 + s * k];
+}
+
+// Background stars.
+const starList = Array.from({ length: 140 }, () => ({ x: r() * 1080, y: r() * 1920, s: .6 + r() * 1.6, p: r() * 6 }));
+
+function curve(ctx, x1, y1, x2, y2, bend) {
+  const mx = (x1 + x2) / 2 + (y2 - y1) * bend, my = (y1 + y2) / 2 - (x2 - x1) * bend;
+  ctx.moveTo(x1, y1); ctx.quadraticCurveTo(mx, my, x2, y2);
+  return [mx, my];
+}
+const qpt = (x1, y1, mx, my, x2, y2, k) => [(1 - k) ** 2 * x1 + 2 * (1 - k) * k * mx + k * k * x2, (1 - k) ** 2 * y1 + 2 * (1 - k) * k * my + k * k * y2];
+
+window.scene = t => {
+  const c = cam(t);
+  const endK = ease(prog(t, tEnd - .25, tEnd + .5));
+
+  // Stars.
+  stars.clearRect(0, 0, 1080, 1920);
+  const starA = lerp(.35, .8, ease(prog(t, tJust, tJust + 2)));
+  starList.forEach(s => {
+    stars.globalAlpha = starA * (.5 + .5 * Math.sin(t * 1.3 + s.p)) * (1 - endK * .5);
+    stars.fillStyle = '#fff'; stars.beginPath(); stars.arc(s.x, s.y + Math.sin(t * .2 + s.p) * 4, s.s, 0, 7); stars.fill();
+  });
+  stars.globalAlpha = 1;
+
+  // Page.
+  const intro = easeOut(prog(t, 0, 1.1));
+  const pageA = intro * (1 - endK);
+  page.style.opacity = pageA;
+  page.style.left = (c.cx - W / 2) + 'px'; page.style.top = (c.cy - H / 2) + 'px';
+  page.style.transform = `scale(${c.s * lerp(1.05, 1, intro) * lerp(1, .82, endK)}) translateY(${(1 - intro) * 30}px)`;
+  page.style.filter = `blur(${(1 - intro) * 12 + endK * 10}px) saturate(${lerp(1, .55, prog(t, tWe, tNormal)) + prog(t, tB, tB + .6) * .45})`;
+  const shieldOn = easeOut(prog(t, tB, tB + .6));
+  const shieldGlow = shieldOn * (.55 + .45 * Math.exp(-(t - tB) * 2.2));
+  page.style.boxShadow = `0 40px 120px rgb(0 0 0 / .6), 0 0 0 ${3 * shieldOn}px rgb(110 116 255 / ${shieldOn}), 0 0 ${120 * shieldGlow}px ${20 * shieldGlow}px rgb(80 86 255 / ${.6 * shieldGlow})`;
+
+  // Scroll through the article while it is being read.
+  const scroll = 120 * ease(prog(t, tWhat - .4, tWhere + .3)) + 210 * ease(prog(t, tWhere, tLinger + .5)) + 60 * ease(prog(t, tJust, tEnd));
+  content.style.transform = `translateY(${-scroll}px)`;
+  // Highlight what you read.
+  $('#p1 mark').style.backgroundSize = `${100 * ease(prog(t, tWhat, tRead + .7))}% 42%`;
+  $('#p1 mark').style.opacity = 1 - prog(t, tB, tB + .5) * .9;
+
+  // Ads collapse once Breezer is in.
+  const adK = ease(prog(t, tAds - .1, tAds + .65));
+  [['#ad1', 130], ['#ad2', 190]].forEach(([id, h], i) => {
+    const el = $(id), k = ease(prog(t, tAds - .1 + i * .18, tAds + .55 + i * .18));
+    el.style.height = h * (1 - k) + 'px'; el.style.margin = `${26 * (1 - k)}px 0`;
+    el.style.opacity = 1 - k; el.style.borderWidth = (2 * (1 - k)) + 'px';
+    el.style.filter = `brightness(${1 + .15 * Math.sin(t * 6 + i)})`;
+  });
+
+  // Cursor and the linger heat-map.
+  const step = $('#step4');
+  const stepY = step.offsetTop + 38 + 20 - scroll + 74;
+  const cx0 = [560, 820], cx1 = [300, 520], cx2 = [470, stepY + 18];
+  const m1 = ease(prog(t, 1.2, 2.6)), m2 = ease(prog(t, tWhere - .3, tLinger + .2));
+  let cxp = lerp(lerp(cx0[0], cx1[0], m1), cx2[0], m2), cyp = lerp(lerp(cx0[1], cx1[1], m1), cx2[1], m2);
+  const idle = prog(t, tJust, tEnd);
+  cxp += Math.sin(t * .9) * 20 * idle; cyp += Math.cos(t * .7) * 14 * idle;
+  cursor.style.left = cxp + 'px'; cursor.style.top = cyp + 'px';
+  cursor.style.opacity = prog(t, .9, 1.3);
+  const hk = ease(prog(t, tLinger - .1, tLinger + .9)) * (1 - ease(prog(t, tB, tB + .5)));
+  heat.style.opacity = hk * (.85 + .15 * Math.sin(t * 3));
+  heat.style.left = (cxp - 160) + 'px'; heat.style.top = (cyp - 150) + 'px';
+  heat.style.transform = `scale(${lerp(.4, 1.1, hk)})`;
+  $('#pageveil').style.background = `rgb(255 140 60 / ${.07 * prog(t, tWe, tNormal) * (1 - shieldOn)})`;
+
+  // Glows.
+  $('#glow').style.opacity = shieldOn * .5 * (1 - prog(t, tJust, tJust + 1.5) * .6) * (1 - endK) + endK * .55;
+  $('#warm').style.opacity = ease(prog(t, tJust - .2, tJust + 1.5)) * (1 - endK * .6);
+
+  // Tracker network.
+  net.clearRect(0, 0, 1080, 1920);
+  fx.clearRect(0, 0, 1080, 1920);
+  let snapped = 0;
+  const dim = lerp(1, .75, prog(t, tWe, tNormal));
+  nodes.forEach((n, i) => {
+    const born = easeOut(prog(t, n.born, n.born + .45));
+    if (born <= 0) return;
+    const after = t - n.snap;
+    if (after > 0) snapped++;
+    const dead = clamp(after / 1.4);
+    if (dead >= 1) return;
+    const wob = 6 * Math.sin(t * .8 + n.drift);
+    const push = after > 0 ? easeOut(clamp(after / 1.4)) * 140 : 0;
+    const dx = n.x - W / 2, dy = n.y - H / 2, dl = Math.hypot(dx, dy);
+    const [nx, ny] = P(c, n.x + dx / dl * push + wob, n.y + dy / dl * push + wob * .7);
+    const [tx, ty] = P(c, n.tx, n.ty);
+    const alive = after <= 0;
+    // Line from the page to the watcher.
+    const lineK = alive ? born : 1 - clamp(after / .22);
+    if (lineK > 0) {
+      net.beginPath();
+      const sx = lerp(nx, tx, lineK), sy = lerp(ny, ty, lineK);
+      const [mx, my] = curve(net, nx, ny, sx, sy, .12);
+      net.strokeStyle = `rgb(255 176 84 / ${.22 * dim * born})`; net.lineWidth = 1.6; net.stroke();
+      if (alive && born > .9) {
+        // Packets leaving the page.
+        for (let j = 0; j < 2; j++) {
+          const k = (t * .55 + n.ph + j * .5) % 1;
+          const [px, py] = qpt(sx, sy, mx, my, nx, ny, 1 - k);
+          net.fillStyle = `rgb(255 200 120 / ${.85 * dim})`; net.beginPath(); net.arc(px, py, 2.6, 0, 7); net.fill();
+        }
+      }
+    }
+    // The node.
+    const col = alive ? `255 176 84` : `150 150 160`;
+    const a = (alive ? dim : (1 - dead) * .8) * born;
+    const sz = n.size * c.s * (1 + .25 * Math.sin(t * 2.4 + n.ph * 9));
+    const g = net.createRadialGradient(nx, ny, 0, nx, ny, sz * 4.5);
+    g.addColorStop(0, `rgb(${col} / ${.55 * a})`); g.addColorStop(1, `rgb(${col} / 0)`);
+    net.fillStyle = g; net.beginPath(); net.arc(nx, ny, sz * 4.5, 0, 7); net.fill();
+    net.fillStyle = `rgb(${alive ? '255 226 180' : '190 190 200'} / ${a})`; net.beginPath(); net.arc(nx, ny, sz, 0, 7); net.fill();
+    if (n.label && alive) {
+      net.font = `500 ${Math.round(21 * c.s + 3)}px Geist`; net.fillStyle = `rgb(255 196 130 / ${.75 * a})`;
+      net.fillText(n.label, nx + sz + 10, ny + 7);
+    }
+    // Spark where the line was cut.
+    if (after > 0 && after < .35) {
+      const k = after / .35;
+      fx.strokeStyle = `rgb(170 176 255 / ${1 - k})`; fx.lineWidth = 2.5;
+      fx.beginPath(); fx.arc(tx, ty, 6 + k * 26, 0, 7); fx.stroke();
+    }
+  });
+
+  // Shockwave.
+  const sw = t - tB;
+  if (sw > 0 && sw < 1.3) {
+    const k = easeOut(sw / 1.3);
+    for (let j = 0; j < 3; j++) {
+      const rad = k * (1500 - j * 260);
+      fx.strokeStyle = `rgb(150 158 255 / ${(1 - k) * (.8 - j * .22)})`; fx.lineWidth = 30 * (1 - k) + 2;
+      fx.beginPath(); fx.ellipse(c.cx, c.cy, rad, rad * 1.12, 0, 0, 7); fx.stroke();
+    }
+  }
+  $('#flash').style.opacity = sw > 0 ? .45 * Math.exp(-sw * 7) : 0;
+
+  // Blocked arrivals bounce off the shield.
+  let arrived = 0;
+  shots.forEach(s => {
+    const [ex, ey] = edge(s.a);
+    const fly = .7, d = t - (s.hit - fly);
+    if (d < 0) return;
+    const far = [W / 2 + Math.cos(s.a) * 1500, H / 2 + Math.sin(s.a) * 1700];
+    if (t < s.hit) {
+      const k = easeIn(d / fly);
+      const [x, y] = P(c, lerp(far[0], ex, k), lerp(far[1], ey, k));
+      const [x0, y0] = P(c, lerp(far[0], ex, Math.max(0, k - .12)), lerp(far[1], ey, Math.max(0, k - .12)));
+      const g = fx.createLinearGradient(x0, y0, x, y);
+      g.addColorStop(0, 'rgb(255 160 70 / 0)'); g.addColorStop(1, 'rgb(255 190 110 / .95)');
+      fx.strokeStyle = g; fx.lineWidth = 7; fx.lineCap = 'round';
+      fx.fillStyle = 'rgb(255 220 160)'; fx.beginPath(); fx.arc(x, y, 6, 0, 7); fx.fill();
+      fx.beginPath(); fx.moveTo(x0, y0); fx.lineTo(x, y); fx.stroke();
+    } else {
+      arrived++;
+      const k = clamp((t - s.hit) / .5);
+      const [x, y] = P(c, ex, ey);
+      fx.strokeStyle = `rgb(170 178 255 / ${1 - k})`; fx.lineWidth = 6 * (1 - k) + .5;
+      fx.beginPath(); fx.arc(x, y, 10 + 90 * easeOut(k), 0, 7); fx.stroke();
+      const fl = fx.createRadialGradient(x, y, 0, x, y, 70); fl.addColorStop(0, `rgb(200 205 255 / ${(1 - k) * .9})`); fl.addColorStop(1, 'rgb(200 205 255 / 0)');
+      fx.fillStyle = fl; fx.beginPath(); fx.arc(x, y, 70, 0, 7); fx.fill();
+      const [bx, by] = P(c, ex + Math.cos(s.a) * 160 * easeOut(k), ey + Math.sin(s.a) * 160 * easeOut(k));
+      fx.fillStyle = `rgb(200 200 210 / ${(1 - k) * .8})`; fx.beginPath(); fx.arc(bx, by, 4, 0, 7); fx.fill();
+    }
+  });
+
+  // Toolbar shield counter.
+  const sh = $('#shield');
+  sh.style.opacity = shieldOn;
+  sh.style.transform = `scale(${lerp(.6, 1, spring(prog(t, tB, tB + 1), .6))})`;
+  $('#blockN').textContent = snapped + arrived;
+  $('#favicon').style.background = shieldOn > .5 ? '#c9bfac' : '#bfb6a4';
+
+  // Dossier.
+  const d = $('#dossier');
+  const dIn = easeOut(prog(t, tCrowd + .2, tCrowd + 1.0));
+  const dOut = ease(prog(t, tScoreE - .1, tScoreE + .7));
+  d.style.opacity = dIn * (1 - dOut);
+  d.style.transform = `translateY(${(1 - dIn) * -30 - dOut * 40}px) scale(${lerp(.97, 1, dIn)})`;
+  d.style.filter = `blur(${dOut * 16}px)`;
+  d.style.borderColor = shieldOn > 0 ? `rgb(${lerp(255, 120, shieldOn)} ${lerp(176, 126, shieldOn)} ${lerp(84, 255, shieldOn)} / .3)` : '';
+  const reveal = { device: tCrowd + .7, loc: tNotes - .2, read: tRead, linger: tLinger, stay: tHow, share: tNormal - .5 };
+  d.querySelectorAll('.row').forEach(row => {
+    const k = row.dataset.r, t0 = reveal[k];
+    const inK = easeOut(prog(t, t0, t0 + .45));
+    row.style.maxHeight = inK * 60 + 'px';
+    row.style.paddingTop = row.style.paddingBottom = inK * 8 + 'px';
+    row.style.borderTopWidth = inK > .05 ? '1px' : '0';
+    // "No profile": each value wipes to a dash.
+    const wipe = t > tProf + .08 * Object.keys(reveal).indexOf(k);
+    const v = row.querySelector('.v');
+    if (!v.dataset.orig) v.dataset.orig = v.textContent;
+    v.style.opacity = inK;
+    if (wipe) { v.textContent = '—'; v.style.color = '#6c6a66'; }
+    else { v.style.color = ''; if (k !== 'stay' && k !== 'share') v.textContent = v.dataset.orig; }
+  });
+  // Time on page counts fast, then freezes when Breezer arrives.
+  const tt = Math.min(t, tB);
+  const secs = t < tHow ? 0 : Math.floor(Math.min(47, (tt - tHow) * 40) + Math.max(0, tt - tHow - 1.2) * 1);
+  if (t <= tProf + .32) $('#stayV').textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+  // Shared with: stops at "No telemetry".
+  const tele = t > tTele;
+  if (t <= tProf + .4) {
+    $('#shareV').textContent = tele ? 'nobody' : '38 partners';
+    $('#shareV').style.color = tele ? '#9fa4ff' : '';
+  }
+  // Recording light.
+  const rec = $('#rec');
+  const stopped = t > tB;
+  rec.style.background = stopped ? '#6f6f78' : '#ff5b3a';
+  rec.style.boxShadow = stopped ? 'none' : `0 0 ${10 + 8 * Math.sin(t * 6)}px #ff5b3a`;
+  rec.style.opacity = stopped ? 1 : (Math.sin(t * 6) > -.3 ? 1 : .35);
+  $('#dlabel').textContent = stopped ? (t > tProf ? 'PROFILE · EMPTY' : 'PROFILE · BLOCKED') : 'PROFILE · RECORDING';
+  $('#dhead').style.color = stopped ? '#a7abff' : '';
+  // Ad value score climbs while it feels normal; drains on "Nobody keeping score".
+  const sc = 72 * ease(prog(t, tWe - .2, tNormal + .3)) * (1 - ease(prog(t, tScore, tScoreE)));
+  $('#scoreN').textContent = Math.round(sc);
+  $('#bar i').style.width = sc + '%';
+  $('#scoreN').style.color = t > tScore ? '#a7abff' : '';
+  $('#score').style.opacity = easeOut(prog(t, tWe - .3, tWe + .3));
+
+  // End card.
+  const e = $('#end');
+  e.style.opacity = endK;
+  const ik = prog(t, tEnd - .1, tEnd + .9);
+  $('#icon').style.transform = `scale(${lerp(.55, 1, spring(ik, .5))})`;
+  $('#icon').style.filter = `blur(${(1 - easeOut(ik)) * 10}px)`;
+  const wk = easeOut(prog(t, tEnd + .05, tEnd + .8));
+  $('#word').style.opacity = wk; $('#word').style.transform = `translateY(${(1 - wk) * 26}px)`;
+  $('#word').style.letterSpacing = `${lerp(.02, -.035, wk)}em`;
+  const tk = easeOut(prog(t, tBrowse - .05, tBrowse + .6));
+  $('#tag').style.opacity = tk; $('#tag').style.transform = `translateY(${(1 - tk) * 20}px)`;
+  $('#urlend').style.opacity = easeOut(prog(t, tBrowse + .8, tBrowse + 1.6));
+  // Fade to black at the very end.
+  $('#black').style.opacity = ease(prog(t, VO.duration - .5, VO.duration));
+
+  grainTick(t);
+  captions(t, tEnd - .1);
+};
+</script>
+</body>
+</html>
