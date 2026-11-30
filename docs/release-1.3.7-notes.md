@@ -60,6 +60,7 @@ These notes collect fixes for the patch after 1.3.6. The bundled update page kee
 
 - Keyboard users can mute and unmute tabs from the tab menu, and tabbing out of the space editor closes it.
 - Trackpad swipes between spaces ignore vertical scrolling.
+- Drag a tab near the top or bottom of the sidebar list to scroll to a folder or position out of view.
 
 ## Updates
 
