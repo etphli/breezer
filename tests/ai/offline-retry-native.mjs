@@ -106,6 +106,15 @@ try {
   assert.deepEqual(requests.filter(([, path]) => new URL(path, url('/')).pathname === '/submitted'), []);
   console.log('PASS: offline POST and GET form submissions had no retry action');
 
+  await page.goto(url('/before-view-source'));
+  await context.setOffline(true);
+  await assert.rejects(page.goto('view-source:' + url('/view-source')), /ERR_INTERNET_DISCONNECTED/);
+  await offlineError.waitFor();
+  assert.equal(await offlineError.textContent(), 'ERR_INTERNET_DISCONNECTED');
+  assert.equal(await retry.count(), 0);
+  assert.deepEqual(hits('/view-source'), []);
+  console.log('PASS: an offline view-source navigation had no retry action');
+
   await failOffline('/closed');
   await retry.waitFor();
   await page.close();
