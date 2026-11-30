@@ -121,7 +121,7 @@ function panelHarness() {
   const get = id => {
     if (!elements.has(id)) {
       const node = f.root();
-      Object.assign(node, { scrollTop: 25, scrollHeight: 500, clientHeight: 200, focus() {}, addEventListener(type, fn) { this[type] = fn; } });
+      Object.assign(node, { scrollTop: 25, scrollHeight: 500, clientHeight: 200, classList: { remove() {} }, focus() {}, addEventListener(type, fn) { this[type] = fn; } });
       elements.set(id, node);
     }
     return elements.get(id);
