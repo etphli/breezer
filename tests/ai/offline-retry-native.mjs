@@ -62,13 +62,17 @@ try {
 
   await failOffline('/stale');
   await retry.waitFor();
+  const button = await retry.boundingBox();
+  assert.ok(button, 'The stale click starts on a visible retry button');
   await context.setOffline(false);
   const next = page.goto(url('/pending'));
   await Promise.race([pending.promise, next]);
   // The old error document is still visible while the next response is held.
   // Click twice to exercise the browser's guard while the old controller lives.
-  await retry.click();
-  await retry.click();
+  const x = button.x + button.width / 2;
+  const y = button.y + button.height / 2;
+  await page.mouse.click(x, y);
+  await page.mouse.click(x, y);
   pendingResponse.end('<h1>New navigation</h1>');
   await next;
   await page.getByRole('heading', { name: 'New navigation' }).waitFor();
