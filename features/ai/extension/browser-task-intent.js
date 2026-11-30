@@ -63,7 +63,7 @@ const THEME_REVISION = /^(?:make it (?:a (?:little|bit) |slightly )?(?:darker|li
 // Viewing, linking or reusing an image that already exists is an ordinary chat
 // request. Generation would send only these words and return unrelated art.
 const EXISTING_IMAGE = /https?:\/\/|\b(?:on|from|in|of) (?:this|the current|my current) (?:web ?)?(?:page|tab|site|article|screen|screenshot|source)\b|\b(?:found|taken|sourced) (?:on|from) (?:the )?(?:web|internet)\b|\bfrom (?:the internet|google(?: images)?|wikipedia|wikimedia(?: commons)?)\b/;
-const DOCUMENT_CONTEXT = /\b(?:on|from|in|inside|of) (?:this|the|my|our)(?: current| open| attached| shared)? (?:pdf|document|file)\b/;
+const DOCUMENT_CONTEXT = /\b(?:on|from|in|inside|of) (?:this|the|my|our)(?: current| open| attached| shared)? (?:web ?)?(?:pdf|document|file)\b/;
 const PAGE_CONTEXT = /\b(?:(?:on|from|in|inside) (?:this|the|my|our)(?: current| open| attached)?|of (?:this|the current|my current)) (?:web ?)?(?:page|tab|site|article|screen|screenshot|source)\b/;
 
 export function detectBrowserTask(text, context = {}) {

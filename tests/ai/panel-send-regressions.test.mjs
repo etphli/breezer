@@ -75,14 +75,16 @@ test('O1: Escape inside an open native dialog closes only the dialog, not the ru
   assert.ok(h.posts.some(message => message.type === 'cancel'));
 });
 
-test('R1: Send carries the URL the page chip showed with the tab ID', async () => {
+test('A web document image request keeps the shared URL and tab ID in chat', async () => {
   const h = panelHarness();
   h.state.page = { tabId: 7, url: 'https://example.test/page', title: 'Example' };
   h.state.includeContext = true;
-  await h.start('Read this page');
+  await h.start('Find a picture of the chart in this web document');
   const chat = h.posts.find(message => message.type === 'chat');
   assert.equal(chat.tabId, 7);
   assert.equal(chat.pageUrl, 'https://example.test/page');
+  assert.equal(chat.includeContext, true);
+  assert.equal(chat.browserTask, undefined);
 });
 
 test('A PDF that replaced the web page the chip showed is not sent under the old chip', async () => {

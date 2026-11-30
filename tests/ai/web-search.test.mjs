@@ -302,6 +302,7 @@ test('only explicit public lookup requests switch from chat to search', () => {
   for (const input of ['Find pictures on this page', 'Look up that value in this article', 'Look up the invoice total in this PDF',
     'Show me an image of the chart in the PDF', 'Find a picture of the figure in my PDF',
     'Show me an image of the first page of my PDF', 'Find a picture of page two of our document',
+    'Find a picture of the chart in this web document',
     'Make an image of page two of my PDF',
     'Look up my invoice total', 'Show me an image of https://example.org/pic.png',
     'How does web search work?']) assert.equal(detect(input), '', input);
