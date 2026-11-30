@@ -69,7 +69,7 @@ for (const heading of document.querySelectorAll('.split')) {
 
 // Pictures blow in; definition rows rise one after another.
 for (const el of document.querySelectorAll('.frame, .wave, .install-step .plate')) el.classList.add('blow');
-document.querySelectorAll('.facts > div, .specs-row > div, .ticks li, .swatches > *').forEach((el) => {
+document.querySelectorAll('.facts > div, .specs-row > div, .ticks li').forEach((el) => {
   el.classList.add('rise');
   el.style.setProperty('--d', `${[...el.parentElement.children].filter((c) => c.classList.contains('rise')).indexOf(el) * 110}ms`);
 });
@@ -154,6 +154,8 @@ if (app) {
       for (const other of buttons) other.setAttribute('aria-pressed', String(other === button));
       const next = app.querySelector(`[data-view-img="${button.dataset.view}"]`);
       for (const img of app.querySelectorAll('[data-view-img]')) {
+        if (img === next) img.removeAttribute('aria-hidden');
+        else img.setAttribute('aria-hidden', 'true');
         img.classList.remove('entering', 'leaving');
         if (img.classList.contains('on') && img !== next) { img.classList.remove('on'); if (!calm()) img.classList.add('leaving'); }
       }
@@ -171,6 +173,7 @@ if (app) {
     const open = !app.classList.contains('ai-open');
     app.classList.toggle('ai-open', open);
     ai.setAttribute('aria-expanded', String(open));
+    document.getElementById('app-ai').setAttribute('aria-hidden', String(!open));
   });
   // Tilt toward the pointer, with a glare where it points.
   app.addEventListener('pointermove', (e) => {
@@ -282,6 +285,9 @@ const air = { refresh() {}, burst() {}, gust() {} };
 
 if (canvas && !calm()) {
   const ctx = canvas.getContext('2d');
+  const colorSample = document.createElement('canvas');
+  colorSample.width = colorSample.height = 1;
+  const sample = colorSample.getContext('2d', { willReadFrequently: true });
   let w = 0, h = 0, particles = [], sparks = [], tint = '236, 232, 220', surge = 0;
   air.refresh = () => {
     const probe = document.createElement('i');
@@ -289,10 +295,10 @@ if (canvas && !calm()) {
     document.body.append(probe);
     const rgb = getComputedStyle(probe).color;
     probe.remove();
-    // Convert whatever colour syntax the browser reports to r, g, b via the canvas.
-    ctx.fillStyle = '#000'; ctx.fillStyle = rgb;
-    const hex = ctx.fillStyle;
-    if (/^#[0-9a-f]{6}$/i.test(hex)) tint = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ');
+    // Reading the pixel converts OKLCH to the sRGB channels used by the particles.
+    sample.fillStyle = rgb;
+    sample.fillRect(0, 0, 1, 1);
+    tint = sample.getImageData(0, 0, 1, 1).data.slice(0, 3).join(', ');
   };
   air.gust = (strength = 1) => { surge = Math.max(surge, strength); };
   air.burst = (x, y, count = 40) => {

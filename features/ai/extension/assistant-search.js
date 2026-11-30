@@ -1,4 +1,5 @@
 import { maskSecrets } from './research-sources.js';
+import { localStorageChanges } from './storage-events.js';
 
 export const SEARCH_KEY = 'breezer.assistant.braveSearchKey';
 const MAX_RESPONSE = 512 * 1024;
@@ -125,11 +126,27 @@ export async function mountSearchSettings(api, doc) {
   const remove = doc.getElementById('brave-search-remove');
   const status = doc.getElementById('brave-search-status');
   let busy = false;
-  const read = async () => {
-    const saved = validSearchKey((await api.storage.local.get(SEARCH_KEY))[SEARCH_KEY]);
+  let revision = 0;
+  const paint = key => {
+    const saved = validSearchKey(key);
     status.textContent = saved ? 'API key saved on this device.' : 'No API key saved.';
-    remove.disabled = !saved;
+    remove.disabled = busy || !saved;
+    return saved;
   };
+  let saved = false;
+  const read = async () => {
+    const at = ++revision;
+    const values = await api.storage.local.get(SEARCH_KEY);
+    if (at === revision) saved = paint(values[SEARCH_KEY]);
+  };
+  const changes = localStorageChanges(api);
+  const onChange = updates => {
+    if (!Object.hasOwn(updates, SEARCH_KEY)) return;
+    revision++;
+    saved = paint(updates[SEARCH_KEY].newValue);
+  };
+  changes?.addListener(onChange);
+  doc.defaultView?.addEventListener('pagehide', () => changes?.removeListener(onChange), { once: true });
   const update = async key => {
     if (busy) return;
     if (key !== null && !validSearchKey(key)) {
@@ -145,9 +162,9 @@ export async function mountSearchSettings(api, doc) {
       await read();
     } catch {
       status.textContent = 'Couldn’t save the change. Try again.';
-      remove.disabled = false;
     } finally {
       busy = field.disabled = save.disabled = false;
+      remove.disabled = !saved;
     }
   };
   save.addEventListener('click', () => void update(field.value.trim()));

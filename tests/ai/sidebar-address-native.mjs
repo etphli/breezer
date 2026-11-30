@@ -110,8 +110,9 @@ try {
   };
   assert.equal(await evaluate(`document.querySelector('.sidebar-address-site').textContent`), 'Breezer Settings');
   await press('#sidebar-address');
-  await settings.waitForFunction(height => innerHeight < height - 15 && !document.hasFocus(), idle);
-  assert.equal(await evaluate('document.hasFocus()'), false, 'The embedded sidebar transfers focus to native chrome.');
+  assert.equal(await evaluate("document.activeElement.id"), 'sidebar-address', 'The address field takes focus inside the sidebar.');
+  const editingHeight = await settings.evaluate(() => innerHeight);
+  assert.ok(editingHeight > pinned + 15, `Editing the sidebar address leaves the top bar hidden (pinned ${pinned}px, editing ${editingHeight}px).`);
   await settings.locator('body').click({ position: { x: 420, y: 360 } });
   await settings.waitForFunction(height => innerHeight >= height - 2, idle);
 
@@ -140,7 +141,7 @@ try {
   await settings.waitForFunction(height => innerHeight >= height - 2, idle);
   await appearance({ alwaysShowTopBar: true });
   await pinnedToolbar();
-  console.log('PASS: the sidebar address leaves the saved top bar pin alone, and address entry and extensions reveal a hidden top bar.');
+  console.log('PASS: sidebar address entry leaves the saved top bar pin alone, and the extensions menu reveals a hidden top bar.');
 } finally {
   try { await context?.close(); } finally { await rm(profile, { recursive: true, force: true }); }
 }

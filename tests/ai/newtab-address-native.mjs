@@ -40,6 +40,12 @@ try {
   await input.waitFor();
   assert.equal(await page.evaluate(() => typeof chrome.breezerPrivate.queryOmnibox), 'function');
   const client = await context.newCDPSession(page);
+  // Playwright evaluation can leave transient user activation in the document.
+  const inactive = await client.send('Runtime.evaluate', {
+    expression: 'new Promise(resolve => { const until = performance.now() + 6500; const check = () => !navigator.userActivation.isActive || performance.now() >= until ? resolve(!navigator.userActivation.isActive) : setTimeout(check, 50); check(); })',
+    awaitPromise: true, returnByValue: true, userGesture: false,
+  });
+  assert.equal(inactive.result.value, true, 'The refusal check starts without transient user activation.');
   const denied = await client.send('Runtime.evaluate', {
     expression: 'chrome.breezerPrivate.openOmnibox({ text: ' + JSON.stringify(typed) + ' }).then(() => false, () => true)',
     awaitPromise: true, returnByValue: true, userGesture: false,
