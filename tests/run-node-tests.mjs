@@ -25,8 +25,9 @@ const suites = {
   ],
   pages: under('tests/ai', [
     'experiments-browser.test.mjs', 'newtab-address-browser.test.mjs', 'newtab-browser.test.mjs',
-    'visual-polish-browser.test.mjs', 'whats-new-browser.test.mjs',
+    'visual-polish-browser.test.mjs',
   ]),
+  'whats-new': under('tests/ai', ['whats-new-browser.test.mjs']),
   translation: under('tests/ai', ['translation-browser.test.mjs', 'translation-regressions.test.mjs']),
 };
 const browserFiles = Object.values(suites).flat();

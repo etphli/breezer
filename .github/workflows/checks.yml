@@ -37,6 +37,7 @@ jobs:
             features
             assets
             upstream
+            /upstream.lock.json
             docs/evidence/memory-20261102/native-transport-final-*.json
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v7.1.0
@@ -60,6 +61,7 @@ jobs:
             !/site/videos/
             !/docs/evidence/*
             /docs/evidence/memory-20261102/native-transport-final-*.json
+            /docs/evidence/memory-20261102/native-transport-summary.json
       - uses: actions/setup-python@v6
         with:
           python-version-file: upstream/helium-macos/helium-chromium/.python-version
@@ -85,7 +87,6 @@ jobs:
           python script/check_breezer_release.py
           python tests/update_queue_test.py
           python tests/build_tooling_test.py
-          python tests/windows/build_breezer_test.py
           python tests/ai_resources_test.py
           python tests/memory_package_test.py
           python -m unittest discover -s tests/ai -p '*_test.py'
@@ -188,15 +189,17 @@ jobs:
             !/advertising/
             !/site/videos/
             !/docs/evidence/
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
       - name: Verify Windows packaging, cleanup, and recovery
         run: |
           command -v ninja
+          python -m pip install "$(sed -n '/^pillow==/p' upstream/helium-macos/helium-chromium/.requirements.txt)"
           for test in tests/windows/*_test.py; do
-            # The packaging fixture shares the pinned Pillow install in tooling.
-            [[ "$test" != tests/windows/build_breezer_test.py ]] || continue
-            python3 "$test" -v
+            python "$test" -v
           done
-          python3 tests/windows_import_test.py
+          python tests/windows_import_test.py
       - name: Verify the PowerShell build counter
         shell: pwsh
         run: ./tests/windows/build-progress.test.ps1 -OutputDirectory $env:RUNNER_TEMP
@@ -208,7 +211,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [assistant, workspace, settings, pages, translation]
+        suite: [assistant, workspace, settings, pages, whats-new, translation]
     steps:
       - uses: actions/checkout@v6
         with:
