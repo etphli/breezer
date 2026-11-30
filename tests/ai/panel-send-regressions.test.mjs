@@ -94,7 +94,7 @@ test('A PDF that replaced the web page the chip showed is not sent under the old
   assert.equal(h.posts.some(message => message.type === 'chat'), false);
 });
 
-test('A PDF chip set by setPage sends the PDF URL so the worker can check the document', async () => {
+test('An image request about a shared PDF still sends its viewport and URL in chat', async () => {
   const h = panelHarness();
   h.chrome.breezerPrivate.isCurrentPdf = async () => true;
   h.chrome.breezerPrivate.captureCurrentPdfContext = async () => ({ isPdf: true, imageDataUrl: 'data:image/jpeg;base64,AA==' });
@@ -102,8 +102,9 @@ test('A PDF chip set by setPage sends the PDF URL so the worker can check the do
   for (let i = 0; i < 5; i++) await Promise.resolve();
   assert.equal(h.state.page?.pdf, true);
   h.state.includeContext = true;
-  await h.start('Summarize this PDF');
+  await h.start('Show me an image of the first page of my PDF');
   const chat = h.posts.find(message => message.type === 'chat');
   assert.ok(chat?.pdfView);
   assert.equal(chat.pageUrl, 'file:///Users/me/report.pdf');
+  assert.equal(chat.browserTask, undefined);
 });
