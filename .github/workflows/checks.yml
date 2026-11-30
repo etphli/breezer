@@ -149,6 +149,7 @@ jobs:
           python script/check_breezer_sync.py --reuse-cache
           python script/check_breezer_sidebar_frame.py
           python script/check_breezer_ai_ui.py
+          python script/check_breezer_offline_retry.py
           python script/check_breezer_passwords.py
           python tests/passwords_overlay_regressions_test.py
           python tests/mac_hover_card_default_test.py

@@ -32,6 +32,7 @@ PORTABLE_EXCLUSIONS = set(map(Path, (
 OVERLAY_SCRIPTS = (
     "script/apply_breezer_omnibox.py", "script/apply_breezer_workspace.py", "script/apply_breezer_ai_ui.py",
     "features/passwords/native-ui/apply.py", "script/apply_breezer_sync.py",
+    "script/apply_breezer_offline_retry.py",
 )
 OVERLAY_FILES = (
     "script/apply_breezer_ai.py", "script/apply_breezer_ai_windows_host.py", "script/apply_breezer_branding.py",

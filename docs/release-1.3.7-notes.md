@@ -10,6 +10,7 @@ These notes collect fixes for the patch after 1.3.6. The bundled update page kee
 - The sidebar address experiment lets you search and edit URLs in place. It shows the start of long addresses and hides the top bar during browsing.
 - Downloads appear above the space dock, where you can check progress, pause or resume transfers, and find completed files even with the top bar hidden.
 - Settings has a wider AI model selector with taller options and visible provider headings.
+- If a page fails to open while you're offline, use **Reload when you’re back online** on the error page to try it again.
 
 ## New Tab
 
