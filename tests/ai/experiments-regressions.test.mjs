@@ -8,9 +8,7 @@ import {
 import { ARTWORK_KEY, applyThemeColor } from '../../features/ai/extension/browser-theme.js';
 
 const html = readFileSync(new URL('../../features/ai/extension/workspace.html', import.meta.url), 'utf8');
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-function fakeApi({ getDelay = 0, setDelay = 0 } = {}) {
+function fakeApi() {
   const data = {};
   const listeners = [];
   const onChanged = { addListener: (fn) => listeners.push(fn), removeListener: (fn) => listeners.splice(listeners.indexOf(fn), 1) };
@@ -28,9 +26,8 @@ function fakeApi({ getDelay = 0, setDelay = 0 } = {}) {
     storage: { local, onChanged },
     runtime: {},
     breezerPrivate: {
-      async getAppearance() { if (getDelay) await delay(getDelay); return structuredClone(state.appearance); },
+      async getAppearance() { return structuredClone(state.appearance); },
       async setAppearance(patch) {
-        if (setDelay) await delay(setDelay);
         const { expectedThemeState, ...rest } = patch;
         state.appearance = { ...state.appearance, ...rest };
         return structuredClone(state.appearance);
@@ -53,27 +50,44 @@ test('Standard keeps a colour the person picked after a personality look', async
   assert.equal(state.appearance.theme, '#123456');
 });
 
-test('quick personality choices settle on the last one chosen', async () => {
+test('quick personality choices settle on the last one chosen', { timeout: 5000 }, async (t) => {
   const dom = createDom(html);
   Object.assign(globalThis, dom.globals);
   globalThis.window = dom.window;
-  const { api, data, state } = fakeApi({ getDelay: 5, setDelay: 20 });
+  const { api, data, state } = fakeApi();
+  const applying = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const saved = Promise.withResolvers();
+  const setAppearance = api.breezerPrivate.setAppearance;
+  const setStorage = api.storage.local.set;
+  api.breezerPrivate.setAppearance = async (patch) => {
+    if (patch.theme === PERSONALITIES.concise.seed) {
+      applying.resolve();
+      await release.promise;
+    }
+    return setAppearance(patch);
+  };
+  api.storage.local.set = async (values) => {
+    await setStorage(values);
+    if (values[EXPERIMENTS_KEY]?.personality === 'off') saved.resolve();
+  };
   const container = dom.document.createElement('div');
   dom.document.body.append(container);
   const ui = await mountExperimentSettings({ container, api });
+  t.after(() => { release.resolve(); ui.dispose(); });
   const radio = (id) => container.querySelector(`[role="radio"][data-value="${id}"]`);
   userClick(radio('concise'));
-  await delay(1);
+  await applying.promise;
   userClick(radio('off'));
   assert.equal(radio('off').getAttribute('aria-checked'), 'true', 'the latest choice shows at once');
-  await delay(300);
+  release.resolve();
+  await saved.promise;
   assert.equal((await readExperiments(api)).personality, 'off');
   assert.equal(data[EXPERIMENTS_KEY].personality, 'off');
   assert.equal(state.appearance.theme, 'mint', 'the earlier look is restored');
   assert.notEqual(state.appearance.theme, PERSONALITIES.concise.seed);
   assert.equal(radio('off').getAttribute('aria-checked'), 'true');
   assert.equal(radio('concise').getAttribute('aria-checked'), 'false');
-  ui.dispose();
 });
 
 test('Standard keeps a picked colour when the browser theme cannot be read', async () => {

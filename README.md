@@ -44,7 +44,18 @@ python3.10 -m venv .venv
 
 GitHub Actions runs the complete suite on Linux. One inherited test assumes Linux's `/bin/false` path, which is `/usr/bin/false` on this Mac. The test is preserved without skips or edits.
 
-Chromium itself is downloaded during a browser build. Its compiled browser tests require that build environment and have not been run here.
+Run Breezer's JavaScript unit and browser fixture suites separately:
+
+```sh
+node tests/run-node-tests.mjs unit
+npm ci --ignore-scripts --prefix tests/ai
+(cd tests/ai && npx playwright install chromium)
+node tests/run-node-tests.mjs workspace
+```
+
+Choose `assistant`, `workspace`, `settings`, `pages`, `whats-new`, or `translation` for the browser suite. Add `--list` to see its files. The workflow's manual dispatch can also run the translation fixture across Chromium's real worker idle deadline.
+
+Compiled Breezer browser tests and tests with live providers or signed packages need the corresponding build or test environment.
 
 ## Build Breezer
 

@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -20,8 +21,29 @@ PATHS = ('chrome/browser/mac/code_sign_clone_manager.mm',
          'chrome/browser/mac/BUILD.gn')
 
 
-@unittest.skipUnless(SOURCE, 'Set BREEZER_CLONE_SOURCE to the pinned prepared source')
 class OverlayTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if SOURCE:
+            cls.source = Path(SOURCE)
+            return
+        sys.path.insert(0, str(ROOT / 'script'))
+        from check_ai_overlay import prepare
+
+        directory = tempfile.TemporaryDirectory(prefix='breezer-clone-source-')
+        cls.addClassCleanup(directory.cleanup)
+        cls.source = Path(directory.name)
+        prepare(cls.source, wanted_paths=PATHS)
+        # The production overlay runs after Helium's domain substitutions.
+        core = ROOT / 'upstream/helium-macos/helium-chromium'
+        sys.path.insert(0, str(core / 'utils'))
+        from domain_substitution import apply_substitution
+
+        selected = set((core / 'domain_substitution.list').read_text().splitlines())
+        files = cls.source / 'domain_substitution.list'
+        files.write_text('\n'.join(sorted(selected.intersection(PATHS))) + '\n')
+        apply_substitution(core / 'domain_regex.list', files, cls.source, None)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='breezer-clone-overlay-test-')
         self.addCleanup(self.temp.cleanup)
@@ -29,7 +51,7 @@ class OverlayTest(unittest.TestCase):
         for name in PATHS:
             path = self.tree / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(Path(SOURCE) / name, path)
+            shutil.copyfile(self.source / name, path)
         pinned = json.loads((overlay.FOLDER / 'upstream.json').read_text())['source_sha256']
         sections = [part for part in re.split(r'(?=^--- a/)', (overlay.FOLDER / 'code-sign-clones.patch').read_text(), flags=re.M) if part]
         for name, section in zip(pinned, sections):

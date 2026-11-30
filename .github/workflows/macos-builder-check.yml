@@ -5,9 +5,20 @@ on:
   push:
     paths:
       - .github/workflows/macos-builder-check.yml
+      - features/storage/code-sign-clones/clone_session.h
+      - tests/code_sign_clone_sessions_test.cc
+  pull_request:
+    paths:
+      - .github/workflows/macos-builder-check.yml
+      - features/storage/code-sign-clones/clone_session.h
+      - tests/code_sign_clone_sessions_test.cc
 
 permissions:
   contents: read
+
+concurrency:
+  group: macos-builder-check-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   inspect:
@@ -26,3 +37,15 @@ jobs:
           sysctl -n hw.memsize
           xcode-select -p
           ls -d /Applications/Xcode*.app
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /features/storage/code-sign-clones/clone_session.h
+            /tests/code_sign_clone_sessions_test.cc
+      - name: Exercise clone sessions on APFS
+        run: |
+          xcrun clang++ -std=c++20 -Wall -Wextra -Werror -I . \
+            tests/code_sign_clone_sessions_test.cc -o "$RUNNER_TEMP/clone-session-test"
+          "$RUNNER_TEMP/clone-session-test"
