@@ -7,6 +7,7 @@ import { APPEARANCE_REV_KEY, TONES, TONE_NAMES, normalizeAppearance, validateApp
 import { SETUP_KEY, STEPS, normalizeSetup, saveSetup } from './setup-state.js';
 import { createPasswordActions } from './passwords.js';
 import { HAS_NATIVE_HELPER, PLATFORM } from './platform.js';
+import { mountBrowserControls } from './browser-settings.js';
 
 export const PROFILE_KEY = 'breezerProfile';
 // The import card in Settings; finishing setup covers what it explains.
@@ -22,8 +23,8 @@ const TOP_SLIDES = [
   { focus: 'toptabs', title: 'Your tabs stay across the top', body: 'Tabs work the way you’re used to. To get spaces and favorites later, switch to the sidebar in Settings under Layout.', keys: [['⌘ T', 'New tab'], ['⌘ ,', 'Open Settings']] },
 ];
 const AI_SLIDES = [
-  { focus: 'ai', title: 'Meet Breezer AI', body: 'Press ⌘K to open the assistant. Select Page + screenshot to share this tab, then ask for a summary or an answer.', keys: [['⌘ K', 'Open or close Breezer AI']] },
-  { focus: 'control', title: 'Let it help, on your terms', body: 'Turn on Browser control and Breezer AI can click, type and scroll in the current tab until you turn it off. It asks before buying, sending or deleting anything.', keys: [['esc', 'Stop a reply']] },
+  { focus: 'ai', title: 'Meet Breezer AI', body: 'Press ⌘K to open the assistant. Share the active page or use Sources to choose tabs for a comparison. You can ask for an excerpt right in the chat.', keys: [['⌘ K', 'Open or close Breezer AI']] },
+  { focus: 'control', title: 'Let it help, on your terms', body: 'Browser control lets Breezer AI click, type, and scroll in the active tab. Press Escape or turn off Browser control to take over.', keys: [['esc', 'Stop a reply']] },
 ];
 const WINDOWS_TOUR_KEYS = {
   '⌘ T': ['Ctrl+T', 'New tab'],
@@ -50,7 +51,7 @@ export function cleanName(value) {
 }
 
 const NEXT_LABELS = { welcome: 'Get started', organato: 'Continue', done: 'Start browsing' };
-const PROGRESS_LABELS = { welcome: 'Start', you: 'Name', layout: 'Tabs', theme: 'Color', import: 'Import', organato: 'Organato', tour: 'Tour', done: 'Done' };
+const PROGRESS_LABELS = { welcome: 'Start', you: 'Name', layout: 'Tabs', theme: 'Color', browsing: 'Browsing', import: 'Import', assistant: 'AI', organato: 'Organato', tour: 'Tour', done: 'Review' };
 const errorText = (error) => (error instanceof Error ? error.message : String(error || 'Something went wrong.'));
 
 export async function mountWelcome({ api, callBridge, loadAppearance, applyAppearance, darkQuery, doc = document }) {
@@ -58,8 +59,8 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
   const root = $('welcome');
   const mini = $('wl-mini');
   const passwords = createPasswordActions({ api });
-  const steps = HAS_NATIVE_HELPER ? STEPS : STEPS.filter((step) => step !== 'you' && step !== 'organato');
-  if (!HAS_NATIVE_HELPER) $('wl-welcome-description').textContent = 'Choose your tabs and color, then bring over your browser data.';
+  const steps = HAS_NATIVE_HELPER ? STEPS : STEPS.filter(step => !['you', 'assistant', 'organato'].includes(step));
+  if (!HAS_NATIVE_HELPER) $('wl-welcome-description').textContent = 'Choose your tab layout, color, and search engine, then bring over your browser data.';
   const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   doc.title = 'Welcome to Breezer';
   doc.body.classList.add('route-welcome');
@@ -88,6 +89,21 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
   let organatoConnected = false;
   // Organato is on unless the helper reports it was turned off.
   let organatoEnabled = true;
+  const browserControls = mountBrowserControls({ container: $('wl-browser-controls'), api, callBridge, setup: true });
+  void browserControls.ready.then(() => { $('wl-browser-fallback').hidden = browserControls.summary().length > 0; });
+  async function openBrowserSetting(url, error) {
+    const note = $('wl-browser-status');
+    note.hidden = true;
+    try { await api.tabs.create({ url }); }
+    catch {
+      note.textContent = error;
+      note.hidden = false;
+    }
+  }
+  $('wl-startup-pages').addEventListener('click', () => void openBrowserSetting(
+    'chrome://settings/onStartup', 'Couldn’t open startup settings. You can try again in Browser tools.'));
+  $('wl-default-browser').addEventListener('click', () => void openBrowserSetting(
+    'chrome://settings/defaultBrowser', 'Couldn’t open default browser settings. You can try again in Browser tools.'));
 
   // ------------------------------------------------------------ appearance
 
@@ -140,9 +156,6 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
   let writes = Promise.resolve();
   function write(field, value) {
     if (!available) return writes;
-    const previous = appearance;
-    appearance = { ...appearance, [field]: value };
-    renderAppearance();
     writes = writes.then(async () => {
       try {
         let result = await callBridge('setAppearance', validateAppearancePatch({ [field]: value }));
@@ -150,10 +163,9 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
         appearance = normalizeAppearance(result);
         await api.storage.local.set({ [APPEARANCE_REV_KEY]: Date.now() }).catch(() => {});
       } catch (failure) {
-        appearance = { ...previous };
+        renderAppearance();
         $('wl-bridge-note').textContent = `Couldn’t change that setting. ${errorText(failure)}`;
         $('wl-bridge-note').hidden = false;
-        renderAppearance();
         return;
       }
       renderAppearance();
@@ -370,6 +382,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
     const rows = [
       ['Tabs', appearance.layout === 'top' ? 'Across the top' : `Sidebar, ${{ expanded: 'expanded', compact: 'compact', autoHide: 'auto-hide' }[appearance.sidebarMode] ?? 'expanded'}`],
       ['Color', `${theme}, ${{ system: 'following your system', light: 'light', dark: 'dark' }[appearance.colorMode] ?? appearance.colorMode}`],
+      ...browserControls.summary(),
     ];
     if (HAS_NATIVE_HELPER) {
       rows.unshift(['Breezer AI calls you', savedName || 'No name']);
@@ -391,7 +404,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
     const item = doc.createElement('li');
     item.dataset.step = step;
     const label = doc.createElement('span');
-    label.className = 'sr-only';
+    label.className = 'wl-progress-label';
     label.textContent = PROGRESS_LABELS[step];
     item.append(label);
     return item;
@@ -422,6 +435,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
     const section = root.querySelector(`.wl-step[data-step="${step}"]`);
     if (direction) replay(section, direction > 0 ? 'wl-enter-next' : 'wl-enter-prev');
     mini.dataset.step = step;
+    mini.toggleAttribute('data-theme-preview', index >= steps.indexOf('theme'));
     if (step !== 'tour') delete mini.dataset.focus;
     if (step === 'tour') renderSlide();
     if (step === 'done') renderSummary();
@@ -431,7 +445,6 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
       else item.removeAttribute('aria-current');
     }
     $('wl-back').hidden = index === 0;
-    progress.hidden = step === 'tour';
     $('wl-progress-group').hidden = step === 'tour';
     $('wl-stage-count').textContent = `Step ${index + 1} of ${steps.length}`;
     updateNavigation();
@@ -448,7 +461,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
   async function finish({ skipped = false } = {}) {
     $('wl-next').disabled = true;
     $('wl-skip').disabled = true;
-    await writes;
+    await Promise.all([writes, browserControls.flush()]);
     try {
       setup = await saveSetup(local, { step: 'done', completed: true, skipped }, skipped ? {} : { [IMPORT_CARD_KEY]: { dismissed: true } });
     } catch (failure) {
@@ -481,6 +494,8 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
   async function advance() {
     const step = steps[index];
     if (step === 'you' && !(await saveName())) return;
+    if (step === 'browsing') await browserControls.flush();
+    if (step === 'theme' || step === 'layout') await writes;
     if (step === 'tour' && slide < tourSlides(appearance.layout).length - 1) {
       slide += 1;
       render(0, { focus: true });

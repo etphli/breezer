@@ -224,7 +224,9 @@ test('Lune draws a shaded moon whose shadow edge is a halftone stipple, in both 
   assert.doesNotMatch(newtab.slice(newtab.indexOf('/* Lune:')), /content: "[^"]/);
 });
 
-test('looks add no extension resources', async () => {
+test('extension resources fit the GRIT reservation', async () => {
   const files = (await readdir(extension, { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile());
-  assert.ok(files.length <= 64, `${files.length} extension resources, limit 64`);
+  const overlay = await readFile(new URL('../../script/apply_breezer_ai.py', import.meta.url), 'utf8');
+  const limit = Number(/^RESOURCE_LIMIT = (\d+)$/m.exec(overlay)?.[1]);
+  assert.ok(files.length <= limit, `${files.length} extension resources, limit ${limit}`);
 });

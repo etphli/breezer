@@ -1,5 +1,5 @@
 // Shared deterministic API fixture for Settings walkthroughs and visual coverage.
-export function installFixture({ colorMode, theme, initialLocal = {} }) {
+export function installFixture({ colorMode, theme, initialLocal = {}, browserPreferences = false }) {
   const load = (key, fallback) => JSON.parse(localStorage.getItem(key) || 'null') ?? fallback;
   const fx = { local: load('fx-local', initialLocal), appearance: load('fx-appearance', null), calls: [], ports: {}, listeners: [] };
   fx.context = { enabled: false, providerConsent: false, sites: [], habits: [], suggestions: [], retentionDays: 7 };
@@ -28,6 +28,7 @@ export function installFixture({ colorMode, theme, initialLocal = {} }) {
         for (const fn of fx.listeners) fn(structuredClone(changes), name);
       }, 0);
     },
+    async remove(key) { delete data[key]; save(); },
   });
   const event = () => { const list = []; return { list, addListener: (fn) => list.push(fn), removeListener() {} }; };
   window.chrome = {
@@ -73,4 +74,40 @@ export function installFixture({ colorMode, theme, initialLocal = {} }) {
       async setAppearance(patch) { fx.calls.push(['setAppearance', patch]); Object.assign(fx.appearance, patch); save(); return structuredClone(fx.appearance); },
     },
   };
+  if (browserPreferences) {
+    fx.nativePrefs = load('fx-native-prefs', {
+      'session.restore_on_startup': { type: 'NUMBER', value: 5 },
+      'download.prompt_for_download': { type: 'BOOLEAN', value: false },
+      'search.suggest_enabled': { type: 'BOOLEAN', value: false, enforcement: 'ENFORCED' },
+      'helium.global_privacy_control': { type: 'BOOLEAN', value: true },
+    });
+    fx.searchEngines = { engines: [{ id: 'g', name: 'Google' }, { id: 'd', name: 'DuckDuckGo' }], selected: load('fx-default-engine', 'g'), managed: false };
+    fx.zoom = 1;
+    const listeners = event();
+    const read = key => ({ ...fx.nativePrefs[key], key });
+    fx.setNativePref = (key, value) => {
+      fx.nativePrefs[key].value = value;
+      localStorage.setItem('fx-native-prefs', JSON.stringify(fx.nativePrefs));
+      for (const fn of listeners.list) fn([read(key)]);
+    };
+    Object.assign(chrome.breezerPrivate, {
+      async getSearchEngines() { return structuredClone(fx.searchEngines); },
+      async setSearchEngine(id) {
+        fx.searchEngines.selected = id;
+        localStorage.setItem('fx-default-engine', JSON.stringify(id));
+        return structuredClone(fx.searchEngines);
+      },
+    });
+    chrome.settingsPrivate = {
+      onPrefsChanged: listeners,
+      getPref(key, callback) { callback(read(key)); },
+      setPref(key, value, _page, callback) {
+        if (fx.failPreference === key) { callback(false); return; }
+        fx.setNativePref(key, value);
+        callback(true);
+      },
+      getDefaultZoom(callback) { callback(fx.zoom); },
+      setDefaultZoom(value, callback) { fx.zoom = value; callback(true); },
+    };
+  }
 }

@@ -16,11 +16,12 @@
     "favicon",
     "sessions",
     "search",
+    "settingsPrivate",
     "topSites",
     "alarms",
     "idle"
   ],
-  "host_permissions": ["https://breezer-browser.vercel.app/*"],
+  "host_permissions": ["https://breezer-browser.vercel.app/*", "https://api.search.brave.com/*"],
   "optional_host_permissions": ["http://localhost/*", "https://libretranslate.com/*"],
   "background": {
     "service_worker": "background.js",
@@ -73,7 +74,7 @@
   },
   "incognito": "not_allowed",
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; connect-src https://breezer-browser.vercel.app http://localhost:5000 https://libretranslate.com; frame-src https://www.openstreetmap.org"
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src https://breezer-browser.vercel.app https://api.search.brave.com http://localhost:5000 https://libretranslate.com; frame-src https://www.openstreetmap.org"
   },
   "chrome_url_overrides": {
     "newtab": "newtab.html"

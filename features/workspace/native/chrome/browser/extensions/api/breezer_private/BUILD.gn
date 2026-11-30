@@ -26,6 +26,7 @@ source_set("breezer_private") {
     "//chrome/browser/extensions",
     "//chrome/browser/omnibox",
     "//chrome/browser/profiles:profile",
+    "//chrome/browser/search_engines",
     "//chrome/browser/themes",
     "//chrome/browser/sync",
     "//components/sync/service",

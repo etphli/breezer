@@ -103,7 +103,7 @@ export function collectEntries(root, categories) {
       if (hiddenIn(row, page)) continue;
       const label = row.querySelector('.setting-label, label');
       if (!label) continue;
-      add({ kind: 'setting', title: ownText(label), description: clean(label.querySelector('small')?.textContent), currentValue: clean(row.querySelector('.segmented [aria-checked="true"]')?.textContent), terms: terms(row), target: row });
+      add({ kind: 'setting', title: ownText(label), description: clean(label.querySelector('small')?.textContent), currentValue: clean(row.querySelector('.segmented [aria-checked="true"], select option:checked')?.textContent), terms: terms(row), target: row });
     }
     // Actions and disclosures that are not inside a row, such as the password manager links.
     for (const item of page.querySelectorAll('button.text-button, summary, [data-search-item]')) {

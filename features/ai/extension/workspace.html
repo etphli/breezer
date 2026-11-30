@@ -294,10 +294,28 @@
           </section>
 
           <section class="settings-page" data-page="privacy" aria-label="Privacy" hidden>
+            <div id="browser-privacy-controls"></div>
             <div id="usage-settings" data-search-terms="privacy usage statistics telemetry analytics tracking data collection"></div>
           </section>
 
           <section class="settings-page" data-page="assistant" aria-label="Assistant" data-optional hidden>
+            <div id="assistant-search-settings" data-native-helper>
+              <section class="settings-section" aria-labelledby="assistant-search-heading" data-search-terms="web search news brave api key">
+                <h2 id="assistant-search-heading">Web search</h2>
+                <p class="section-note">Add a <a href="https://brave.com/search/api/" target="_blank" rel="noreferrer">Brave Search API key</a> to search the web and news from Breezer AI. When you select Web search in Tools, Breezer sends search queries to Brave.</p>
+                <div class="setting-group">
+                  <div class="key-field">
+                    <label for="brave-search-key">Brave Search API key</label>
+                    <div class="key-row">
+                      <input id="brave-search-key" class="text-input" type="password" maxlength="128" autocomplete="off" spellcheck="false" aria-describedby="brave-search-status">
+                      <button id="brave-search-save" class="button primary" type="button">Save key</button>
+                      <button id="brave-search-remove" class="button" type="button" disabled>Remove key</button>
+                    </div>
+                    <p id="brave-search-status" class="status-line" role="status" aria-live="polite"></p>
+                  </div>
+                </div>
+              </section>
+            </div>
             <section id="model-settings" class="settings-section" aria-labelledby="model-settings-heading" hidden>
               <h2 id="model-settings-heading">Model</h2>
               <div class="setting-group">
@@ -352,15 +370,17 @@
           </section>
 
           <section class="settings-page" data-page="browser" aria-label="Browser tools" hidden>
+            <div id="browser-controls"></div>
             <section class="settings-section" aria-labelledby="browser-heading">
-              <h2 id="browser-heading">Browsing</h2>
-              <p class="section-note">Opens in a new tab.</p>
+              <h2 id="browser-heading">Browser tools and advanced settings</h2>
+              <p class="section-note">These pages open in a new tab.</p>
               <ul class="link-list setting-group">
                 <li data-search-terms="page fonts zoom font size native theme"><button data-url="chrome://settings/appearance">Web page fonts and zoom</button><small>Fonts, default zoom and browser themes.</small></li>
                 <li data-search-terms="search engine google duckduckgo bing address bar"><button data-url="chrome://settings/search">Search engine</button><small>Choose search in the address bar.</small></li>
                 <li data-search-terms="startup restore session open pages"><button data-url="chrome://settings/onStartup">On startup</button><small>Restore tabs or choose startup pages.</small></li>
                 <li data-search-terms="languages spell check spelling"><button data-url="chrome://settings/languages">Languages</button><small>Choose languages and spell check.</small></li>
                 <li data-search-terms="accessibility captions focus highlight"><button data-url="chrome://settings/accessibility">Accessibility</button><small>Adjust captions, focus and reading aids.</small></li>
+                <li data-search-terms="default browser system web links"><button data-url="chrome://settings/defaultBrowser">Default browser</button><small>Choose whether links open in Breezer.</small></li>
               </ul>
             </section>
             <section class="settings-section" aria-labelledby="browser-privacy-heading">
@@ -368,6 +388,7 @@
               <ul class="link-list setting-group">
                 <li data-search-terms="privacy security cookies safe browsing https clear browsing data history cache"><button data-url="chrome://settings/privacy">Privacy and security</button><small>Cookies, Safe Browsing and stored data.</small></li>
                 <li data-search-terms="permissions camera microphone location notifications pop-ups javascript site settings"><button data-url="chrome://settings/content">Site permissions</button><small>Control camera, microphone, location and notifications.</small></li>
+                <li data-search-terms="history cookies cache delete clear browsing data"><button data-url="chrome://settings/clearBrowserData">Clear browsing data</button><small>Choose what to remove and the time range.</small></li>
                 <li data-search-terms="autofill addresses credit cards payment"><button data-url="chrome://settings/autofill">Addresses and payment methods</button><small>Manage saved addresses and payment cards.</small></li>
               </ul>
             </section>
@@ -383,6 +404,7 @@
               <h2 id="browser-system-heading">System and extensions</h2>
               <ul class="link-list setting-group">
                 <li data-search-terms="system proxy hardware acceleration background apps"><button data-url="chrome://settings/system">System</button><small>Background activity, graphics and proxy settings.</small></li>
+                <li data-search-terms="memory saver energy battery performance"><button data-url="chrome://settings/performance">Performance</button><small>Manage exceptions and energy settings.</small></li>
                 <li data-search-terms="reset restore defaults"><button data-url="chrome://settings/reset">Reset settings</button><small>Restore browser settings to their defaults.</small></li>
                 <li data-search-terms="about version build"><button data-url="chrome://settings/help">About Breezer</button><small>Version and build information.</small></li>
                 <li data-search-terms="keyboard shortcuts hotkeys extensions commands"><button data-url="chrome://extensions/shortcuts">Keyboard shortcuts</button><small>Choose shortcuts for extensions and Breezer commands.</small></li>
@@ -396,7 +418,7 @@
   <!-- First-run setup: workspace.html#/welcome. onboarding.js drives the steps. -->
   <main id="welcome" class="welcome" hidden>
     <header class="wl-top">
-      <div class="wl-brand"><img src="icon128.png" width="28" height="28" alt=""><span>Breezer</span></div>
+      <div class="wl-brand"><img src="icon128.png" width="30" height="30" alt=""><span>Breezer setup</span></div>
       <button id="wl-skip" class="button subtle" type="button">Skip setup</button>
     </header>
 
@@ -405,7 +427,12 @@
       <div class="wl-copy">
         <section class="wl-step" data-step="welcome" aria-labelledby="wl-h-welcome">
           <h1 id="wl-h-welcome" tabindex="-1">Welcome to Breezer</h1>
-          <p id="wl-welcome-description" class="wl-lede">Choose your name, tabs and color. Connect services now or later. Everything can be changed in Settings.</p>
+          <p id="wl-welcome-description" class="wl-lede">Make Breezer feel like your browser. Pick a tab layout and search engine, bring over your data, and try a quick tour.</p>
+          <ul class="wl-overview">
+            <li><strong>Make it yours</strong><span>Choose where your tabs go and how Breezer looks.</span></li>
+            <li><strong>Bring what you need</strong><span>Import bookmarks, history, and saved passwords.</span></li>
+            <li><strong>Get to know Breezer</strong><span>Learn the sidebar, spaces, and Breezer AI.</span></li>
+          </ul>
         </section>
 
         <section class="wl-step" data-step="you" aria-labelledby="wl-h-you" hidden>
@@ -445,11 +472,11 @@
 
         <section class="wl-step" data-step="theme" aria-labelledby="wl-h-theme" hidden>
           <h1 id="wl-h-theme" tabindex="-1">Pick a color for Breezer</h1>
-          <p class="wl-lede">It colors the sidebar, the assistant, Settings and new tabs. This page changes as you choose.</p>
+          <p class="wl-lede">Choose a color for the browser, Settings, and the assistant. The preview updates as you go.</p>
           <div id="wl-swatches" class="wl-swatches" role="radiogroup" aria-labelledby="wl-h-theme" data-field="theme"></div>
           <div class="setting-row wl-row">
             <label class="setting-label" for="wl-custom-color">Custom color<small>Breezer builds a matching light and dark theme.</small></label>
-            <span class="wl-custom"><input id="wl-custom-color" type="color" value="#23866b"><button id="wl-custom-apply" class="button" type="button">Apply color</button></span>
+            <span class="wl-custom"><input id="wl-custom-color" type="color" value="#365cc4"><button id="wl-custom-apply" class="button" type="button">Apply color</button></span>
           </div>
           <div class="setting-row wl-row">
             <div class="setting-label"><span id="wl-mode-label">Color mode</span><small>Choose light, dark, or match your device.</small></div>
@@ -459,6 +486,19 @@
               <button type="button" role="radio" data-value="dark">Dark</button>
             </div>
           </div>
+        </section>
+
+        <section class="wl-step" data-step="browsing" aria-labelledby="wl-h-browsing" hidden>
+          <h1 id="wl-h-browsing" tabindex="-1">Set up search and startup</h1>
+          <p class="wl-lede">Choose how you search and what you see when you open Breezer.</p>
+          <div id="wl-browser-controls" class="wl-browser-controls"></div>
+          <p id="wl-browser-fallback" class="field-note" hidden>Use Browser preferences in Settings to choose your search engine or startup pages.</p>
+          <p class="field-note"><button id="wl-startup-pages" class="button" type="button">Manage startup pages</button></p>
+          <div class="wl-path wl-system-default">
+            <div><h2>Open links in Breezer</h2><p>Set Breezer as your device’s default browser.</p></div>
+            <button id="wl-default-browser" class="button" type="button">Open default browser settings</button>
+          </div>
+          <p id="wl-browser-status" class="field-error" role="alert" hidden></p>
         </section>
 
         <section class="wl-step" data-step="import" aria-labelledby="wl-h-import" hidden>
@@ -483,6 +523,17 @@
           </div>
           <p id="wl-import-status" class="status-line" role="status" aria-live="polite"></p>
           <p id="wl-import-error" class="field-error" role="alert" hidden></p>
+        </section>
+
+        <section class="wl-step" data-step="assistant" aria-labelledby="wl-h-assistant" hidden>
+          <h1 id="wl-h-assistant" tabindex="-1">Get to know Breezer AI</h1>
+          <p class="wl-lede">Connect a Codex or Claude account from the AI sidebar to start chatting.</p>
+          <ul class="wl-overview">
+            <li><strong>Share a page or selected tabs</strong><span>Use the page chip or Sources when you want an answer based on your tabs.</span></li>
+            <li><strong>Search the web</strong><span>Add a Brave Search API key in Assistant settings, then choose Search web and news from Tools.</span></li>
+            <li><strong>Choose what stays on this device</strong><span>Local activity memory is optional. Manage it in Assistant settings.</span></li>
+          </ul>
+          <a class="button" href="#/settings/assistant" target="_blank" rel="noopener">Open Assistant settings</a>
         </section>
 
         <section class="wl-step" data-step="organato" aria-labelledby="wl-h-organato" hidden>
@@ -521,6 +572,7 @@
           <h1 id="wl-h-done" tabindex="-1">You’re all set</h1>
           <p class="wl-lede">Here’s how Breezer is set up. Settings has everything else, and the setup guide is there if you want to run this again.</p>
           <dl id="wl-summary" class="wl-summary"></dl>
+          <a class="button subtle wl-review-link" href="#/settings" target="_blank" rel="noopener">Review all settings</a>
         </section>
       </div>
 
@@ -529,24 +581,24 @@
           <div class="mini-top">
             <span class="mini-lights"><i></i><i></i><i></i></span>
             <span class="mini-tabs"><i class="on"></i><i></i><i></i></span>
-            <span class="mini-url"></span>
+            <span class="mini-url">Search or enter address</span>
           </div>
           <div class="mini-marks"><i></i><i></i><i></i><i></i><i></i></div>
           <div class="mini-body">
             <div class="mini-side">
               <div class="mini-favs"><i></i><i></i><i></i><i></i></div>
-              <div class="mini-new"><b>+</b><span></span></div>
-              <div class="mini-rows"><i></i><i class="on"></i><i></i><i></i></div>
+              <div class="mini-new"><b>+</b><span>New Tab</span></div>
+              <div class="mini-rows"><i>Reading list</i><i class="on">New Tab</i><i>Notes</i><i>Weekend</i></div>
               <div class="mini-dock"><span class="mini-dots"><i class="on"></i><i></i><i></i></span><span class="mini-gear"></span></div>
             </div>
             <div class="mini-page">
-              <div class="mini-hero"></div>
+              <div class="mini-hero"><img src="icon128.png" width="32" height="32" alt=""><span>New Tab</span></div>
               <div class="mini-lines"><i></i><i></i><i></i></div>
               <div class="mini-deadlines"><span><b></b>Essay draft</span><span><b></b>Chem quiz</span><span><b></b>Lab report</span></div>
             </div>
             <div class="mini-ai">
               <p class="mini-greet">What are we working on<span id="wl-mini-name"></span>?</p>
-              <div class="mini-chip">✓ Page + screenshot</div>
+              <div class="mini-chip">Sources</div>
               <div class="mini-compose"><span></span><i></i></div>
               <div class="mini-control"><span><svg viewBox="0 0 24 24"><path d="m5 3 14 10-7 1-3 7Z"/></svg></span>Browser control</div>
             </div>

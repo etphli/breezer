@@ -860,6 +860,27 @@ try {
   await studio.getByText('A dark purple palette.', { exact: true }).waitFor();
   await studio.getByText('Blackberry', { exact: true }).waitFor();
   await studio.waitForFunction(id => window.sent.some(message => message.type === 'turn-saved' && message.id === id), resumed.id);
+  await studio.getByRole('button', { name: 'Browser tools' }).click();
+  await studio.getByRole('button', { name: 'Search web and news' }).click();
+  await studio.getByLabel('Message Breezer').fill('Find the tower opening hours.');
+  await studio.getByRole('button', { name: 'Send message', exact: true }).click();
+  const search = await studio.evaluate(() => window.sent.findLast(message => message.type === 'chat'));
+  assert.equal(search.browserTask, 'search');
+  assert.equal(search.includeContext, false);
+  assert.equal(search.history, undefined);
+  assert.equal(search.profile, undefined);
+  await studio.evaluate(id => {
+    const source = { title: 'Tower visitor information', url: 'https://example.com/tower' };
+    window.emit({ type: 'delta', id, text: 'The tower opens at 9 am [W1].' });
+    window.emit({ type: 'complete', id, citations: [{ ...source, sourceId: 'W1' }], previews: [{ ...source, kind: 'web', text: 'Last entry is at 4:30 pm.' }] });
+  }, search.id);
+  assert.equal(await studio.getByRole('link', { name: 'Source 1' }).getAttribute('href'), 'https://example.com/tower');
+  const preview = studio.locator('.source-preview');
+  await preview.locator('summary').click();
+  await preview.getByText('Last entry is at 4:30 pm.').waitFor();
+  assert.equal(await preview.getByRole('link', { name: 'Open in a new tab' }).getAttribute('href'), 'https://example.com/tower');
+  await preview.getByRole('link', { name: 'Open in a new tab' }).scrollIntoViewIfNeeded();
+  await studio.screenshot({ path: `${evidence}/sidebar-web-search-preview.png` });
   await studio.close();
   const draft = await browser.newPage({ viewport: { width: 380, height: 680 }, colorScheme: 'dark' });
   const draftOrigin = `http://127.0.0.1:${server.address().port}`;

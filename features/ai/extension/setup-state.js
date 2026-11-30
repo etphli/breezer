@@ -3,7 +3,7 @@
 // themselves live in their usual places (native appearance, breezerProfile, Keychain).
 export const SETUP_KEY = 'breezer.setup.v1';
 export const SETUP_PATH = 'workspace.html#/welcome';
-export const STEPS = Object.freeze(['welcome', 'you', 'layout', 'theme', 'import', 'organato', 'tour', 'done']);
+export const STEPS = Object.freeze(['welcome', 'you', 'layout', 'theme', 'browsing', 'import', 'assistant', 'organato', 'tour', 'done']);
 
 export function normalizeSetup(raw) {
   const value = raw && typeof raw === 'object' ? raw : {};

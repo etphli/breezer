@@ -37,9 +37,9 @@ test('settings categories, search, Other and narrow layout work in a real browse
   const base = `http://127.0.0.1:${server.address().port}/workspace.html`;
   const browser = await chromium.launch({ executablePath, headless: true });
   const errors = [];
-  const open = async ({ hash = '#/settings', colorMode = 'light', theme = 'mint', width = 1200, height = 860, reducedMotion = 'no-preference', initialLocal = {}, delayTranslation = false } = {}) => {
+  const open = async ({ hash = '#/settings', colorMode = 'light', theme = 'mint', width = 1200, height = 860, reducedMotion = 'no-preference', initialLocal = {}, delayTranslation = false, browserPreferences = false } = {}) => {
     const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, colorScheme: colorMode, reducedMotion });
-    await context.addInitScript(installFixture, { colorMode, theme, initialLocal });
+    await context.addInitScript(installFixture, { colorMode, theme, initialLocal, browserPreferences });
     const page = await context.newPage();
     page.on('pageerror', (error) => errors.push(error.message));
     page.on('console', (message) => { if (message.type() === 'error' && !message.location().url.endsWith('/favicon.ico')) errors.push(`${message.text()} ${message.location().url}`); });
@@ -55,6 +55,44 @@ test('settings categories, search, Other and narrow layout work in a real browse
   const current = (page) => page.locator('.nav-item[aria-current="page"]').innerText();
   const visiblePages = (page) => page.locator('.settings-page:not([hidden])').evaluateAll((nodes) => nodes.map((node) => node.dataset.page));
   try {
+    const preferences = await open({ browserPreferences: true, theme: 'tide' });
+    await preferences.getByRole('link', { name: 'Browser tools', exact: true }).click();
+    const engine = preferences.getByRole('combobox', { name: 'Default search engine' });
+    await engine.selectOption('d');
+    await preferences.waitForFunction(() => fx.searchEngines.selected === 'd');
+    await preferences.getByRole('combobox', { name: 'Default page zoom' }).selectOption('67');
+    await preferences.waitForFunction(() => fx.zoom === 2 / 3);
+    assert.equal(await preferences.getByRole('checkbox', { name: 'Search suggestions' }).isDisabled(), true);
+    const startup = preferences.getByRole('combobox', { name: 'On startup' });
+    await startup.selectOption('1');
+    await preferences.waitForFunction(() => fx.nativePrefs['session.restore_on_startup'].value === 1);
+    const download = preferences.getByRole('checkbox', { name: 'Ask where to save downloads' });
+    await download.check();
+    await preferences.waitForFunction(() => fx.nativePrefs['download.prompt_for_download'].value === true);
+    await preferences.evaluate(() => fx.setNativePref('download.prompt_for_download', false));
+    await preferences.waitForFunction(() => !document.querySelector('#download-prompt_for_download').checked);
+    await preferences.screenshot({ path: join(evidence, 'settings-browser-preferences.png') });
+    await preferences.evaluate(() => { fx.failPreference = 'download.prompt_for_download'; });
+    await download.click();
+    await preferences.getByText('Couldn’t save this setting.', { exact: true }).waitFor();
+    assert.equal(await download.isChecked(), false);
+    await preferences.reload();
+    await engine.locator('option:checked').filter({ hasText: 'DuckDuckGo' }).waitFor({ state: 'attached' });
+    assert.equal(await startup.inputValue(), '1');
+    await preferences.locator('#settings-search').fill('default search engine');
+    await preferences.getByRole('option', { name: /Default search engine.*DuckDuckGo/ }).waitFor();
+    await preferences.keyboard.press('Enter');
+    assert.equal(await engine.evaluate(node => node === document.activeElement), true);
+    await preferences.getByRole('link', { name: 'Assistant', exact: true }).click();
+    const key = preferences.locator('#brave-search-key');
+    await key.fill('FixtureSearchKey0123456');
+    await preferences.getByRole('button', { name: 'Save key' }).click();
+    await preferences.getByText('API key saved on this device.', { exact: true }).waitFor();
+    assert.equal(await key.inputValue(), '');
+    await preferences.getByRole('button', { name: 'Remove key' }).click();
+    await preferences.locator('#brave-search-status', { hasText: 'No API key saved.' }).waitFor();
+    await preferences.context().close();
+
     const loading = await open({ delayTranslation: true });
     await loading.locator('#settings-search').fill('translation provider');
     await loading.locator('#settings-results .result-title').filter({ hasText: /^Translation provider$/ }).waitFor();

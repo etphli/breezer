@@ -94,6 +94,7 @@ function createDashboardCache({ now = Date.now, maximumBytes = 1024 * 1024 } = {
 return createDashboardCache;
 })();
 import { prepareResearch, researchSelection } from './research-policy.js';
+import { SEARCH_KEY, searchPublicWeb, sourceExcerpt, validSearchKey } from './assistant-search.js';
 import { validGeneratedImage } from './reply-widgets.js';
 import { installReleaseNotes } from './release-notes.js';
 import { installWorkspaceSync } from './workspace-sync.js';
@@ -543,8 +544,10 @@ export function installBackground(api) {
       id: `${run.id}-reply`, role: 'assistant', unread: true,
       text: run.text || (terminal.type === 'error' ? 'The reply ended before it finished.' : terminal.cancelled ? 'Stopped.'
         : terminal.themeProposal ? 'Theme ready to preview.' : terminal.generatedImage ? 'Image created.'
-          : run.statsSummary ? 'Browser stats measured.' : 'The provider returned no response.'),
+          : run.statsSummary ? 'Browser stats measured.' : terminal.previews ? 'Source previews' : 'The provider returned no response.'),
       ...(run.statsSummary ? { stats: run.statsSummary } : {}),
+      ...(terminal.previews ? { previews: terminal.previews } : {}),
+      ...(terminal.citations ? { citations: terminal.citations } : {}),
       ...(terminal.generatedImage ? { generatedImage: terminal.generatedImage } : {}),
       ...(terminal.themeProposal ? { themeProposal: { name, theme, colorMode, ...(html === undefined ? {} : { html }), ...(terminal.themeImage ? { image: terminal.themeImage } : {}) } } : {}),
     };
@@ -552,6 +555,7 @@ export function installBackground(api) {
   };
   const endRun = (run, terminal) => {
     runs.delete(run.key);
+    run.search?.controller.abort();
     let saved;
     if (!run.control) {
       // Keep a completed turn until the panel confirms its transcript was saved.
@@ -599,6 +603,31 @@ export function installBackground(api) {
   const ensureActive = run => {
     if (!current(run)) throw new Error('Request stopped.');
   };
+  const runSearch = async (run, kind, args) => {
+    const search = run.search;
+    if (!search || search.requests >= 3) throw new Error('Web search is off or has reached its three-search limit for this reply.');
+    search.requests++;
+    const results = await searchPublicWeb({ key: search.key, kind, query: args?.query, freshness: args?.freshness, signal: search.controller.signal });
+    ensureActive(run);
+    return { results: results.map(result => {
+      let source = search.results.find(item => item.url === result.url &&
+        item.kind === result.kind && item.text === result.text && item.title === result.title);
+      if (!source) {
+        source = { ...result, sourceId: `W${search.results.length + 1}` };
+        search.results.push(source);
+      }
+      return source;
+    }) };
+  };
+  const stagePreview = (run, args) => {
+    const source = (run.search?.results ?? run.tabSources)?.find(item => item.sourceId === args?.sourceId && typeof item.text === 'string');
+    if (!source) throw new Error('Use an available search result or selected tab ID from this request.');
+    run.previews ??= new Map();
+    if (run.previews.size >= 3 && !run.previews.has(source.sourceId)) throw new Error('This reply already has three previews.');
+    const { text } = sourceExcerpt(source.text, args.focus);
+    run.previews.set(source.sourceId, { title: source.title, url: source.url, kind: source.kind ?? 'tab', text });
+    return { staged: source.sourceId };
+  };
   const currentPage = async panel => {
     const [tab] = await api.tabs.query({ active: true, ...(panel.windowId === undefined ? { currentWindow: true } : { windowId: panel.windowId }) });
     await tools.verifyGrant(tab);
@@ -638,7 +667,19 @@ export function installBackground(api) {
           try {
             ensureActive(run);
             if (typeof message.requestId !== 'string' || message.requestId.length > 200) throw new Error('Invalid browser tool request.');
-            if (message.name === 'browser_stats') {
+            if (message.name === 'web_search' || message.name === 'news_search') {
+              response.result = await runSearch(run, message.name === 'news_search' ? 'news' : 'web', message.args);
+            } else if (message.name === 'preview_source') {
+              response.result = stagePreview(run, message.args);
+            } else if (message.name === 'find_in_tabs') {
+              const { phrase } = message.args || {};
+              if (!run.tabSources || typeof phrase !== 'string' || !phrase.trim() || phrase.length > 120) throw new Error('Enter a phrase to search the selected tabs.');
+              response.result = { matches: run.tabSources.flatMap(source => {
+                if (source.status !== 'available') return [];
+                const { text, match } = sourceExcerpt(source.text, phrase);
+                return match ? [{ sourceId: source.sourceId, text }] : [];
+              }) };
+            } else if (message.name === 'browser_stats') {
               if (run.browserTask !== 'stats') throw new Error('Browser stats are off for this request.');
               response.result = run.stats;
             } else if (message.name === 'browser_propose_theme') {
@@ -677,6 +718,10 @@ export function installBackground(api) {
           terminal = ordinaryResponse;
         }
         if (message.type === 'complete' && !message.cancelled) {
+          if (run.previews?.size) terminal = { ...terminal, previews: [...run.previews.values()] };
+          if (run.search?.results.length) {
+            terminal = { ...terminal, citations: run.search.results.map(({ sourceId, title, url }) => ({ sourceId, title, url })) };
+          }
           if (run.themeProposal) terminal = { ...message, themeProposal: run.themeProposal };
           else if (run.browserTask === 'theme') terminal = { type: 'error', id: run.id, source: 'theme', error: 'The model did not create a theme preview. Try again or choose another model.' };
         }
@@ -710,7 +755,8 @@ export function installBackground(api) {
         || browserTask !== undefined || message.researchSources !== undefined)) {
       throw new Error('Invalid PDF viewport. Open the PDF and send again.');
     }
-    if (browserTask !== undefined && (!['stats', 'theme', 'image'].includes(browserTask) || message.control === true || message.includeContext === true || message.researchSources !== undefined)) throw new Error('This request requires page access and research to be off.');
+    if (browserTask !== undefined && (!['stats', 'theme', 'image', 'search'].includes(browserTask) || message.control === true || message.includeContext === true || message.researchSources !== undefined)) throw new Error('This request requires page access and research to be off.');
+    if (browserTask === 'search' && message.attachments?.length) throw new Error('Remove the attachments before searching the web.');
     if (browserTask === 'image' && (message.provider !== 'codex' || !/^gpt-/i.test(message.model)
         || message.message.length > 4_000 || message.attachments?.length || message.history?.length)) {
       throw new Error('Image generation requires a GPT model and a text prompt of up to 4,000 characters.');
@@ -730,6 +776,15 @@ export function installBackground(api) {
     runs.set(run.key, run);
     try {
       let context, researchSources;
+      if (browserTask === 'search') {
+        const key = (await api.storage.local.get(SEARCH_KEY))[SEARCH_KEY];
+        ensureActive(run);
+        if (!validSearchKey(key)) {
+          await cancel(run, 'Add a Brave Search API key in Settings under Assistant.', 'search-settings');
+          return;
+        }
+        run.search = { key, requests: 0, controller: new AbortController(), results: [] };
+      }
       if (browserTask === 'stats') {
         let windowId = panel.windowId;
         if (panel.fullChat) {
@@ -754,6 +809,7 @@ export function installBackground(api) {
         ensureActive(run);
         if (draft.invalidated) throw new Error('A source changed during capture. Select sources and send again.');
         if (!researchSources.some(source => source.status === 'available' && source.text)) throw new Error('No source text is available. Select loaded tabs and try again.');
+        run.tabSources = researchSources;
         run.user.sourceMetadata = researchSources.map(({ text, ...source }) => source);
       }
       if (pdfView) {
@@ -797,8 +853,8 @@ export function installBackground(api) {
         type: 'chat', id: run.id, provider: message.provider, model: message.model,
         ...(message.reasoning !== undefined ? { reasoning: message.reasoning } : {}),
         ...(message.provider === 'codex' && message.speed !== undefined ? { speed: message.speed } : {}),
-        message: message.message, attachments: message.attachments, history,
-        profile,
+        message: message.message,
+        ...(run.search ? {} : { attachments: message.attachments, history, profile }),
         ...(researchSources ? { researchSources } : {}),
         ...(browserTask ? { browserTask } : {}),
         context, includeContext: message.includeContext === true || run.control, control: run.control,
