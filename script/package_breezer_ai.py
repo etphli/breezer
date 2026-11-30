@@ -128,10 +128,11 @@ def verify_memory_host(app, packet):
 def arm64_macos_executable(data):
     if len(data) < 32:
         return False
-    magic, cpu, _, kind, count, command_bytes, _, _ = struct.unpack_from("<8I", data)
+    magic, cpu, subtype, kind, count, command_bytes, _, _ = struct.unpack_from("<8I", data)
     end = 32 + command_bytes
     # MH_MAGIC_64, CPU_TYPE_ARM64, and MH_EXECUTE.
-    if (magic, cpu, kind) != (0xFEEDFACF, 0x0100000C, 2) or end > len(data) or count > command_bytes // 8:
+    if ((magic, cpu, kind) != (0xFEEDFACF, 0x0100000C, 2) or subtype not in (0, 1)
+            or end > len(data) or count > command_bytes // 8):
         return False
     offset = 32
     macos = False
@@ -149,7 +150,10 @@ def arm64_macos_executable(data):
             file_offset, file_size = struct.unpack_from("<2Q", data, offset + 40)
             if file_offset + file_size > len(data):
                 return False
-            if data[offset + 8:offset + 24].rstrip(b"\0") == b"__TEXT" and file_offset == 0:
+            protections = struct.unpack_from("<2I", data, offset + 56)
+            # Both maximum and initial VM protection must allow execution.
+            if (data[offset + 8:offset + 24].rstrip(b"\0") == b"__TEXT"
+                    and file_offset == 0 and all(mode & 4 for mode in protections)):
                 text_end = file_size
         elif command == 0x32 and size >= 24:  # LC_BUILD_VERSION
             macos = struct.unpack_from("<I", data, offset + 8)[0] == 1

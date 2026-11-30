@@ -76,6 +76,8 @@ class RuntimePackagingTests(unittest.TestCase):
             "truncated header": executable[:8],
             "truncated segment": executable[:-1],
             "dylib": executable[:12] + struct.pack("<I", 6) + executable[16:],
+            "unsupported subtype": executable[:8] + struct.pack("<I", 0x100) + executable[12:],
+            "non-executable text": header + text[:56] + struct.pack("<2I", 1, 1) + text[64:] + macos + main + payload,
             "iOS": header + text + struct.pack("<6I", 0x32, 24, 2, 0, 0, 0) + main + payload,
         }.items():
             with self.subTest(label=label):

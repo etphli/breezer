@@ -313,6 +313,17 @@ if [[ -n "${BREEZER_RUST_LOCAL_HOST:-}" ]]; then
 fi
 codesign --force --deep --sign - "$BREEZER_APP"
 codesign --verify --deep --strict "$BREEZER_APP"
+if [[ -n "${BREEZER_RUST_LOCAL_HOST:-}" ]]; then
+  "$BREEZER_PYTHON" - "$BREEZER_HOST" <<'PYRUSTHOST'
+import subprocess
+import sys
+
+result = subprocess.run([sys.argv[1], "--verify-breezer-host"], stdin=subprocess.DEVNULL,
+                        capture_output=True, text=True, timeout=5)
+if result.returncode != 1 or result.stderr.strip() != "Breezer AI rejected the native messaging origin.":
+    sys.exit("The signed Rust native host did not reach its argument handler.")
+PYRUSTHOST
+fi
 echo "Source-built Breezer app: $BREEZER_APP"
 
 if [[ "$BREEZER_MODE" == --build-only ]]; then
