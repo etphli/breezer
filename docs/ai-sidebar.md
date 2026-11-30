@@ -173,9 +173,9 @@ Web and news answers can link to numbered results and show source snippets.
 Expand the results list to see the other pages found. Some Brave result links
 open through Brave's own redirect. Breezer reads snippets in this mode. If
 Brave is unavailable, Breezer can show Wikipedia excerpts for background
-queries. When broad web or news results are unavailable, **Search the web**
-opens the query in your default engine. You can still use an optional Brave
-Search API key under **Settings → Assistant**.
+queries. If broader results are unavailable, **Search the web** opens your
+default search engine and **Open in Bing News** opens the news query.
+You can still use an optional Brave Search API key under **Settings → Assistant**.
 
 Image search includes a Wikimedia Commons gallery. Choose **Load images** to
 contact Wikimedia's image servers, then click an image to enlarge it. Each

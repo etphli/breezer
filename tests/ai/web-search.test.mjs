@@ -296,8 +296,11 @@ test('when Brave limits requests, Wikipedia can supply labeled background and Br
 test('only explicit public lookup requests switch from chat to search', () => {
   const detect = input => detectBrowserTask(input, { allowSearch: true, allowImage: true });
   for (const input of ['Search the web for ferry times', 'Search news about the Olympics', 'Look up the tower opening hours online',
-    'Show me an image of Belém Tower', 'Find pictures of the tower']) assert.equal(detect(input), 'search', input);
+    'Show me an image of Belém Tower', 'Find pictures of the tower', 'Find a photo of the site of the original Olympics']) {
+    assert.equal(detect(input), 'search', input);
+  }
   for (const input of ['Find pictures on this page', 'Look up that value in this article', 'Look up the invoice total in this PDF',
+    'Show me an image of the chart in the PDF', 'Find a picture of the figure in my PDF',
     'Look up my invoice total', 'Show me an image of https://example.org/pic.png',
     'How does web search work?']) assert.equal(detect(input), '', input);
   assert.equal(detect('Create an image of a blue pear'), 'image');

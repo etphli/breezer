@@ -75,7 +75,7 @@ export function detectBrowserTask(text, context = {}) {
   if (/^(?:restore|bring back|go back to|revert to) (?:my |the )?(?:previous|last) (?:look|appearance|theme|browser theme)$/.test(direct)
       || /^undo (?:my |the )?(?:last |previous )?(?:browser )?theme(?: change)?$/.test(direct)) return 'restore';
   if (context.allowImage && !EXISTING_IMAGE.test(direct) && /^(?:create|generate|draw|make) (?:me )?(?:an? )?(?:image|illustration|picture|poster) (?:of|showing|depicting|that) .+$/i.test(direct)) return 'image';
-  if (context.allowSearch && !/\b(?:on|from|in|of) (?:this|the current|my current) (?:web ?)?(?:page|tab|site|article|screen|screenshot|source|pdf|document|file)\b/.test(direct) &&
+  if (context.allowSearch && !/\b(?:(?:on|from|in|inside) (?:this|the|my|our)(?: current| open| attached)?|of (?:this|the current|my current)) (?:web ?)?(?:page|tab|site|article|screen|screenshot|source|pdf|document|file)\b/.test(direct) &&
       (/^(?:search (?:the web|online|the internet|(?:for )?news) (?:for |about )?\S|look up .+ (?:online|on the web|on the internet)$)/.test(direct) ||
        (!/https?:\/\//.test(direct) && /^(?:find|show me|search for) (?:me )?(?:an? |some )?(?:images?|photos?|pictures?) (?:of|showing) \S/.test(direct)))) return 'search';
   if (PROJECT_DESIGN.test(request)) return '';

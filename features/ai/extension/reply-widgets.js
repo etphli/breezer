@@ -442,12 +442,21 @@ export function appendImageGallery(body, previews) {
   body.append(card);
 }
 
-// A reply can suggest a query. Only the user's click runs it, in the user's
-// default search engine, through the browser's search API.
-function webSearch(card, data, limit = 200) {
+// Run suggested searches only when the user opens them.
+function webSearch(card, data, limit = 200, kind = 'web') {
   if (!text(data.query, limit)) return false;
   let query;
   try { query = publicSearchQuery(data.query); } catch { return false; }
+  const queryLabel = element('p', query, 'reply-search-query');
+  queryLabel.dataset.searchKind = kind;
+  const actions = element('div', undefined, 'reply-widget-actions');
+  card.append(queryLabel, actions);
+  if (kind === 'news') {
+    const url = new URL('https://www.bing.com/news/search');
+    url.searchParams.set('q', query);
+    actions.append(webLink('Open in Bing News', url.href));
+    return true;
+  }
   const run = widgetButton('Search the web');
   const status = statusLine();
   run.addEventListener('click', async () => {
@@ -456,18 +465,19 @@ function webSearch(card, data, limit = 200) {
       status.textContent = 'Results opened in a new tab. Open the pages you want to use, then choose them with Sources in the sidebar and ask again.';
     } catch { status.textContent = 'The search could not open. Enter the query in the address bar.'; }
   });
-  const actions = element('div', undefined, 'reply-widget-actions');
   actions.append(run);
-  card.append(element('p', query, 'reply-search-query'), actions, status);
+  card.append(status);
   return true;
 }
 
 export function appendSearchFallback(body, previews) {
   for (const fallback of previews.filter(source => source?.kind === 'search-fallback').slice(0, 3)) {
-    if ([...body.querySelectorAll('.reply-search-query')].some(query => query.textContent === fallback.query)) continue;
+    const kind = fallback.searchKind === 'news' ? 'news' : 'web';
+    if ([...body.querySelectorAll('.reply-search-query')].some(query =>
+      query.dataset.searchKind === kind && query.textContent === fallback.query)) continue;
     const card = element('figure', undefined, 'reply-widget');
-    card.append(element('figcaption', fallback.searchKind === 'news' ? 'Open news search' : 'Open search results'));
-    if (webSearch(card, fallback, 400)) body.append(card);
+    card.append(element('figcaption', kind === 'news' ? 'Open news search' : 'Open search results'));
+    if (webSearch(card, fallback, 400, kind)) body.append(card);
   }
 }
 

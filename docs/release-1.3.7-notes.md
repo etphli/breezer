@@ -17,7 +17,7 @@ These notes collect fixes for the patch after 1.3.6. The bundled update page kee
 ## Breezer AI
 
 - Long chats reopen at the latest reply. Choose **Load older messages** to see earlier turns without losing your place.
-- Choose **Search web, news and images** in Tools, or ask directly. Breezer searches without an API key and shows links and excerpts from the results. If Brave is unavailable, Breezer can show Wikipedia background or open the query in your default search engine.
+- Choose **Search web, news and images** in Tools, or ask directly. Breezer searches without an API key and shows links and excerpts from the results. When Brave is unavailable, Breezer can show Wikipedia background or offer to open the web or news search in a tab.
 - Flowcharts and sequence diagrams match your Breezer theme. Expand a diagram to zoom or read the steps in order.
 - Find images from Wikimedia Commons and follow their links to the original files. Click a loaded or generated image in chat to enlarge it.
 - Breezer can look for a phrase across selected tabs and show expandable excerpts inside the conversation. Search replies can include the same kind of preview for result snippets.

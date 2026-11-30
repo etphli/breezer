@@ -6,7 +6,7 @@ The palette is pearl `#f5f7f9`, paper `#ffffff`, ink `#182c31`, muted slate `#73
 
 **Tools → Search web, news and images** enables public search for one reply. Explicit lookup requests can select the same mode from the composer. The worker reads Brave's public results or uses the optional key saved in Assistant settings. Image searches query Wikimedia Commons. The model receives the current message and numbered search results. Browser control and account tools are unavailable for that reply. When you select tabs with **Sources**, Breezer can search their captured text. Both modes can add expandable source excerpts to the reply and link you to the original page.
 
-When the public Brave results are unavailable, Wikipedia can supply background snippets for a web query without a date filter. Breezer also offers the query in the user's default search engine when broad results are unavailable.
+When the public Brave results are unavailable, Wikipedia can supply background snippets for a web query without a date filter. The fallback opens the user's default engine for web queries or Bing News for news queries when the user clicks it.
 
 Flow and sequence diagrams use the sidebar's existing ink, accent, and canvas colors. The inline diagram leaves space for the conversation, and **Expand diagram** opens a zoomable dialog. The same dialog enlarges a loaded image. Commons images preserve their file-page links and load only when requested.
 

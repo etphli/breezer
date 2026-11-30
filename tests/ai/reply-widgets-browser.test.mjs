@@ -200,5 +200,22 @@ test('map, image and search replies wait for a click and recover from failures',
     assert.ok(await fits());
     await viewer.getByRole('button', { name: 'Close' }).click();
   });
+  await t.test('the same query can offer both web and news fallbacks', async () => {
+    const query = 'Tower opening & events';
+    await render(block({ type: 'search', title: 'Suggested search', query }));
+    await page.evaluate(async query => {
+      const { appendSearchFallback } = await import('/reply-widgets.js');
+      appendSearchFallback(document.querySelector('#body'), ['web', 'news'].map(searchKind => ({
+        query, searchKind, kind: 'search-fallback',
+      })));
+    }, query);
+    assert.equal(await page.getByRole('button', { name: 'Search the web' }).count(), 1);
+    const news = page.getByRole('link', { name: 'Open in Bing News' });
+    const url = new URL(await news.getAttribute('href'));
+    assert.equal(url.origin + url.pathname, 'https://www.bing.com/news/search');
+    assert.equal(url.searchParams.get('q'), query);
+    assert.equal(await news.getAttribute('target'), '_blank');
+    assert.equal(external.some(request => request.url === url.href), false, 'the news destination loads only on click');
+  });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
