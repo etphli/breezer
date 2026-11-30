@@ -26,7 +26,10 @@ class BundledIdentityTest(unittest.TestCase):
     def test_packaged_extension_requires_an_explicit_page_grant(self):
         manifest = json.loads((ROOT / 'features/ai/extension/manifest.json').read_text())
         self.assertIn('activeTab', manifest['permissions'])
-        self.assertEqual(manifest['host_permissions'], ['https://breezer-browser.vercel.app/*'])
+        self.assertEqual(manifest['host_permissions'], [
+            'https://breezer-browser.vercel.app/*',
+            'https://api.search.brave.com/*',
+        ])
         self.assertEqual(manifest['incognito'], 'not_allowed')
         self.assertIn('connect-src https://breezer-browser.vercel.app', manifest['content_security_policy']['extension_pages'])
         self.assertEqual(manifest['background']['type'], 'module')

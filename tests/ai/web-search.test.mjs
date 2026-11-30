@@ -6,6 +6,9 @@ import { CodexProvider, verifyCodexTools } from '../../features/ai/host/codex.mj
 import { HostController } from '../../features/ai/host/controller.mjs';
 import { allowedTools, browserAccess, browserTools, promptText, validateChat } from '../../features/ai/host/protocol.mjs';
 import { detectBrowserTask } from '../../features/ai/extension/browser-task-intent.js';
+import { readableSourceURL, SEARCH_KEY } from '../../features/ai/extension/assistant-search.js';
+import { installBackground } from '../../features/ai/extension/background.js';
+import { fakeChrome, panel, tick } from './browser-api-fixture.mjs';
 
 const url = 'https://duckduckgo.com/?q=' + encodeURIComponent('lisbon tower hours & "tickets"');
 const results = { url: 'https://duckduckgo.com/', title: 'Results', text: 'Untrusted result text' };
@@ -82,7 +85,7 @@ for (const [id, fixture] of [['codex', codexFixture], ['claude', claudeFixture]]
   });
 }
 
-test('search adds no tool and has no path outside Browser control', async () => {
+test('ordinary chat and page sharing do not authorize web search', async () => {
   assert.equal(browserTools.some(tool => /search/i.test(tool.name)), false);
   const declarations = browserTools.map(tool => ({ type: 'function', name: tool.name }));
   assert.throws(() => verifyCodexTools([...declarations, { type: 'web_search' }], browserTools), /outside/);
@@ -94,7 +97,9 @@ test('search adds no tool and has no path outside Browser control', async () => 
     assert.equal(messages.some(message => message.type === 'tool'), false);
     assert.match(messages.at(-1).error, /not permitted/);
   }
-  for (const chat of [{ researchSources: [{}] }, { context: { kind: 'pdf-view' } }]) assert.deepEqual(allowedTools(chat), []);
+  for (const chat of [{ researchSources: [{}] }, { context: { kind: 'pdf-view' } }]) {
+    assert.equal(allowedTools(chat).some(tool => tool.name === 'web_search'), false);
+  }
 });
 
 test('each access mode says how a requested search can run', () => {
@@ -107,6 +112,74 @@ test('each access mode says how a requested search can run', () => {
   const prompt = promptText({ message: 'Show me a picture of the tower' });
   assert.match(prompt, /image that already exists/);
   assert.match(prompt, /cannot generate images in this reply/);
+});
+
+test('Web search goes through the worker and returns citation IDs and previews without sharing browser data', async t => {
+  const fake = fakeChrome();
+  const port = panel();
+  installBackground(fake.api);
+  fake.api.runtime.onConnect.emit(port);
+  port.onMessage.emit({ type: 'init', windowId: 3 });
+  await tick();
+  const request = { type: 'chat', id: 'public', provider: 'codex', model: 'fixture', browserTask: 'search', message: 'Find tower opening hours' };
+  const apiKey = 'FixtureSearchKey0123456';
+  port.onMessage.emit({ ...request, id: 'missing-key' });
+  await tick();
+  assert.equal(port.sent.at(-1).source, 'search-settings');
+  assert.equal(fake.native.sent.some(message => message.type === 'chat'), false);
+  await fake.api.storage.local.set({ [SEARCH_KEY]: apiKey });
+  const queries = [];
+  t.mock.method(globalThis, 'fetch', async (endpoint, options) => {
+    if (typeof endpoint === 'string') return Response.json({});
+    queries.push(endpoint);
+    assert.equal(endpoint.origin, 'https://api.search.brave.com');
+    assert.equal(options.headers['X-Subscription-Token'], apiKey);
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.redirect, 'error');
+    const results = [
+      { url: 'https://public.test/tower', title: 'Tower', description: 'Opening hours are 9 to 5.' },
+      { url: 'javascript:alert(1)', title: 'Invalid' },
+    ];
+    if (endpoint.pathname.includes('/news/')) {
+      return Response.json({ results: [{ ...results[0], description: 'The tower reopens tomorrow.' }] });
+    }
+    return Response.json({ web: { results } });
+  });
+  port.onMessage.emit({ ...request, profile: { name: 'Private name' }, history: [{ role: 'user', content: 'Private history' }] });
+  await tick();
+  const native = fake.native.sent.findLast(message => message.type === 'chat');
+  assert.deepEqual(allowedTools(validateChat(JSON.parse(JSON.stringify(native)))).map(tool => tool.name), ['web_search', 'news_search', 'preview_source']);
+  assert.ok(!JSON.stringify(native).includes('Private'));
+  assert.ok(!JSON.stringify(native).includes(apiKey));
+  assert.equal(fake.calls.some(call => ['attach', 'capture', 'navigate'].includes(call[0])), false);
+  let seq = 0;
+  const call = async (name, args) => {
+    const requestId = 'tool-' + ++seq;
+    fake.native.onMessage.emit({ type: 'tool', id: request.id, requestId, name, args });
+    await tick();
+    const result = fake.native.sent.find(message => message.requestId === requestId);
+    assert.ok(result);
+    return result;
+  };
+  assert.match((await call('preview_source', { sourceId: 'W5' })).error, /available/);
+  const results = (await call('web_search', { query: 'Lisbon tower hours' })).result.results;
+  assert.deepEqual(results, [{ sourceId: 'W1', url: 'https://public.test/tower', title: 'Tower', text: 'Opening hours are 9 to 5.', kind: 'web' }]);
+  const news = await call('news_search', { query: 'Lisbon tower', freshness: 'pw' });
+  assert.equal(news.error, undefined);
+  assert.deepEqual(news.result.results, [{ ...results[0], sourceId: 'W2', kind: 'news', text: 'The tower reopens tomorrow.' }]);
+  assert.equal(queries[1].pathname, '/res/v1/news/search');
+  assert.equal(queries[1].searchParams.get('freshness'), 'pw');
+  assert.equal((await call('web_search', { query: 'Last lookup' })).result.results[0].sourceId, 'W1');
+  assert.match((await call('web_search', { query: 'Over limit' })).error, /three-search limit/);
+  assert.deepEqual((await call('preview_source', { sourceId: 'W2' })).result, { staged: 'W2' });
+  fake.native.onMessage.emit({ type: 'complete', id: request.id });
+  assert.deepEqual(port.sent.at(-1).citations.map(source => source.sourceId), ['W1', 'W2']);
+  assert.deepEqual(port.sent.at(-1).previews, [{ title: 'Tower', url: 'https://public.test/tower', kind: 'news', text: 'The tower reopens tomorrow.' }]);
+});
+
+test('citation and preview links accept long selected-tab URLs', () => {
+  const url = 'https://public.test/' + 'a'.repeat(3000);
+  assert.equal(readableSourceURL(url)?.href, url);
 });
 
 test('existing images stay in chat while new artwork uses image generation', () => {

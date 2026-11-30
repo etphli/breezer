@@ -22,6 +22,7 @@
 #include "chrome/browser/extensions/extension_tab_util.h"
 #include "chrome/browser/extensions/window_controller.h"
 #include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/themes/theme_helper.h"
 #include "chrome/browser/themes/theme_service.h"
 #include "chrome/browser/themes/theme_service_factory.h"
@@ -39,6 +40,8 @@
 #include "chrome/common/pref_names.h"
 #include "components/bookmarks/common/bookmark_pref_names.h"
 #include "components/prefs/pref_service.h"
+#include "components/search_engines/template_url.h"
+#include "components/search_engines/template_url_service.h"
 #include "components/split_tabs/split_tab_visual_data.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents.h"
@@ -57,6 +60,27 @@ namespace {
 // Only the side panel document may ask for page access.
 constexpr char kPanelPath[] = "/panel.html";
 constexpr char kWorkspacePath[] = "/workspace.html";
+
+base::DictValue SearchEngineSettings(TemplateURLService& service) {
+  const TemplateURL* selected = service.GetDefaultSearchProvider();
+  base::ListValue engines;
+  for (const TemplateURL* engine : service.GetTemplateURLs()) {
+    if (engine != selected && !service.CanMakeDefault(engine)) {
+      continue;
+    }
+    engines.Append(base::DictValue()
+                       .Set("id", engine->sync_guid())
+                       .Set("name", base::UTF16ToUTF8(engine->short_name()))
+                       .Set("keyword", base::UTF16ToUTF8(engine->keyword())));
+  }
+  base::DictValue result;
+  result.Set("engines", std::move(engines));
+  result.Set("managed", !service.CanDefaultSearchProviderBeModifiedByUser());
+  if (selected) {
+    result.Set("selected", selected->sync_guid());
+  }
+  return result;
+}
 // Favourites are capped at 12; this only bounds a malformed call.
 constexpr size_t kMaxPeekSources = 64;
 constexpr char kBaselineTheme[] = "baseline";
@@ -592,6 +616,54 @@ ExtensionFunction::ResponseAction BreezerPrivateFunction::Run() {
 
 Profile* BreezerPrivateFunction::GetProfile() const {
   return Profile::FromBrowserContext(browser_context());
+}
+
+ExtensionFunction::ResponseAction
+BreezerPrivateGetSearchEnginesFunction::RunFunction() {
+  if (source_url().GetPath() != kWorkspacePath) {
+    return RespondNow(Error("Open Breezer Settings to view search engines."));
+  }
+  auto* service = TemplateURLServiceFactory::GetForProfile(GetProfile());
+  if (!service) {
+    return RespondNow(Error("Search engines are unavailable."));
+  }
+  if (service->loaded()) {
+    return RespondNow(WithArguments(SearchEngineSettings(*service)));
+  }
+  subscription_ = service->RegisterOnLoadedCallback(
+      base::BindOnce(&BreezerPrivateGetSearchEnginesFunction::OnLoaded, this));
+  service->Load();
+  return did_respond() ? AlreadyResponded() : RespondLater();
+}
+
+void BreezerPrivateGetSearchEnginesFunction::OnLoaded() {
+  auto* profile = GetProfile();
+  auto* service =
+      profile ? TemplateURLServiceFactory::GetForProfile(profile) : nullptr;
+  if (!service) {
+    Respond(Error("Search engines are unavailable."));
+    return;
+  }
+  Respond(WithArguments(SearchEngineSettings(*service)));
+}
+
+ExtensionFunction::ResponseAction
+BreezerPrivateSetSearchEngineFunction::RunFunction() {
+  if (source_url().GetPath() != kWorkspacePath) {
+    return RespondNow(Error("Open Breezer Settings to change search engines."));
+  }
+  EXTENSION_FUNCTION_VALIDATE(args().size() == 1 && args()[0].is_string());
+  auto* service = TemplateURLServiceFactory::GetForProfile(GetProfile());
+  if (!service || !service->loaded()) {
+    return RespondNow(Error("Search engines are unavailable."));
+  }
+  auto* engine = service->GetTemplateURLForGUID(args()[0].GetString());
+  if (!engine || !service->CanMakeDefault(engine)) {
+    return RespondNow(Error("This search engine cannot be set as the default."));
+  }
+  service->SetUserSelectedDefaultSearchProvider(
+      engine, search_engines::ChoiceMadeLocation::kSearchSettings);
+  return RespondNow(WithArguments(SearchEngineSettings(*service)));
 }
 
 BrowserWindowInterface* BreezerPrivateFunction::GetCallerBrowser() const {

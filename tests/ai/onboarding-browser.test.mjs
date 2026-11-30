@@ -38,6 +38,8 @@ function installFixture({ bridge, layout, local = {}, organato = {} }) {
   const event = () => { const list = []; return { list, addListener: (fn) => list.push(fn), removeListener() {} }; };
   const appearance = { layout, sidebarMode: 'expanded', theme: 'mint', colorMode: 'light', showBookmarks: true, bookmarkBarMode: 'newTab', sidebarWidth: 240, sidebarFontSize: 15, centeredAddressBar: true, minimalUrl: true, showLoadProgress: true, frameless: true, alwaysShowSidebar: false, alwaysShowTopBar: true };
   fx.appearance = appearance;
+  const prefs = { 'session.restore_on_startup': 5 };
+  const engines = { engines: [{ id: 'a', name: 'Google' }, { id: 'b', name: 'DuckDuckGo' }], selected: 'a', managed: false };
   window.chrome = {
     runtime: {
       getURL: (path) => `${location.origin}/${path}`,
@@ -72,9 +74,14 @@ function installFixture({ bridge, layout, local = {}, organato = {} }) {
       async getCurrent() { return { id: 42 }; },
       async update(id, props) { fx.updated.push({ id, ...props }); return { id, ...props }; },
     },
-    ...(bridge ? { breezerPrivate: {
+    ...(bridge ? { settingsPrivate: {
+      getPref(key, callback) { callback({ key, type: 'NUMBER', value: prefs[key] }); },
+      setPref(key, value, _pageId, callback) { prefs[key] = value; callback(true); },
+    }, breezerPrivate: {
       async getAppearance() { return structuredClone(appearance); },
       async setAppearance(patch) { fx.writes.push(patch); Object.assign(appearance, patch); return structuredClone(appearance); },
+      async getSearchEngines() { return structuredClone(engines); },
+      async setSearchEngine(id) { engines.selected = id; return structuredClone(engines); },
     } } : {}),
   };
 }
@@ -143,7 +150,8 @@ test('first-run setup walks through name, layout, theme, import, Organato and th
     assert.equal(await page.title(), 'Welcome to Breezer');
     assert.equal(await heading(), 'Welcome to Breezer');
     assert.equal(await next.innerText(), 'Get started');
-    assert.equal(await page.locator('#wl-stage-count').innerText(), 'Step 1 of 8');
+    assert.equal(await page.locator('#wl-stage-count').innerText(), 'Step 1 of 10');
+    assert.equal(await page.locator('body').evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(242, 245, 250)');
     assert.equal(await page.locator('#wl-back').isVisible(), false);
     assert.equal(await page.evaluate(() => document.activeElement.id), 'wl-h-welcome');
     await pause(2200);
@@ -159,7 +167,7 @@ test('first-run setup walks through name, layout, theme, import, Organato and th
     await shot(page, '2-name');
     await page.keyboard.press('Enter');
     assert.deepEqual(await page.evaluate(() => fx.local.breezerProfile), { name: 'Sam', context: '' });
-    assert.equal((await page.evaluate(() => fx.local['breezer.setup.v1'])).step, 'layout');
+    await page.waitForFunction(() => fx.local['breezer.setup.v1'].step === 'layout');
 
     // Layout: Top hides the sidebar row's effect; arrow keys move within the group.
     assert.equal(await heading(), 'Where should your tabs live?');
@@ -182,7 +190,7 @@ test('first-run setup walks through name, layout, theme, import, Organato and th
     await shot(page, '3-layout');
     await next.click();
 
-    // Theme: the page itself repaints with the chosen tone and scheme.
+    // Theme: only the miniature follows the chosen tone, while the guide follows the scheme.
     assert.equal(await heading(), 'Pick a color for Breezer');
     await pause(600);
     for (const tone of ['Tide', 'Rose', 'Dusk']) {
@@ -202,6 +210,19 @@ test('first-run setup walks through name, layout, theme, import, Organato and th
     await pause(700);
     await next.click();
 
+    assert.equal(await heading(), 'Set up search and startup');
+    await page.getByRole('combobox', { name: 'Default search engine' }).selectOption('b');
+    const startup = page.getByRole('combobox', { name: 'On startup' });
+    await startup.selectOption('4');
+    await page.getByRole('button', { name: 'Manage startup pages' }).click();
+    await startup.selectOption('1');
+    await page.getByRole('button', { name: 'Open default browser settings' }).click();
+    assert.deepEqual(await page.evaluate(() => fx.opened.splice(0)), [
+      { url: 'chrome://settings/onStartup' }, { url: 'chrome://settings/defaultBrowser' },
+    ]);
+    await shot(page, '5-browsing');
+    await next.click();
+
     // Import: opens the native routes and never claims an import happened.
     assert.equal(await heading(), 'Bring your browser data');
     await pause(900);
@@ -213,6 +234,10 @@ test('first-run setup walks through name, layout, theme, import, Organato and th
     assert.doesNotMatch(await page.locator('#wl-import-status').innerText(), /imported|success|complete/i);
     await pause(1200);
     await shot(page, '5-import');
+    await next.click();
+
+    assert.equal(await heading(), 'Get to know Breezer AI');
+    await shot(page, '7-assistant');
     await next.click();
 
     // Organato: optional; a key goes to the background helper, never into storage.
@@ -255,7 +280,7 @@ test('first-run setup walks through name, layout, theme, import, Organato and th
     // Done: summary of what was chosen.
     assert.equal(await heading(), 'You’re all set, Sam');
     const summary = await page.locator('#wl-summary').innerText();
-    for (const value of ['Sam', 'Sidebar, expanded', 'Dusk, light', 'Connected']) assert.match(summary, new RegExp(value));
+    for (const value of ['Sam', 'Sidebar, expanded', 'Dusk, light', 'DuckDuckGo', 'Resume the last session', 'Connected']) assert.match(summary, new RegExp(value));
     assert.equal(await next.innerText(), 'Start browsing');
     await pause(2600);
     await shot(page, '8-done');
@@ -269,7 +294,7 @@ test('first-run setup walks through name, layout, theme, import, Organato and th
     // Skipping the tour keeps the completed setup choices and opens their summary.
     {
       const { context, page } = await open({ reducedMotion: 'reduce', layout: 'top' });
-      for (let at = 0; at < 5; at += 1) await page.locator('#wl-next').click();
+      for (let at = 0; at < 7; at += 1) await page.locator('#wl-next').click();
       await page.locator('#wl-organato-later').click();
       assert.equal(await page.locator('#wl-h-tour').innerText(), 'Your tabs stay across the top');
       assert.equal(await page.locator('#wl-tour-count').innerText(), 'Tip 1 of 3');
@@ -395,7 +420,7 @@ test('first-run setup walks through name, layout, theme, import, Organato and th
 
     {
       const { context, page } = await open({ platform: 'windows', width: 390, height: 844, reducedMotion: 'reduce' });
-      for (const step of ['welcome', 'you', 'layout', 'theme']) {
+      for (const step of ['welcome', 'you', 'layout', 'theme', 'browsing']) {
         await page.locator(`section[data-step="${step}"]`).waitFor();
         await page.locator('#wl-next').click();
       }

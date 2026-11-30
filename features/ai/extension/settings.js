@@ -11,6 +11,8 @@ import { mountUsageSettings } from './usage-settings.js';
 import { mountContextSettings } from './context-settings.js';
 import { mountOnboarding } from './settings-onboarding.js';
 import { mountSettingsNav } from './settings-nav.js';
+import { mountBrowserControls } from './browser-settings.js';
+import { mountSearchSettings } from './assistant-search.js';
 import { HAS_APP_UPDATER, HAS_NATIVE_HELPER, NATIVE_HOST } from './platform.js';
 import { MODEL_KEY, connectedModel, modelProviders, preferredModel, providerLabel, selectModel } from './model-catalog.js';
 import { DASHBOARD_ENABLED_KEY, readDashboardPreference } from './dashboard-preference.js';
@@ -311,7 +313,9 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
     window.addEventListener('pagehide', () => contextSettings.dispose(), { once: true });
   }
   if (HAS_NATIVE_HELPER && typeof api.runtime?.sendNativeMessage === 'function') mountModelSettings(api);
+  if (HAS_NATIVE_HELPER) void mountSearchSettings(api, document);
   nav = mountSettingsNav({ api });
+  mountBrowserControls({ api, callBridge, container: $('browser-controls'), privacy: $('browser-privacy-controls'), onChange: nav.refreshAvailability });
   void featuresReady.then(() => nav.refreshAvailability());
   let { appearance, available, error } = await loadAppearance();
   let store = (await workspace.read()).store;

@@ -9,7 +9,8 @@ const researchSources = [
   { sourceId: 'S2', title: 'Second source', url: 'https://two.test/article', status: 'unavailable', error: 'Source closed.' },
 ];
 researchSources[0].capturedCharacters = researchSources[0].text.length;
-for (const id of ['codex', 'claude']) test(`${id} sends labeled text-only research through the actual adapter with zero browser tools`, { timeout: 5000 }, async () => {
+const readOnlyTools = ['preview_source', 'find_in_tabs'];
+for (const id of ['codex', 'claude']) test(`${id} sends labeled text-only research with excerpt tools`, { timeout: 5000 }, async () => {
   let observed = false;
   const inspect = content => {
     assert.ok(content.every(part => part.type === 'text'));
@@ -21,11 +22,11 @@ for (const id of ['codex', 'claude']) test(`${id} sends labeled text-only resear
   if (id === 'codex') {
     provider = new CodexProvider();
     provider.isolate = async () => ({ cleanup: async () => {} });
-    provider.preflight = async (_isolation, _model, tools) => assert.deepEqual(tools, []);
+    provider.preflight = async (_isolation, _model, tools) => assert.deepEqual(tools.map(tool => tool.name), readOnlyTools);
     provider.start = async () => {
       const rpc = new EventEmitter();
       rpc.request = async (method, params) => {
-        if (method === 'thread/start') { assert.deepEqual(params.dynamicTools, []); return { thread: { id: 'research' } }; }
+        if (method === 'thread/start') { assert.deepEqual(params.dynamicTools.map(tool => tool.name), readOnlyTools); return { thread: { id: 'research' } }; }
         assert.equal(method, 'turn/start'); inspect(params.input);
         queueMicrotask(() => rpc.emit('message', { method: 'turn/completed', params: { turn: { status: 'completed' } } }));
         return {};
@@ -35,7 +36,7 @@ for (const id of ['codex', 'claude']) test(`${id} sends labeled text-only resear
   } else {
     provider = new ClaudeProvider({ createProcess: (_binary, args) => {
       const schema = JSON.parse(args[args.indexOf('--json-schema') + 1]);
-      assert.deepEqual(schema.properties.action, { type: 'null' });
+      assert.deepEqual(schema.properties.action.anyOf[1].properties.name.enum, readOnlyTools);
       const rpc = new EventEmitter(); rpc.control = async () => ({});
       rpc.send = message => {
         inspect(message.message.content);

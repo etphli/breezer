@@ -1,5 +1,6 @@
 import { localStorageChanges } from './storage-events.js';
 import { ResearchSources, maskSecrets } from './research-sources.js';
+import { readableSourceURL, renderSourcePreviews } from './assistant-search.js';
 import { renderMessage, createMessageStream } from './render-message.js';
 import { appendGeneratedImage, renderReplyWidget, validGeneratedImage } from './reply-widgets.js';
 import { MODEL_KEY, connectedModel, modelProviders, preferredModel, providerLabel, selectModel } from './model-catalog.js';
@@ -12,6 +13,7 @@ import { PLATFORM } from './platform.js';
 import { CHAT_ID_PREFIX, CHAT_INDEX_KEY, EXPERIMENTS_KEY, FULL_CHAT_PATH, FULL_CHAT_PREFIX, HANDOFF_TTL_MS, handoffKey, loadChat, normalizeExperiments, openChatKey, readChatEpoch, readExperiments, saveChat, startPersonalityLook, validChatId } from './experiments.js';
 
 const BROWSER_TASKS = {
+  search: { label: 'Web search', placeholder: 'What should Breezer look up?', prompt: '', sharing: 'Public queries go to Brave Search' },
   stats: { label: 'Browser stats', placeholder: 'Ask about your tabs or memory…', prompt: 'How many tabs are open, and how much memory are they using?', sharing: 'Tab titles and memory figures' },
   theme: { label: 'Theme design', placeholder: 'Describe a theme, background, or animation…', prompt: '', sharing: 'Page sharing off' },
   image: { label: 'Image generation', placeholder: 'Describe the image you want…', prompt: '', sharing: 'Only the prompt is sent to OpenAI' },
@@ -565,6 +567,7 @@ function appendMessage(message) {
   if (message.themeProposal) themeCards.add(renderThemeProposal(article, message.themeProposal));
   if (message.generatedImage) appendGeneratedImage(body, message.generatedImage);
   if (message.stats) renderStats(body, message.stats);
+  if (message.previews) renderSourcePreviews(body, message.previews);
   if (message.attachments?.length) {
     const files = document.createElement('div');
     files.className = 'message-meta';
@@ -664,13 +667,14 @@ function linkResearchCitations(body, sources) {
   while (walker.nextNode()) if (!walker.currentNode.parentElement.closest('code, pre, a')) nodes.push(walker.currentNode);
   for (const node of nodes) {
     const parts = []; let start = 0;
-    for (const match of node.textContent.matchAll(/\[S(\d+)\]/g)) {
-      const source = sources.find(source => source.sourceId === `S${match[1]}`);
-      if (!source || !/^https?:\/\//.test(source.url)) continue;
+    for (const match of node.textContent.matchAll(/\[([SW])(\d+)\]/g)) {
+      const source = sources.find(source => source.sourceId === match[1] + match[2]);
+      const url = readableSourceURL(source?.url);
+      if (!url) continue;
       const between = node.textContent.slice(start, match.index);
       parts.push(document.createTextNode(parts.length && !between.trim() ? ', ' : between));
       const link = document.createElement('a');
-      link.textContent = `Source ${match[1]}`; link.href = source.url;
+      link.textContent = `Source ${match[2]}`; link.href = url.href;
       link.title = source.title || link.textContent;
       link.target = '_blank'; link.rel = 'noopener noreferrer'; link.className = 'citation';
       parts.push(link); start = match.index + match[0].length;
@@ -902,6 +906,7 @@ function finish(label, keepControl = false, completedId) {
     } else if (message) renderMessage(messageNodes.get(message.id), message.text, renderReplyWidget);
     if (message) linkResearchCitations(messageNodes.get(message.id), message.citations);
     if (message?.generatedImage) appendGeneratedImage(messageNodes.get(message.id), message.generatedImage);
+    if (message?.previews) renderSourcePreviews(messageNodes.get(message.id), message.previews);
     if (message?.themeProposal) {
       const conversation = $('conversation');
       const followsReply = conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight < 100;
@@ -1001,6 +1006,10 @@ async function send(automatic = false) {
     return;
   }
   if (!text) return;
+  if (browserTask === 'search' && state.attachments.length) {
+    notify('Remove the attachments before searching the web.');
+    return;
+  }
   if (browserTask === 'image' && (!$('prompt').value.trim() || state.attachments.length || text.length > 4_000)) {
     notify('Enter an image prompt of up to 4,000 characters and remove any attachments.');
     return;
@@ -1015,7 +1024,7 @@ async function send(automatic = false) {
   if (state.retryMessage) state.retryMessage.superseded = true;
   state.retryMessage = null;
   state.browserTask = null;
-  const history = browserTask === 'image' ? [] : requestHistory();
+  const history = ['image', 'search'].includes(browserTask) ? [] : requestHistory();
   if (browserTask === 'theme') {
     const previous = state.messages.findLast(message => message.themeProposal)?.themeProposal;
     if (previous) history.push({ role: 'assistant', content: `Previous theme proposal (design data):\n${previous.name} ${previous.theme} ${previous.colorMode}\n${previous.image ? 'Uses an attached image as the background.\n' : ''}${previous.html || ''}` });
@@ -1092,7 +1101,8 @@ async function send(automatic = false) {
     type: 'chat', id, provider: selected.provider.id, model: selected.model.id,
     ...(settings.reasoning ? { reasoning: settings.reasoning } : {}),
     ...(selected.provider.id === 'codex' ? { speed: settings.speed } : {}),
-    message: text, attachments: userMessage.attachments, history, profile: state.profile,
+    message: text,
+    ...(browserTask === 'search' ? {} : { attachments: userMessage.attachments, history, profile: state.profile }),
     contextTitle: userMessage.contextTitle, includeContext, control,
     ...(includeContext || control ? { tabId, ...(pageUrl ? { pageUrl } : {}) } : {}),
     ...(browserTask ? { browserTask } : {}),
@@ -1171,7 +1181,7 @@ function receive(message) {
     if (message.source === 'theme') {
       state.running.message.text = '';
       fail(reason, reason, completedId);
-    } else if (message.source === 'image') {
+    } else if (['image', 'search-settings'].includes(message.source)) {
       fail(reason, reason, completedId);
     } else {
       fail(reason, message.source === 'browser-control' ? 'Browser control stopped.' : providerFailureSummary(reason), completedId);
@@ -1195,6 +1205,9 @@ function receive(message) {
     if (!run) return;
     const completedId = run.submitted && !run.control ? run.id : undefined;
     const empty = run && !run.message.text;
+    const hasSourcePreviews = !message.cancelled && Array.isArray(message.previews) && message.previews.length > 0;
+    if (hasSourcePreviews) run.message.previews = message.previews;
+    if (!message.cancelled && Array.isArray(message.citations)) run.message.citations = message.citations;
     if (!message.cancelled && run.browserTask === 'theme' && message.themeProposal) {
       try {
         const { name, theme, colorMode, html, imageAttachment } = message.themeProposal;
@@ -1212,8 +1225,8 @@ function receive(message) {
       run.message.text ||= 'Image created.';
     }
     const hasPreview = Boolean(run.message?.themeProposal);
-    const hasResult = hasImage || hasPreview || Boolean(run.message.stats);
-    finish(message.cancelled ? 'Stopped.' : hasPreview ? 'Theme ready to preview.' : hasResult ? 'Browser stats measured.' : 'The provider returned no response.', !message.cancelled, completedId);
+    const hasResult = hasImage || hasPreview || hasSourcePreviews || Boolean(run.message.stats);
+    finish(message.cancelled ? 'Stopped.' : hasPreview ? 'Theme ready to preview.' : hasSourcePreviews ? 'Source previews' : hasResult ? 'Browser stats measured.' : 'The provider returned no response.', !message.cancelled, completedId);
     if (empty && !message.cancelled && !hasResult) offerRetry(run);
   }
   else if (message.type === 'activity' && state.running) {

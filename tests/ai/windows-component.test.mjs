@@ -111,9 +111,9 @@ test('Windows settings, setup and new tab expose the supported features', { skip
 
   await page.goto(`${base}/workspace.html#/welcome`);
   await page.locator('#welcome[data-ready="true"]').waitFor();
-  assert.equal(await page.locator('#wl-stage-count').innerText(), 'Step 1 of 8');
+  assert.equal(await page.locator('#wl-stage-count').innerText(), 'Step 1 of 10');
   const next = page.locator('#wl-next');
-  for (const step of ['you', 'layout', 'theme', 'import', 'organato', 'tour']) {
+  for (const step of ['you', 'layout', 'theme', 'browsing', 'import', 'assistant', 'organato', 'tour']) {
     await (step === 'tour' ? page.locator('#wl-organato-later') : next).click();
     await page.locator(`.wl-step[data-step="${step}"]`).waitFor();
   }

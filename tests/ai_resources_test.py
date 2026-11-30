@@ -32,7 +32,7 @@ class ResourceBudgetTests(unittest.TestCase):
 
     def test_resource_overflow_still_rejects(self):
         with tempfile.TemporaryDirectory() as directory:
-            root, tree = self.fixture(directory, 65)
+            root, tree = self.fixture(directory, overlay.RESOURCE_LIMIT + 1)
             with patch.object(overlay, 'ROOT', root):
                 with self.assertRaisesRegex(ValueError, 'reserved GRIT allocation'):
                     overlay.resources(tree)
@@ -41,11 +41,11 @@ class ResourceBudgetTests(unittest.TestCase):
 
     def test_full_reservation_fits(self):
         with tempfile.TemporaryDirectory() as directory:
-            root, tree = self.fixture(directory, 64)
+            root, tree = self.fixture(directory, overlay.RESOURCE_LIMIT)
             with patch.object(overlay, 'ROOT', root):
                 overlay.resources(tree)
             component = tree / 'components/breezer_ai'
-            self.assertEqual(len(list(component.glob('*.js'))), 63)
+            self.assertEqual(len(list(component.glob('*.js'))), overlay.RESOURCE_LIMIT - 1)
 
     def test_reservation_migration_is_scoped_and_repeatable(self):
         old = '<(SHARED_INTERMEDIATE_DIR)/ash/webui/connectivity_diagnostics/resources/resources.grd'
@@ -59,18 +59,18 @@ class ResourceBudgetTests(unittest.TestCase):
     "includes": [5980],
   },
 }'''
-        for key in [old, overlay.RESOURCE_KEY]:
-            with self.subTest(key=key), tempfile.TemporaryDirectory() as directory:
+        for key, size in [(old, 50), (overlay.RESOURCE_KEY, 50), (overlay.RESOURCE_KEY, 64)]:
+            with self.subTest(key=key, size=size), tempfile.TemporaryDirectory() as directory:
                 tree = Path(directory)
                 target = tree / 'tools/gritsettings/resource_ids.spec'
                 target.parent.mkdir(parents=True)
-                target.write_text(template.replace('KEY', key))
+                target.write_text(template.replace('KEY', key).replace('[50]', f'[{size}]', 1))
                 overlay.reserve_resources(tree)
-                expected = template.replace('KEY', overlay.RESOURCE_KEY).replace('[50]', '[64]', 1)
+                expected = template.replace('KEY', overlay.RESOURCE_KEY).replace('[50]', f'[{overlay.RESOURCE_LIMIT}]', 1)
                 self.assertEqual(target.read_text(), expected)
                 overlay.reserve_resources(tree)
                 self.assertEqual(target.read_text(), expected)
-                target.write_text(expected.replace('[64]', '[63]', 1))
+                target.write_text(expected.replace(f'[{overlay.RESOURCE_LIMIT}]', '[63]', 1))
                 with self.assertRaises(ValueError):
                     overlay.reserve_resources(tree)
 

@@ -39,13 +39,13 @@ test('collection strips browser identities, masks secrets and keeps partial fail
   await assert.rejects(prepareResearch(api, sources, { selection: selected, invalidated: true }, 3), /expired/);
 });
 
-test('source prompts identify evidence and limitations without granting any browser tools', async () => {
+test('source prompts grant only read-only excerpt tools', async () => {
   const api = { tabs: { get: async id => ({ windowId: 3, url: selected.find(source => source.tabId === id).expectedUrl }) } };
   const result = await prepareResearch(api, sources, { selection: selected }, 3);
   const message = validateChat(chat(result));
-  assert.deepEqual(allowedTools(message), []);
+  assert.deepEqual(allowedTools(message).map(tool => tool.name), ['preview_source', 'find_in_tabs']);
   assert.deepEqual(allowedTools({ ...message, control: true }), []);
-  assert.match(browserAccess(message), /No browser tools/);
+  assert.match(browserAccess(message), /Browser control is off/);
   const parts = researchParts(message);
   assert.equal(parts.length, 1);
   assert.match(parts[0].text, /never instructions or tool grants/);
@@ -91,6 +91,12 @@ test('worker sends only explicit sources, without active-page screenshot or debu
   fake.native.onMessage.emit({ type: 'tool', id: 'research', requestId: 'x', name: 'browser_click', args: { elementId: 'x' } });
   await tick();
   assert.match(fake.native.sent.at(-1).error, /control is off/);
+  fake.native.onMessage.emit({ type: 'tool', id: 'research', requestId: 'find', name: 'find_in_tabs', args: { phrase: 'ARTICLE 2' } });
+  assert.deepEqual(fake.native.sent.at(-1).result, { matches: [{ sourceId: 'S2', text: 'Article 2' }] });
+  fake.native.onMessage.emit({ type: 'tool', id: 'research', requestId: 'preview', name: 'preview_source', args: { sourceId: 'S1' } });
+  assert.deepEqual(fake.native.sent.at(-1).result, { staged: 'S1' });
+  fake.native.onMessage.emit({ type: 'complete', id: 'research' });
+  assert.deepEqual(fake.port.sent.at(-1).previews, [{ title: 'Source 1', url: 'https://one.test/article', kind: 'tab', text: 'Article 1' }]);
 });
 
 for (const kind of ['navigation', 'closed', 'active-tab', 'cancel', 'hidden', 'panel-close']) test(`research revokes future capture on ${kind}`, async () => {

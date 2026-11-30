@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "base/callback_list.h"
 #include "base/memory/weak_ptr.h"
 #include "base/process/process_handle.h"
 #include "base/timer/timer.h"
@@ -56,6 +57,28 @@ class BreezerPrivateSetAppearanceFunction final
 
  private:
   ~BreezerPrivateSetAppearanceFunction() override = default;
+  ResponseAction RunFunction() override;
+};
+
+class BreezerPrivateGetSearchEnginesFunction final
+    : public BreezerPrivateFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("breezerPrivate.getSearchEngines", UNKNOWN)
+
+ private:
+  ~BreezerPrivateGetSearchEnginesFunction() override = default;
+  ResponseAction RunFunction() override;
+  void OnLoaded();
+  base::CallbackListSubscription subscription_;
+};
+
+class BreezerPrivateSetSearchEngineFunction final
+    : public BreezerPrivateFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("breezerPrivate.setSearchEngine", UNKNOWN)
+
+ private:
+  ~BreezerPrivateSetSearchEngineFunction() override = default;
   ResponseAction RunFunction() override;
 };
 

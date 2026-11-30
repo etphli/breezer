@@ -4,6 +4,8 @@ The native side panel gives the page most of the window. The assistant reads the
 
 The palette is pearl `#f5f7f9`, paper `#ffffff`, ink `#182c31`, muted slate `#738388`, Breezer mint `#c8f2e8`, and active blue `#367af6`. Native system type uses 13 px for controls, 15 px for conversation, and 28 px for the greeting. Left alignment and generous vertical space keep the narrow panel readable.
 
+**Tools → Search web and news** enables public search for one reply. The worker calls Brave Search with a key saved locally in Assistant settings. The model receives the current message and numbered search snippets. Browser control and account tools are unavailable for that reply. When you select tabs with **Sources**, Breezer can search their captured text. Both modes can add expandable source excerpts to the reply and link you to the original page.
+
 ```text
  Breezer                           +  profile
 

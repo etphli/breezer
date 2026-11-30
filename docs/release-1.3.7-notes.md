@@ -4,6 +4,7 @@ These notes collect fixes for the patch after 1.3.6. The bundled update page kee
 
 ## Browser interface
 
+- Settings has editable browser preferences for the default search engine, startup behavior, zoom, fonts, downloads, spell check, privacy, autofill, and memory. Advanced pages are linked from Browser tools.
 - Settings centers the heading and content in the pane beside the category list.
 - The floating sidebar opens with rounded corners and a gap around it. The footer uses compact controls and a transparent background around the space icons.
 - The sidebar address experiment lets you search and edit URLs in place. It shows the start of long addresses and hides the top bar during browsing.
@@ -15,6 +16,8 @@ These notes collect fixes for the patch after 1.3.6. The bundled update page kee
 
 ## Breezer AI
 
+- Choose **Search web and news** in Tools to look up public information with Brave Search. Add a Brave Search API key under Assistant in Settings first.
+- Breezer can look for a phrase across selected tabs and show expandable excerpts inside the conversation. Search replies can include the same kind of preview for result snippets.
 - When the model sends a browser action with bad arguments, such as an address without `https://`, Claude now sees the error and can try again. The chat no longer ends with "Invalid URL".
 - A browser action that finishes after the helper's time limit no longer stops the chat on screen while it keeps running in the background. Your next message no longer fails with "Another chat is already running".
 - If the local helper fails to load the chat engine, the chat shows an error instead of spinning.
@@ -79,6 +82,7 @@ These notes collect fixes for the patch after 1.3.6. The bundled update page kee
 
 ## Settings and New Tab
 
+- The setup guide has a blue-gray layout, a live browser preview, and new steps for search, startup, the default browser, and Breezer AI. Review your choices before opening New Tab.
 - Choosing Standard after a personality keeps a colour you picked since.
 - Quickly switching personalities keeps the last one you chose.
 - Organato and AI memory consent switches go back to their real state when a change fails, so a failed consent revoke no longer looks revoked.

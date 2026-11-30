@@ -883,6 +883,19 @@ def replacements():
                 '  "search": {\n',
             ),
         ],
+        "chrome/common/extensions/api/_permission_features.json": [
+            (
+                '  "settingsPrivate": [{\n',
+                '  "settingsPrivate": [{\n'
+                f'    "allowlist": ["{COMPONENT_ID_HASH}"],  // Breezer AI\n'
+                '    "channel": "stable",\n'
+                '    "component_extensions_auto_granted": false,\n'
+                '    "extension_types": ["extension"],\n'
+                '    "location": "component",\n'
+                '    "platforms": ["mac", "win"]\n'
+                '  }, {\n',
+            ),
+        ],
         "chrome/browser/extensions/api/BUILD.gn": [
             (
                 '      "//chrome/browser/extensions/api/autofill_private",\n',

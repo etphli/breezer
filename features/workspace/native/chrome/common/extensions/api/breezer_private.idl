@@ -202,7 +202,21 @@ namespace breezerPrivate {
     static void onSyncStateChanged();
   };
 
+  dictionary SearchEngine {
+    DOMString id;
+    DOMString name;
+    DOMString keyword;
+  };
+  dictionary SearchEngineSettings {
+    SearchEngine[] engines;
+    DOMString? selected;
+    boolean managed;
+  };
+  callback SearchEnginesCallback = void(SearchEngineSettings settings);
+
   interface Functions {
+    static void getSearchEngines(SearchEnginesCallback callback);
+    static void setSearchEngine(DOMString id, SearchEnginesCallback callback);
     static void readWorkspaceSync(WorkspaceSyncCallback callback);
     static void exchangeWorkspaceSync(WorkspaceSyncExchange request,
                                       WorkspaceSyncCallback callback);
