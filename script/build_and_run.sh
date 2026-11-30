@@ -163,13 +163,16 @@ if [[ -f "$BREEZER_CLONE_PREPARED" ]] && [[ "$(cat "$BREEZER_CLONE_PREPARED")" !
   exit 3
 fi
 BREEZER_SYNC_ID="$("$BREEZER_PYTHON" "$BREEZER_ROOT/script/apply_breezer_sync.py" --fingerprint)"
-for BREEZER_OVERLAY in workspace ai-ui passwords sync; do
+BREEZER_OFFLINE_RETRY_ID="$("$BREEZER_PYTHON" "$BREEZER_ROOT/script/apply_breezer_offline_retry.py" --fingerprint)"
+for BREEZER_OVERLAY in workspace ai-ui passwords sync offline-retry; do
   if [[ "$BREEZER_OVERLAY" == workspace ]]; then
     BREEZER_OVERLAY_ID="$BREEZER_WORKSPACE_ID"
   elif [[ "$BREEZER_OVERLAY" == ai-ui ]]; then
     BREEZER_OVERLAY_ID="$BREEZER_AI_UI_ID"
   elif [[ "$BREEZER_OVERLAY" == sync ]]; then
     BREEZER_OVERLAY_ID="$BREEZER_SYNC_ID"
+  elif [[ "$BREEZER_OVERLAY" == offline-retry ]]; then
+    BREEZER_OVERLAY_ID="$BREEZER_OFFLINE_RETRY_ID"
   else
     BREEZER_OVERLAY_ID="$BREEZER_PASSWORDS_ID"
   fi
@@ -238,7 +241,7 @@ fi
 "$BREEZER_PYTHON" "$BREEZER_ROOT/script/apply_breezer_omnibox.py" --check --allow-missing-upstream-test "$_src_dir"
 printf '%s\n' "$BREEZER_OMNIBOX_ID" > "$BREEZER_OMNIBOX_PREPARED.tmp"
 mv "$BREEZER_OMNIBOX_PREPARED.tmp" "$BREEZER_OMNIBOX_PREPARED"
-for BREEZER_OVERLAY in workspace ai-ui passwords sync; do
+for BREEZER_OVERLAY in workspace ai-ui passwords sync offline-retry; do
   if [[ "$BREEZER_OVERLAY" == workspace ]]; then
     BREEZER_OVERLAY_SCRIPT=script/apply_breezer_workspace.py
     BREEZER_OVERLAY_ID="$BREEZER_WORKSPACE_ID"
@@ -248,6 +251,9 @@ for BREEZER_OVERLAY in workspace ai-ui passwords sync; do
   elif [[ "$BREEZER_OVERLAY" == sync ]]; then
     BREEZER_OVERLAY_SCRIPT=script/apply_breezer_sync.py
     BREEZER_OVERLAY_ID="$BREEZER_SYNC_ID"
+  elif [[ "$BREEZER_OVERLAY" == offline-retry ]]; then
+    BREEZER_OVERLAY_SCRIPT=script/apply_breezer_offline_retry.py
+    BREEZER_OVERLAY_ID="$BREEZER_OFFLINE_RETRY_ID"
   else
     BREEZER_OVERLAY_SCRIPT=features/passwords/native-ui/apply.py
     BREEZER_OVERLAY_ID="$BREEZER_PASSWORDS_ID"

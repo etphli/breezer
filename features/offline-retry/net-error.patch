@@ -1,0 +1,246 @@
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -128,6 +128,7 @@
+ #include "chrome/browser/metrics/chrome_feature_list_creator.h"
+ #include "chrome/browser/navigation_predictor/anchor_element_preloader.h"
+ #include "chrome/browser/net/chrome_network_delegate.h"
++#include "chrome/browser/net/net_error_tab_helper.h"
+ #include "chrome/browser/net/profile_network_context_service.h"
+ #include "chrome/browser/net/profile_network_context_service_factory.h"
+ #include "chrome/browser/net/system_network_context_manager.h"
+@@ -8774,6 +8775,17 @@
+       web_app::TrackOfflinePageVisibility(render_frame_host);
+       return alternative_error_page_override_info;
+     }
++    auto* web_contents = WebContents::FromRenderFrameHost(render_frame_host);
++    if (web_contents &&
++        chrome_browser_net::NetErrorTabHelper::FromWebContents(web_contents) &&
++        chrome_browser_net::NetErrorTabHelper::CanRetryOfflineNavigation(
++            navigation_handle, error_code)) {
++      auto retry_info = content::mojom::AlternativeErrorPageOverrideInfo::New();
++      retry_info->alternative_error_page_params.Set(
++          error_page::kOfflineRetryNavigationId,
++          base::NumberToString(navigation_handle.GetNavigationId()));
++      return retry_info;
++    }
+   }
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+--- a/chrome/browser/net/net_error_tab_helper.cc
++++ b/chrome/browser/net/net_error_tab_helper.cc
+@@ -6,6 +6,8 @@
+ 
+ #include "base/functional/bind.h"
+ #include "base/logging.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/supports_user_data.h"
+ #include "chrome/browser/net/dns_probe_service.h"
+ #include "chrome/browser/net/dns_probe_service_factory.h"
+ #include "chrome/browser/net/net_error_diagnostics_dialog.h"
+@@ -54,6 +56,8 @@
+ 
+ namespace {
+ 
++constexpr char kViewSourceNavigationKey[] = "breezer_view_source_navigation";
++
+ static NetErrorTabHelper::TestingState testing_state_ =
+     NetErrorTabHelper::TESTING_DEFAULT;
+ 
+@@ -119,10 +123,44 @@
+       CanShowNetworkDiagnosticsDialog(web_contents()));
+ }
+ 
++bool NetErrorTabHelper::CanRetryOfflineNavigation(
++    content::NavigationHandle& navigation,
++    int error_code) {
++  return error_code == net::ERR_INTERNET_DISCONNECTED &&
++         navigation.IsInPrimaryMainFrame() &&
++         navigation.GetURL().SchemeIsHTTPOrHTTPS() && !navigation.IsPost() &&
++         navigation.GetRequestMethod() == "GET" &&
++         !navigation.IsFormSubmission() &&
++         !navigation.GetUserData(kViewSourceNavigationKey);
++}
++
++void NetErrorTabHelper::DidStartNavigation(
++    content::NavigationHandle* navigation_handle) {
++  if (!navigation_handle->IsInPrimaryMainFrame()) {
++    return;
++  }
++  const auto* entry = navigation_handle->GetNavigationEntry();
++  if (entry && entry->IsViewSourceMode()) {
++    // Chromium may discard the pending entry before committing an error page.
++    navigation_handle->SetUserData(
++        kViewSourceNavigationKey,
++        std::make_unique<base::SupportsUserData::Data>());
++  }
++}
++
+ void NetErrorTabHelper::DidFinishNavigation(
+     content::NavigationHandle* navigation_handle) {
+   if (!navigation_handle->IsInPrimaryMainFrame())
+     return;
++
++  if (navigation_handle->HasCommitted()) {
++    offline_retry_navigation_id_ =
++        navigation_handle->IsErrorPage() &&
++                CanRetryOfflineNavigation(*navigation_handle,
++                                          navigation_handle->GetNetErrorCode())
++            ? navigation_handle->GetNavigationId()
++            : 0;
++  }
+ 
+   if (net::IsHostnameResolutionError(navigation_handle->GetNetErrorCode())) {
+     dns_error_active_ = true;
+@@ -147,6 +185,28 @@
+   }
+ }
+ 
++void NetErrorTabHelper::RetryOfflinePage(const std::string& navigation_id) {
++  content::RenderFrameHost& frame = net_error_page_support_.CurrentTargetFrame();
++  if (web_contents()->IsBeingDestroyed() || web_contents()->IsLoading() ||
++      &frame != web_contents()->GetPrimaryMainFrame() ||
++      !frame.IsErrorDocument() || offline_retry_navigation_id_ == 0 ||
++      frame.GetNavigationId() != offline_retry_navigation_id_ ||
++      base::NumberToString(offline_retry_navigation_id_) != navigation_id) {
++    return;
++  }
++
++  auto& controller = web_contents()->GetController();
++  const content::NavigationEntry* entry = controller.GetLastCommittedEntry();
++  if (controller.GetPendingEntry() || !entry ||
++      entry->GetPageType() != content::PAGE_TYPE_ERROR ||
++      entry->GetHasPostData() || !entry->GetURL().SchemeIsHTTPOrHTTPS()) {
++    return;
++  }
++
++  offline_retry_navigation_id_ = 0;
++  controller.Reload(content::ReloadType::NORMAL, /*check_for_repost=*/true);
++}
++
+ #if BUILDFLAG(ENABLE_OFFLINE_PAGES)
+ void NetErrorTabHelper::DownloadPageLater() {
+   // Makes sure that this is coming from an error page.
+--- a/chrome/browser/net/net_error_tab_helper.h
++++ b/chrome/browser/net/net_error_tab_helper.h
+@@ -5,6 +5,7 @@
+ #ifndef CHROME_BROWSER_NET_NET_ERROR_TAB_HELPER_H_
+ #define CHROME_BROWSER_NET_NET_ERROR_TAB_HELPER_H_
+ 
++#include <cstdint>
+ #include <memory>
+ #include <string>
+ 
+@@ -82,12 +83,18 @@
+   }
+ #endif  // BUILDFLAG(ENABLE_OFFLINE_PAGES)
+ 
++  static bool CanRetryOfflineNavigation(content::NavigationHandle& navigation,
++                                        int error_code);
++
+   // content::WebContentsObserver implementation.
++  void DidStartNavigation(
++      content::NavigationHandle* navigation_handle) override;
+   void RenderFrameCreated(content::RenderFrameHost* render_frame_host) override;
+   void DidFinishNavigation(
+       content::NavigationHandle* navigation_handle) override;
+ 
+   // chrome::mojom::NetErrorPageSupport:
++  void RetryOfflinePage(const std::string& navigation_id) override;
+ #if BUILDFLAG(ENABLE_OFFLINE_PAGES)
+   void DownloadPageLater() override;
+   void SetIsShowingDownloadButtonInErrorPage(
+@@ -156,6 +163,9 @@
+   content::RenderFrameHostReceiverSet<chrome::mojom::NetErrorPageSupport>
+       net_error_page_support_;
+ 
++  // The committed failure eligible for one manual retry.
++  int64_t offline_retry_navigation_id_ = 0;
++
+   // True if the last provisional load that started was for an error page.
+   bool is_error_page_;
+ 
+--- a/chrome/common/net/net_error_page_support.mojom
++++ b/chrome/common/net/net_error_page_support.mojom
+@@ -7,6 +7,9 @@
+ // A per-frame interface used to support network error pages.
+ // TODO(darin): Consolidate other such interfaces into this interface.
+ interface NetErrorPageSupport {
++  // Retries the identified offline navigation if it is still current.
++  RetryOfflinePage(string navigation_id);
++
+   // Called to schedule a download of the current page at a later time.
+   [EnableIf=enable_offline_pages]
+   DownloadPageLater();
+--- a/chrome/renderer/net/net_error_helper.cc
++++ b/chrome/renderer/net/net_error_helper.cc
+@@ -295,6 +295,11 @@
+ }
+ 
+ void NetErrorHelper::ReloadFrame() {
++  if (const auto* navigation_id =
++          error_page_params_.FindString(error_page::kOfflineRetryNavigationId)) {
++    GetRemoteNetErrorPageSupport()->RetryOfflinePage(*navigation_id);
++    return;
++  }
+   render_frame()->GetWebFrame()->StartReload(blink::WebFrameLoadType::kReload);
+ }
+ 
+--- a/components/error_page/common/localized_error.cc
++++ b/components/error_page/common/localized_error.cc
+@@ -1133,13 +1133,18 @@
+   base::ListValue suggestions_details;
+   base::ListValue suggestions_summary_list;
+ 
++  const bool can_retry_offline =
++      error_page_params &&
++      error_page_params->FindString(kOfflineRetryNavigationId);
+   // Add the reload suggestion, if needed, for pages that didn't come
+   // from a post.
+-  if ((options.buttons & SHOW_BUTTON_RELOAD) && !is_post) {
++  if (!is_post && ((options.buttons & SHOW_BUTTON_RELOAD) || can_retry_offline)) {
+     base::DictValue reload_button;
+     result.reload_button_shown = true;
+-    reload_button.Set("msg",
+-                      l10n_util::GetStringUTF16(IDS_ERRORPAGES_BUTTON_RELOAD));
++    reload_button.Set("msg", l10n_util::GetStringUTF16(
++                                 can_retry_offline
++                                     ? IDS_ERRORPAGES_BUTTON_RELOAD_WHEN_ONLINE
++                                     : IDS_ERRORPAGES_BUTTON_RELOAD));
+     reload_button.Set("reloadUrl", failed_url.spec());
+     result.strings.Set("reloadButton", std::move(reload_button));
+   }
+--- a/components/error_page/common/localized_error.h
++++ b/components/error_page/common/localized_error.h
+@@ -19,6 +19,9 @@
+ // Set to true when the device may be in a portal state. Will be used to show a
+ // suggestion in the error page where appropriate.
+ static constexpr const char kIsPortalStateKey[] = "is_portal_state";
++
++// Browser-provided ID of an ordinary offline navigation eligible for retry.
++inline constexpr char kOfflineRetryNavigationId[] = "offline_retry_navigation_id";
+ 
+ class LocalizedError {
+  public:
+--- a/components/error_page_strings.grdp
++++ b/components/error_page_strings.grdp
+@@ -9,6 +9,9 @@
+   </message>
+   <message name="IDS_ERRORPAGES_BUTTON_RELOAD" desc="Label for the button on an error page to reload the page">
+     Reload
++  </message>
++  <message name="IDS_ERRORPAGES_BUTTON_RELOAD_WHEN_ONLINE" desc="Button on the offline error page that retries the failed navigation once the user has a connection again">
++    Reload when you’re back online
+   </message>
+   <message name="IDS_ERRORPAGES_BUTTON_SHOW_SAVED_COPY" desc="Label for the button on an error page to show a saved entry from the cache">
+     Show saved copy
+--- a/components/neterror/resources/neterror.ts
++++ b/components/neterror/resources/neterror.ts
+@@ -155,7 +155,7 @@
+     // <if expr="not is_ios">
+     window.errorPageController.reloadButtonClick();
+     // </if>
+-  } else {
++  } else if (!lastData?.isOfflineError) {
+     assert(url);
+     window.location.href = url;
+   }

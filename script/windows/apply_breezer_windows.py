@@ -156,6 +156,7 @@ def apply(tree):
         ("script/apply_breezer_ai_ui.py", ()),
         ("features/passwords/native-ui/apply.py", ()),
         ("script/apply_breezer_sync.py", ()),
+        ("script/apply_breezer_offline_retry.py", ()),
     ):
         subprocess.run([sys.executable, ROOT / script, *options, tree], env=env, check=True)
     apply_import_patch(tree)
