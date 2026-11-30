@@ -1581,6 +1581,7 @@ dialog .privacy-note {
   background: var(--canvas);
 }
 .reply-visual-stage :is(svg, img) { display: block; max-width: none; height: auto; margin: 0; }
+.reply-visual-stage[data-fit="true"] svg { margin-inline: auto; }
 .reply-visual-stage[data-fit="true"] img { max-height: 68dvh; object-fit: contain; }
 .reply-visual-dialog[open] { animation: none; }
 .reply-image-preview {

@@ -261,9 +261,11 @@ function openVisualPreview(card, trigger, title, content, details) {
   stage.setAttribute('role', 'region');
   stage.setAttribute('aria-label', 'Scrollable preview');
   stage.append(content);
+  const diagram = content.localName === 'svg' ? content.viewBox.baseVal : null;
   let zoom = 1;
   const update = () => {
-    content.style.width = zoom * 100 + '%';
+    const width = zoom * 100 + '%';
+    content.style.width = diagram ? `min(${width}, ${68 * zoom * diagram.width / diagram.height}dvh)` : width;
     content.style.minWidth = '0';
     stage.dataset.fit = String(zoom === 1);
     out.disabled = zoom <= 1;
@@ -461,11 +463,12 @@ function webSearch(card, data, limit = 200) {
 }
 
 export function appendSearchFallback(body, previews) {
-  const fallback = previews.find(source => source?.kind === 'search-fallback');
-  if (!fallback || body.querySelector('.reply-search-query')) return;
-  const card = element('figure', undefined, 'reply-widget');
-  card.append(element('figcaption', 'Open search results'));
-  if (webSearch(card, fallback, 400)) body.append(card);
+  for (const fallback of previews.filter(source => source?.kind === 'search-fallback').slice(0, 3)) {
+    if ([...body.querySelectorAll('.reply-search-query')].some(query => query.textContent === fallback.query)) continue;
+    const card = element('figure', undefined, 'reply-widget');
+    card.append(element('figcaption', fallback.searchKind === 'news' ? 'Open news search' : 'Open search results'));
+    if (webSearch(card, fallback, 400)) body.append(card);
+  }
 }
 
 function cards(card, data) {

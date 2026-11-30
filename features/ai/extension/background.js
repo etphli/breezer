@@ -610,23 +610,30 @@ export function installBackground(api) {
     search.requests++;
     if (run.reader) post(run.reader.port, { type: 'activity', id: run.id, active: true, label: kind === 'image' ? 'Finding images' : 'Looking up sources' });
     const query = publicSearchQuery(args?.query);
+    const lookupKey = JSON.stringify([kind, query.toLowerCase(), args?.freshness ?? '']);
+    let lookup = search.lookups.get(lookupKey);
+    if (!lookup) {
+      lookup = { kind, query, available: false, images: [] };
+      search.lookups.set(lookupKey, lookup);
+    }
     let results;
     try {
       results = await searchPublicWeb({ key: search.key, kind, query, freshness: args?.freshness, signal: search.controller.signal });
     } finally {
-      if (kind !== 'image' && (!results?.length || results.every(result => result.scope === 'encyclopedia'))) search.fallbackQuery = query;
+      lookup.available ||= Boolean(results?.some(result => result.scope !== 'encyclopedia'));
     }
     ensureActive(run);
-    return { results: results.map(result => {
+    const sources = results.map(result => {
       let source = search.results.find(item => item.url === result.url &&
         item.kind === result.kind && item.text === result.text && item.title === result.title);
       if (!source) {
         source = { ...result, sourceId: `W${search.results.length + 1}` };
         search.results.push(source);
       }
-      const { image, ...reference } = source;
-      return reference;
-    }) };
+      return source;
+    });
+    if (kind === 'image' && sources.length) lookup.images = sources;
+    return { results: sources.map(({ image, ...reference }) => reference) };
   };
   const stagePreview = (run, args) => {
     const source = (run.search?.results ?? run.tabSources)?.find(item => item.sourceId === args?.sourceId && typeof item.text === 'string');
@@ -732,10 +739,21 @@ export function installBackground(api) {
           if (run.search?.results.length) {
             terminal = { ...terminal, citations: run.search.results.map(({ sourceId, title, url, site, kind }) =>
               ({ sourceId, title, url, ...(site ? { site } : {}), ...(kind === 'image' ? { kind } : {}) })) };
-            previews.push(...run.search.results.filter(source => source.kind === 'image').slice(0, 6));
           }
-          if (run.search?.fallbackQuery && !run.search.results.some(source => source.kind !== 'image' && source.scope !== 'encyclopedia')) {
-            previews.push({ kind: 'search-fallback', query: run.search.fallbackQuery });
+          if (run.search) {
+            const gallery = new Map();
+            const lookups = [...run.search.lookups.values()];
+            // Take one image per query at each rank so every subject has room.
+            for (let rank = 0; rank < 6; rank++) {
+              for (const lookup of lookups) {
+                const image = lookup.images[rank];
+                if (image) gallery.set(image.url, image);
+              }
+            }
+            previews.push(...[...gallery.values()].slice(0, 6));
+            for (const { kind, query, available } of lookups) {
+              if (kind !== 'image' && !available) previews.push({ kind: 'search-fallback', searchKind: kind, query });
+            }
           }
           if (previews.length) terminal = { ...terminal, previews };
           if (run.themeProposal) terminal = { ...message, themeProposal: run.themeProposal };
@@ -795,7 +813,7 @@ export function installBackground(api) {
       if (browserTask === 'search') {
         const key = (await api.storage.local.get(SEARCH_KEY))[SEARCH_KEY];
         ensureActive(run);
-        run.search = { key: validSearchKey(key) ? key : undefined, requests: 0, controller: new AbortController(), results: [] };
+        run.search = { key: validSearchKey(key) ? key : undefined, requests: 0, controller: new AbortController(), results: [], lookups: new Map() };
       }
       if (browserTask === 'stats') {
         let windowId = panel.windowId;

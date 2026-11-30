@@ -199,7 +199,16 @@ test('keyless web and image search run through the worker without cookies, a key
     assert.equal(options.credentials, 'omit');
     assert.equal(options.referrerPolicy, 'no-referrer');
     assert.equal(options.redirect, 'error');
-    return endpoint.origin === 'https://commons.wikimedia.org' ? Response.json({ query: { pages: [photo] } }) : new Response(publicResults);
+    if (endpoint.origin !== 'https://commons.wikimedia.org') return new Response(publicResults);
+    const subject = endpoint.searchParams.get('gsrsearch').split(' ')[0];
+    const pages = Array.from({ length: 6 }, (_, index) => {
+      const name = `${subject}_view${index || ''}`;
+      const entry = photo.imageinfo[0];
+      return { index, title: `File:${name}.jpg`, imageinfo: [{
+        ...entry, descriptionurl: entry.descriptionurl.replace('Tower_view', name), thumburl: entry.thumburl.replaceAll('Tower_view', name),
+      }] };
+    });
+    return Response.json({ query: { pages } });
   });
   const id = 'keyless';
   port.onMessage.emit({ type: 'chat', id, provider: 'claude', model: 'fixture', browserTask: 'search', message: 'Find hours and photos of the tower' });
@@ -217,15 +226,19 @@ test('keyless web and image search run through the worker without cookies, a key
     text: 'Open 9 to 5. © Public test', kind: 'web', site: 'public.test',
   }]);
   const image = await call('image_search', { query: 'Tower' });
-  assert.deepEqual(image.result.results, [{
+  assert.equal(image.result.results.length, 6);
+  assert.deepEqual(image.result.results[0], {
     sourceId: 'W2', url: photo.imageinfo[0].descriptionurl, title: 'Tower view', text: '', kind: 'image',
-  }]);
+  });
+  assert.equal((await call('image_search', { query: 'Garden' })).result.results.length, 6);
   assert.equal(endpoints[0].origin + endpoints[0].pathname, 'https://search.brave.com/search');
   assert.equal(endpoints[0].searchParams.get('tf'), 'pw');
   assert.equal(endpoints[0].searchParams.get('q'), 'Tower & garden');
   assert.equal(endpoints[1].origin + endpoints[1].pathname, 'https://commons.wikimedia.org/w/api.php');
   assert.equal(fake.calls.some(call => ['attach', 'capture', 'navigate'].includes(call[0])), false);
   fake.native.onMessage.emit({ type: 'complete', id });
+  assert.deepEqual(port.sent.at(-1).previews.map(result => result.title),
+    ['Tower view', 'Garden view', 'Tower view1', 'Garden view1', 'Tower view2', 'Garden view2']);
   assert.equal(port.sent.at(-1).previews[0].image, photo.imageinfo[0].thumburl.split('?')[0]);
   assert.equal(port.sent.at(-1).citations[0].site, 'public.test');
 });
@@ -250,6 +263,7 @@ test('when Brave limits requests, Wikipedia can supply labeled background and Br
     if (typeof endpoint === 'string') return Response.json({});
     endpoints.push(endpoint);
     assert.equal(options.credentials, 'omit');
+    if (endpoint.searchParams.get('q') === 'Tower garden') return new Response(publicResults);
     if (endpoint.origin === 'https://search.brave.com') return new Response('Rate limit', { status: 429 });
     assert.equal(endpoint.origin, 'https://en.wikipedia.org');
     assert.equal(endpoint.searchParams.get('srsearch'), 'Belém Tower');
@@ -270,16 +284,21 @@ test('when Brave limits requests, Wikipedia can supply labeled background and Br
   }]);
   const news = await call('news_search', { query: 'Belém Tower reopening', freshness: 'pw' });
   assert.match(news.error, /request limit/);
-  assert.deepEqual(endpoints.map(url => url.hostname), ['search.brave.com', 'en.wikipedia.org', 'search.brave.com']);
+  assert.equal((await call('web_search', { query: 'Tower garden' })).result.results.length, 1);
+  assert.deepEqual(endpoints.map(url => url.hostname), ['search.brave.com', 'en.wikipedia.org', 'search.brave.com', 'search.brave.com']);
   fake.native.onMessage.emit({ type: 'complete', id });
-  assert.deepEqual(port.sent.at(-1).previews, [{ kind: 'search-fallback', query: 'Belém Tower reopening' }]);
+  assert.deepEqual(port.sent.at(-1).previews, [
+    { kind: 'search-fallback', searchKind: 'web', query: 'Belém Tower' },
+    { kind: 'search-fallback', searchKind: 'news', query: 'Belém Tower reopening' },
+  ]);
 });
 
 test('only explicit public lookup requests switch from chat to search', () => {
   const detect = input => detectBrowserTask(input, { allowSearch: true, allowImage: true });
-  for (const input of ['Search the web for ferry times', 'Search news about the Olympics', 'Look up the tower opening hours',
+  for (const input of ['Search the web for ferry times', 'Search news about the Olympics', 'Look up the tower opening hours online',
     'Show me an image of Belém Tower', 'Find pictures of the tower']) assert.equal(detect(input), 'search', input);
-  for (const input of ['Find pictures on this page', 'Look up that value in this article', 'Show me an image of https://example.org/pic.png',
+  for (const input of ['Find pictures on this page', 'Look up that value in this article', 'Look up the invoice total in this PDF',
+    'Look up my invoice total', 'Show me an image of https://example.org/pic.png',
     'How does web search work?']) assert.equal(detect(input), '', input);
   assert.equal(detect('Create an image of a blue pear'), 'image');
 });

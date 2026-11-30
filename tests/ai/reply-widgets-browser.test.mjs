@@ -185,5 +185,20 @@ test('map, image and search replies wait for a click and recover from failures',
     }
   });
 
+  await t.test('Fit keeps all nodes visible in a tall diagram and zoom expands from that size', async () => {
+    const nodes = Array.from({ length: 10 }, (_, index) => ({ id: String(index), label: 'Step ' + index }));
+    const edges = nodes.slice(1).map(({ id }, index) => ({ from: String(index), to: id }));
+    await render(block({ type: 'flow', title: 'Ten steps', nodes, edges }));
+    await page.getByRole('button', { name: 'Expand diagram' }).click();
+    const viewer = page.getByRole('dialog', { name: 'Ten steps' });
+    const stage = viewer.getByRole('region', { name: 'Scrollable preview' });
+    const fits = () => stage.evaluate(node => node.scrollHeight <= node.clientHeight + 1 && node.scrollWidth <= node.clientWidth + 1);
+    assert.ok(await fits());
+    await viewer.getByRole('button', { name: 'Zoom in' }).click();
+    assert.equal(await fits(), false);
+    await viewer.getByRole('button', { name: 'Fit', exact: true }).click();
+    assert.ok(await fits());
+    await viewer.getByRole('button', { name: 'Close' }).click();
+  });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
