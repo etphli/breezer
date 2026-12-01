@@ -176,11 +176,12 @@ if '--check' in sys.argv and os.environ.get('FAIL_CHECK'):sys.exit(1)
             clone_script.parent.mkdir(parents=True)
             clone_script.write_text(fake)
             env = {**os.environ, 'BREEZER_ROOT': str(root), 'BREEZER_PYTHON': sys.executable,
-                   '_src_dir': str(tree), 'BREEZER_STAGE': str(root)}
+                   '_src_dir': str(tree), '_arch': 'x86_64', 'BREEZER_STAGE': str(root)}
             shell = 'set -euo pipefail\n' + preflight + '\nprintf refreshed >> "$_src_dir/refresh"\n' + hooks
             def run(extra=None):
                 return subprocess.run(['bash', '-c', shell], env={**env, **(extra or {})}, capture_output=True)
-            self.assertEqual(run().returncode, 0)
+            first = run()
+            self.assertEqual(first.returncode, 0, first.stderr.decode())
             fingerprints = {'workspace': 'a' * 64, 'ai-ui': 'b' * 64, 'passwords': 'c' * 64,
                             'sync': 'd' * 64, 'code-sign-clones': 'e' * 64, 'offline-retry': 'f' * 64}
             for name, fingerprint in fingerprints.items():
