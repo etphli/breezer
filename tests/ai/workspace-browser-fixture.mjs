@@ -50,6 +50,7 @@ export function installFixture({ seed, bridge, bridgeFails, favicon = false, spl
   const load = (store, key, fallback) => JSON.parse(store.getItem(key) || 'null') ?? fallback;
   const fx = {
     tabs: load(localStorage, 'fx-tabs', seed.tabs),
+    tabMedia,
     local: load(localStorage, 'fx-local', seed.local),
     session: load(sessionStorage, 'fx-session', seed.session),
     appearance: load(localStorage, 'fx-appearance', { layout: 'sidebar', sidebarMode: 'expanded', theme: 'mint', colorMode: 'system', showBookmarks: true, sidebarWidth: 240, sidebarFontSize: 15, centeredAddressBar: true, minimalUrl: true, showLoadProgress: true, frameless: true, alwaysShowSidebar: false, alwaysShowTopBar: true }),
@@ -254,6 +255,7 @@ export function installFixture({ seed, bridge, bridgeFails, favicon = false, spl
           return copy(media);
         },
         async getTabMediaArtwork(id) {
+          fx.calls.push(['getTabMediaArtwork', id]);
           if (!tabMedia[id]?.artwork) return '';
           const image = new Image();
           image.src = tabMedia[id].artwork;

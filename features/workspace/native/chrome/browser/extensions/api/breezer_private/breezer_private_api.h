@@ -188,6 +188,7 @@ class BreezerPrivateGetTabMediaArtworkFunction final
   class ArtworkObserver;
   ~BreezerPrivateGetTabMediaArtworkFunction() override;
   ResponseAction RunFunction() override;
+  void OnBrowserContextShutdown() override;
   void ReadBitmap(const media_session::MediaImage* image);
   void OnBitmap(const SkBitmap& bitmap);
   void Finish(std::string artwork);

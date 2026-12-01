@@ -1662,8 +1662,11 @@ function bindTabAudio() {
 
   function drawList() {
     const focused = list.contains(document.activeElement) ? document.activeElement : null;
+    const focusedTabId = focused?.closest('li')?.dataset.tabId;
+    const previousRows = new Map([...list.children].map(row => [Number(row.dataset.tabId), row]));
+    const previousTimelines = popup.timelines;
+    popup.timelines = new Map();
     let restore;
-    popup.timelines.clear();
     const rows = [...playing.values()].map((tab, index) => {
       const members = popup?.members;
       const records = belongsHere(tab.windowId) ? state.records : members?.tabs;
@@ -1673,18 +1676,24 @@ function bindTabAudio() {
       const space = state.store.spaces.find(item => item.id === spaceId)?.name || '';
       const title = displayTitle(null, tab);
       const label = space ? `${title}, ${space}` : title;
-      const row = el('li');
-      row.dataset.tabId = tab.id;
       const media = popup.media.get(tab.id);
       const playback = media?.url === tab.url ? media : null;
+      const trackKey = playback && mediaTrackKey(playback);
+      const canSeek = Boolean(playback?.canSeek && typeof api.breezerPrivate?.seekTabMedia === 'function');
+      const previous = previousTimelines.get(tab.id);
+      const keepTimeline = previous && previous.trackKey === trackKey
+        && Number(previous.scrub.max) === playback?.duration && previous.scrub.disabled === !canSeek;
+      // A range input must stay attached to finish an in-progress drag.
+      const row = keepTimeline ? previousRows.get(tab.id) : el('li');
+      row.dataset.tabId = tab.id;
       const cachedArt = popup.art.get(tab.id);
-      const artwork = playback && cachedArt?.key === mediaTrackKey(playback) ? cachedArt.src : '';
+      const artwork = cachedArt?.key === trackKey ? cachedArt.src : '';
+      row.classList.toggle('has-artwork', Boolean(artwork));
       const jump = el('button', 'tab-audio-identity', {
         type: 'button', 'aria-label': `Go to ${label}`, title: label, 'data-action': 'jump',
       });
       const visual = el('span', 'tab-audio-site-icon', { 'aria-hidden': 'true' });
       if (artwork) {
-        row.classList.add('has-artwork');
         visual.append(el('img', '', { alt: '', src: artwork, draggable: 'false' }));
       } else {
         updateFavicon(visual, tab, urlOf(tab), title);
@@ -1703,18 +1712,25 @@ function bindTabAudio() {
       }
       jump.append(visual, copy);
       if (!index) jump.autofocus = true;
+      row.style.removeProperty('--media-site-color');
       if (/^#[\da-f]{6}$/i.test(playback?.themeColor)) {
         row.style.setProperty('--media-site-color', playback.themeColor);
       }
       if (artwork || !playback?.themeColor) tintFromMediaImage(row, visual.querySelector('img'));
-      row.append(jump);
-      if (Number.isFinite(playback?.duration) && playback.duration > 0) {
+      if (keepTimeline) {
+        row.firstElementChild.replaceWith(jump);
+        previous.scrub.setAttribute('aria-label', `Seek ${name.textContent}`);
+        popup.timelines.set(tab.id, previous);
+      } else {
+        row.append(jump);
+      }
+      if (!keepTimeline && Number.isFinite(playback?.duration) && playback.duration > 0) {
         const timeline = el('div', 'tab-audio-timeline');
         const scrub = el('input', 'tab-audio-scrub', {
           type: 'range', min: '0', max: playback.duration, step: 'any',
           'aria-label': `Seek ${name.textContent}`, 'data-action': 'seek',
         });
-        scrub.disabled = !playback.canSeek || typeof api.breezerPrivate?.seekTabMedia !== 'function';
+        scrub.disabled = !canSeek;
         const times = el('div', 'tab-audio-times', { 'aria-hidden': 'true' });
         const elapsed = el('span', 'tab-audio-elapsed');
         const duration = el('span', 'tab-audio-duration');
@@ -1722,7 +1738,7 @@ function bindTabAudio() {
         times.append(elapsed, duration);
         timeline.append(scrub, times);
         row.append(timeline);
-        popup.timelines.set(tab.id, { scrub, elapsed });
+        popup.timelines.set(tab.id, { scrub, elapsed, trackKey });
       }
       const transport = el('div', 'tab-audio-transport');
       for (const [action, command, glyph, text] of [
@@ -1741,14 +1757,22 @@ function bindTabAudio() {
         if (playback?.url) button.dataset.mediaUrl = playback.url;
         transport.append(button);
       }
-      row.append(transport);
-      if (focused?.closest('li')?.dataset.tabId === row.dataset.tabId) {
+      if (keepTimeline) row.lastElementChild.replaceWith(transport);
+      else row.append(transport);
+      if (focusedTabId === row.dataset.tabId) {
         restore = row.querySelector(`[data-action="${focused.dataset.action}"]:not(:disabled)`) || jump;
       }
       return row;
     });
-    list.replaceChildren(...rows);
-    if (focused) (restore || list.querySelector('button'))?.focus({ preventScroll: Boolean(restore) });
+    for (const [id, row] of previousRows) {
+      if (!playing.has(id)) row.remove();
+    }
+    for (const row of rows) {
+      const previous = previousRows.get(Number(row.dataset.tabId));
+      if (previous && previous !== row) previous.replaceWith(row);
+      else if (!previous) list.append(row);
+    }
+    if (focused && !focused.isConnected) (restore || list.querySelector('button'))?.focus({ preventScroll: Boolean(restore) });
     paintTimelines(popup);
   }
 
@@ -1783,15 +1807,18 @@ function bindTabAudio() {
   function requestArtwork(opening, id, media) {
     if (typeof api.breezerPrivate?.getTabMediaArtwork !== 'function') return;
     const key = mediaTrackKey(media);
-    if (opening.art.get(id)?.key === key) return;
-    const entry = { key, src: '' };
+    const previous = opening.art.get(id);
+    const sameTrack = previous?.key === key;
+    if (sameTrack && (previous.src || performance.now() < previous.retryAt)) return;
+    const retryDelay = sameTrack ? Math.min(previous.retryDelay * 2, 30_000) : 1_000;
+    const entry = { key, src: '', retryDelay, retryAt: Infinity };
     opening.art.set(id, entry);
     void callBridge('getTabMediaArtwork', id, media.url).then(src => {
       if (popup !== opening || opening.art.get(id) !== entry || playing.get(id)?.url !== media.url) return;
       if (typeof src !== 'string' || src.length > 240000 || !/^data:image\/png;base64,[a-z0-9+/]+=*$/i.test(src)) return;
       entry.src = src;
       drawList();
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => { entry.retryAt = performance.now() + retryDelay; });
   }
 
   function renderAudio() {
@@ -1862,6 +1889,7 @@ function bindTabAudio() {
       return;
     }
     const opening = popup = { members: null, media: new Map(), art: new Map(), timelines: new Map(), timer: 0, frame: 0 };
+    list.replaceChildren();
     drawList();
     void refreshMedia(opening);
     void workspace.readMembers().then(result => {
@@ -1887,14 +1915,14 @@ function bindTabAudio() {
     const id = Number(scrub.closest('li').dataset.tabId);
     const opening = popup;
     const media = opening?.media.get(id);
-    if (!media || playing.get(id)?.url !== media.url) {
+    if (!media || playing.get(id)?.url !== media.url || opening.timelines.get(id)?.scrub !== scrub) {
       delete scrub.dataset.scrubbing;
       return;
     }
     const time = scrub.valueAsNumber;
     try {
       await callBridge('seekTabMedia', id, media.url, time);
-      if (popup === opening && opening.media.get(id)?.url === media.url) {
+      if (popup === opening && opening.timelines.get(id)?.scrub === scrub && opening.media.get(id)?.url === media.url) {
         opening.media.set(id, { ...opening.media.get(id), elapsed: time, sampledAt: performance.now() });
       }
     } catch (error) {

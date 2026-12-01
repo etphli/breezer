@@ -15,6 +15,7 @@
 #include "base/base64.h"
 #include "base/containers/flat_map.h"
 #include "base/functional/bind.h"
+#include "base/memory/scoped_refptr.h"
 #include "base/notreached.h"
 #include "base/strings/stringprintf.h"
 #include "base/strings/utf_string_conversions.h"
@@ -268,9 +269,15 @@ BreezerPrivateGetTabMediaArtworkFunction::RunFunction() {
   timeout_.Start(
       FROM_HERE, base::Seconds(5),
       base::BindOnce(&BreezerPrivateGetTabMediaArtworkFunction::Finish,
-                     weak_factory_.GetWeakPtr(), std::string()));
+                     base::RetainedRef(this), std::string()));
   session->AddObserver(observer_->Bind());
   return RespondLater();
+}
+
+void BreezerPrivateGetTabMediaArtworkFunction::OnBrowserContextShutdown() {
+  if (timeout_.IsRunning()) {
+    Finish({});
+  }
 }
 
 void BreezerPrivateGetTabMediaArtworkFunction::ReadBitmap(
@@ -306,6 +313,7 @@ void BreezerPrivateGetTabMediaArtworkFunction::OnBitmap(const SkBitmap& bitmap) 
 }
 
 void BreezerPrivateGetTabMediaArtworkFunction::Finish(std::string artwork) {
+  scoped_refptr<BreezerPrivateGetTabMediaArtworkFunction> keep_alive(this);
   timeout_.Stop();
   weak_factory_.InvalidateWeakPtrs();
   Respond(WithArguments(std::move(artwork)));

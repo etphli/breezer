@@ -491,7 +491,7 @@ test('the media player shows artwork and time and sends playback actions to the 
       seed: initial, bridge: true,
       tabMedia: {
         7: { themeColor: '#18a353', previous: 'previousTrack', pause: true,
-          title: 'Aerial Lines', artist: 'Cleo Reed', artwork: cover('#29254c', '#5377b0', '#f377a3') },
+          title: 'Aerial Lines', artist: 'Cleo Reed' },
         6: { themeColor: '#8b51df', previous: 'seekBackward', pause: true, next: 'seekForward',
           title: 'Night Transit', artist: 'Mina Vale', artwork: cover('#0f3351', '#48a5b3', '#f6b586'),
           elapsed: 48, duration: 204, playbackRate: 1, canSeek: true },
@@ -507,7 +507,13 @@ test('the media player shows artwork and time and sends playback actions to the 
     await skipForward.waitFor();
     const radio = rows.filter({ hasText: 'Aerial Lines' });
     await piano.locator('.tab-audio-site-icon img[src^="data:image/png"]').waitFor();
-    await radio.locator('.tab-audio-site-icon img[src^="data:image/png"]').waitFor();
+    const radioArt = radio.locator('.tab-audio-site-icon img[src^="data:image/png"]');
+    await page.waitForFunction(id => fx.calls.some(([name, tabId]) => name === 'getTabMediaArtwork' && tabId === id), local.id);
+    assert.equal(await radioArt.count(), 0);
+    await page.evaluate(({ id, artwork }) => { fx.tabMedia[id].artwork = artwork; }, {
+      id: local.id, artwork: cover('#29254c', '#5377b0', '#f377a3'),
+    });
+    await radioArt.waitFor({ timeout: 6000 });
     await page.waitForFunction(() => [...document.querySelectorAll('#tab-audio li')].every(
       row => row.style.getPropertyValue('--media-site-color').startsWith('rgb(')));
     assert.ok(await radio.getByRole('button', { name: 'Next track Studio radio, Personal' }).isDisabled());
@@ -548,8 +554,43 @@ test('the media player shows artwork and time and sends playback actions to the 
     await radio.getByRole('button', { name: 'Previous track Studio radio, Personal' }).press('Enter');
     await piano.getByRole('button', { name: 'Skip backward Piano practice, Personal' }).click();
     await skipForward.click();
-    await piano.getByRole('button', { name: 'Pause Piano practice, Personal' }).press('Space');
-    await piano.waitFor({ state: 'detached' });
+
+    const setRadioAudible = audible => page.evaluate(({ id, audible }) => {
+      const tab = fx.tabs.find(tab => tab.id === id);
+      tab.audible = audible;
+      fx.fire('tabs.onUpdated', id, { audible }, tab);
+    }, { id: local.id, audible });
+    let track = await scrub.boundingBox();
+    const slideTo = fraction => page.mouse.move(track.x + track.width * fraction, track.y + track.height / 2);
+    await slideTo(0.25);
+    await page.mouse.down();
+    await slideTo(0.5);
+    await setRadioAudible(false);
+    await radio.waitFor({ state: 'detached' });
+    assert.equal(await scrub.getAttribute('data-identity'), 'timeline');
+    assert.equal(await page.evaluate(() => fx.calls.filter(([name]) => name === 'seekTabMedia').length), 1);
+    await slideTo(0.75);
+    await page.mouse.up();
+    await page.waitForFunction(() => fx.calls.filter(([name]) => name === 'seekTabMedia').length === 2);
+    const pointerSeek = await page.evaluate(() => fx.calls.filter(([name]) => name === 'seekTabMedia').at(-1));
+    assert.deepEqual(pointerSeek.slice(0, 3), ['seekTabMedia', remote.id, remote.url]);
+    assert.ok(pointerSeek[3] > 140 && pointerSeek[3] < 170, 'only the final position is committed');
+    await setRadioAudible(true);
+    await radio.waitFor();
+
+    track = await scrub.boundingBox();
+    await slideTo(0.25);
+    await page.mouse.down();
+    await slideTo(0.5);
+    await page.evaluate(id => { fx.tabMedia[id].title = 'After Hours'; }, remote.id);
+    const nextTrack = rows.filter({ hasText: 'After Hours' });
+    await nextTrack.waitFor();
+    await page.mouse.up();
+    assert.equal(await page.evaluate(() => fx.calls.filter(([name]) => name === 'seekTabMedia').length), 2,
+      'a track change cancels the old drag even when the tab URL is unchanged');
+
+    await nextTrack.getByRole('button', { name: 'Pause Piano practice, Personal' }).press('Space');
+    await nextTrack.waitFor({ state: 'detached' });
     assert.ok(await radio.isVisible());
     assert.deepEqual(await page.evaluate(() => fx.calls.filter(([name]) => name === 'controlTabMedia')), [
       ['controlTabMedia', local.id, local.url, 'previousTrack'],
