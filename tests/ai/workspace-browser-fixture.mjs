@@ -12,7 +12,7 @@ export function seed() {
     { id: 6, url: 'https://recipes.example.com/miso', title: 'Miso glazed aubergine', favIconUrl: icon('R', '#e37400') },
     { id: 7, url: 'https://music.example.com/live', title: 'Late night radio', audible: true, favIconUrl: icon('♪', '#1db954') },
     { id: 8, url: 'https://calendar.example.com/week', title: 'Calendar', pinned: true, favIconUrl: icon('31', '#1a73e8') },
-  ].map((tab, index) => ({ windowId: 7, index, active: false, pinned: false, status: 'complete', ...tab }));
+  ].map((tab, index) => ({ windowId: 7, index, active: false, pinned: false, incognito: false, status: 'complete', ...tab }));
   const store = {
     version: 1,
     rev: 1,
@@ -45,7 +45,7 @@ export function seed() {
 
 // Runs inside the page. Persists to localStorage/sessionStorage so reloads behave
 // like a sidebar document reopening in the same (or a restarted) browser.
-export function installFixture({ seed, bridge, bridgeFails, favicon = false, splitView = false, nativeControl = false }) {
+export function installFixture({ seed, bridge, bridgeFails, favicon = false, splitView = false, nativeControl = false, tabMedia }) {
   const windowId = seed.windowId ?? 7;
   const load = (store, key, fallback) => JSON.parse(store.getItem(key) || 'null') ?? fallback;
   const fx = {
@@ -65,7 +65,10 @@ export function installFixture({ seed, bridge, bridgeFails, favicon = false, spl
     localStorage.setItem('fx-appearance', JSON.stringify(fx.appearance));
   };
   const event = (name) => ({ addListener: (fn) => (fx.listeners[name] ||= []).push(fn), removeListener(fn) { const list = fx.listeners[name] || []; const i = list.indexOf(fn); if (i >= 0) list.splice(i, 1); } });
-  const fire = (name, ...args) => setTimeout(() => (fx.listeners[name] || []).forEach((fn) => fn(...structuredClone(args))), 0);
+  const fire = (name, ...args) => setTimeout(() => {
+    const eventArgs = structuredClone(args);
+    for (const fn of fx.listeners[name] || []) fn(...eventArgs);
+  }, 0);
   fx.fire = fire;
   const copy = (value) => structuredClone(value);
   const reindex = () => {
@@ -152,6 +155,7 @@ export function installFixture({ seed, bridge, bridgeFails, favicon = false, spl
       onDetached: event('tabs.onDetached'), onReplaced: event('tabs.onReplaced'),
       async query(filter = {}) {
         const snapshot = copy(fx.tabs.filter(tab => (filter.active === undefined || tab.active === filter.active)
+          && (filter.audible === undefined || Boolean(tab.audible) === filter.audible)
           && (filter.windowId === undefined || tab.windowId === filter.windowId)));
         if (fx.holdQuery) {
           fx.holdQuery = false;
@@ -159,12 +163,19 @@ export function installFixture({ seed, bridge, bridgeFails, favicon = false, spl
         }
         return snapshot;
       },
-      async get(id) { return copy(find(id)); },
+      async get(id) {
+        const tab = copy(find(id));
+        if (fx.holdGet) {
+          fx.holdGet = false;
+          await new Promise(resolve => { fx.releaseGet = resolve; });
+        }
+        return tab;
+      },
       async create({ url, active = true, pinned = false, index, windowId = 7 }) {
         fx.calls.push(['tabs.create', { url, active, pinned, index }]);
         if (fx.holdCreate) await new Promise(resolve => { fx.releaseCreate = resolve; });
         if (fx.failCreate) throw new Error('Fixture create failure');
-        const tab = { id: nextId++, windowId, index: index ?? fx.tabs.length, url: url || 'chrome://newtab/', title: url ? hostOf(url) : 'New Tab', active: false, pinned, status: 'complete' };
+        const tab = { id: nextId++, windowId, index: index ?? fx.tabs.length, url: url || 'chrome://newtab/', title: url ? hostOf(url) : 'New Tab', active: false, pinned, incognito: false, status: 'complete' };
         fx.tabs.forEach((item) => { if (item.index >= tab.index) item.index += 1; });
         fx.tabs.push(tab);
         reindex();
@@ -232,6 +243,42 @@ export function installFixture({ seed, bridge, bridgeFails, favicon = false, spl
       },
       async setSidebarCollapsed(collapsed) { fx.calls.push(['setSidebarCollapsed', collapsed]); },
       ...(splitView ? { async toggleSplitView(tabId) { fx.calls.push(['toggleSplitView', tabId]); } } : {}),
+      ...(tabMedia ? {
+        async getTabMedia(id) {
+          const { artwork, ...media } = tabMedia[id] || { pause: false };
+          if (Number.isFinite(media.elapsed)) {
+            tabMedia[id].sampledAt ??= performance.now();
+            media.elapsed = Math.min(media.duration, media.elapsed
+              + (performance.now() - tabMedia[id].sampledAt) * (media.playbackRate || 0) / 1000);
+          }
+          return copy(media);
+        },
+        async getTabMediaArtwork(id) {
+          if (!tabMedia[id]?.artwork) return '';
+          const image = new Image();
+          image.src = tabMedia[id].artwork;
+          await image.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = canvas.height = 144;
+          canvas.getContext('2d').drawImage(image, 0, 0, 144, 144);
+          return canvas.toDataURL('image/png');
+        },
+        async seekTabMedia(id, url, seconds) {
+          fx.calls.push(['seekTabMedia', id, url, seconds]);
+          if (find(id).url !== url) throw new Error('The tab changed pages.');
+          tabMedia[id].elapsed = seconds;
+          tabMedia[id].sampledAt = performance.now();
+        },
+        async controlTabMedia(id, url, action) {
+          fx.calls.push(['controlTabMedia', id, url, action]);
+          const tab = find(id);
+          if (tab.url !== url) throw new Error('The tab changed pages.');
+          if (action === 'pause') {
+            tab.audible = false;
+            fire('tabs.onUpdated', id, { audible: false }, tab);
+          }
+        },
+      } : {}),
     };
   }
 }

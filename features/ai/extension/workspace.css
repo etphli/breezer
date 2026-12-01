@@ -489,6 +489,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   color: var(--ink);
 }
 #open-updates, #open-settings { flex: none; width: 28px; height: 28px; }
+#tab-audio-toggle {
+  flex: none;
+  anchor-name: --tab-audio-toggle;
+  color: var(--accent);
+}
+#tab-audio-toggle:focus-visible { outline-offset: -2px; }
 .space-dot:hover, .space-dot[aria-expanded="true"] { background: var(--hover); }
 .space-dot .dot {
   display: grid;
@@ -509,7 +515,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 @container sidebar (min-width: 151px) and (max-width: 236px) {
   .dock { gap: 1px; padding-inline: 2px; }
   .space-dots { gap: 1px; }
-  #open-updates, #open-settings { width: 26px; }
+  #open-updates, #open-settings, #tab-audio-toggle { width: 26px; }
 }
 
 /* Drag and drop */
@@ -564,10 +570,296 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 }
 .menu-item:hover, .menu-item:focus-visible { background: var(--hover); outline: none; }
 .menu-item:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+
+/* Compact media player. The source colour accents the timeline. */
+@property --track-h { syntax: '<length>'; inherits: true; initial-value: 4px; }
+
+.tab-audio {
+  --audio-surface: var(--neutral-raised);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  position: fixed;
+  position-anchor: --tab-audio-toggle;
+  inset: auto 6px calc(anchor(top) + 6px);
+  width: calc(100% - 12px);
+  min-width: 0;
+  max-width: none;
+  max-height: min(60dvh, 460px);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--audio-surface);
+  box-shadow: 0 0 0 1px var(--hover), 0 4px 14px var(--shade-far);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  transform-origin: 50% 100%;
+  transition:
+    opacity 200ms var(--ease-out), translate 280ms var(--ease-out), scale 280ms var(--ease-out),
+    display 280ms allow-discrete, overlay 280ms allow-discrete;
+}
+/* Closing is quicker and plainer than opening, so dismissal never lingers. */
+.tab-audio:not(:popover-open) {
+  opacity: 0; translate: 0 6px; scale: 0.97;
+  transition:
+    opacity 130ms ease-in, translate 130ms ease-in, scale 130ms ease-in,
+    display 130ms allow-discrete, overlay 130ms allow-discrete;
+}
+@starting-style { .tab-audio:popover-open { opacity: 0; translate: 0 8px; scale: 0.96; } }
+:root[data-scheme="dark"] .tab-audio {
+  --audio-surface: color-mix(in oklab, var(--neutral-raised) 24%, #080a09);
+}
+
+/* The dialog is named by its heading; the players speak for themselves. */
+.tab-audio h2 {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+.tab-audio ul { margin: 0; padding: 0; list-style: none; }
+
+.tab-audio li {
+  --site: var(--media-site-color, var(--accent));
+  /* Fallbacks first for engines without relative colour syntax. */
+  --site-ink: color-mix(in oklab, var(--site) 72%, #000);
+  --site-ink: oklch(from var(--site) clamp(0.34, l, 0.5) min(c, 0.2) h);
+  --track: color-mix(in oklab, var(--ink) 22%, transparent);
+  --fill: var(--site-ink);
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 8px 10px 5px;
+}
+.tab-audio li + li { border-top: 1px solid var(--hover); }
+:root[data-scheme="dark"] .tab-audio li {
+  --site-ink: color-mix(in oklab, var(--site) 60%, #fff);
+  --site-ink: oklch(from var(--site) clamp(0.78, l, 0.88) min(c, 0.15) h);
+}
+.tab-audio-dismiss {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-end: 8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  color: var(--muted);
+}
+.tab-audio-dismiss svg { width: 14px; height: 14px; }
+.tab-audio-dismiss:hover { background: var(--hover); color: var(--ink); }
+
+.tab-audio-identity {
+  display: block;
+  width: 100%;
+  padding: 0 2px;
+  border-radius: 5px;
+  text-align: start;
+  transition: background-color 160ms ease-out;
+}
+.tab-audio li:first-child .tab-audio-identity { padding-inline-end: 26px; }
+.tab-audio-identity:hover { background: color-mix(in oklab, var(--ink) 5%, transparent); }
+.tab-audio-identity:focus-visible {
+  outline-color: color-mix(in oklab, var(--ink) 66%, transparent);
+  outline-offset: 1px;
+}
+
+/* The cover and title both activate the tab. */
+.tab-audio-site-icon {
+  position: absolute;
+  inset-inline-start: 12px;
+  inset-block-end: 9px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--site) 18%, color-mix(in oklab, var(--neutral-raised) 70%, transparent));
+  color: var(--site-ink);
+  font-size: 9px;
+  font-weight: 650;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  outline: 0.5px solid color-mix(in oklab, var(--ink) 12%, transparent);
+  outline-offset: -0.5px;
+}
+.tab-audio-site-icon :is(img, svg) { width: 14px; height: 14px; }
+.tab-audio li.has-artwork .tab-audio-site-icon img { width: 100%; height: 100%; object-fit: cover; }
+:root[data-scheme="dark"] .tab-audio-site-icon { outline-color: rgb(255 255 255 / 0.12); }
+
+.tab-audio-copy { display: grid; gap: 1px; min-width: 0; }
+.tab-audio-title, .tab-audio-detail {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tab-audio-title {
+  color: var(--ink);
+  font-size: max(12px, calc(var(--fs) - 2px));
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.005em;
+}
+.tab-audio-detail {
+  color: color-mix(in oklab, var(--muted) 88%, var(--ink));
+  font-size: var(--fs-small);
+  line-height: 1.3;
+}
+.tab-audio-detail:empty { display: none; }
+
+/* The timeline follows the interpolated position written by the player.
+   Only its thickness and thumb animate, so seeking has no visual lag. */
+.tab-audio-timeline {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 2px;
+}
+.tab-audio-scrub {
+  --track-h: 4px;
+  --media-progress: 0%;
+  display: block;
+  grid-column: 2;
+  grid-row: 1;
+  width: 100%;
+  height: 14px;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: --track-h 180ms var(--ease-out);
+}
+.tab-audio-scrub:is(:hover, :focus-visible, :active):not(:disabled) { --track-h: 6px; }
+.tab-audio-scrub:focus-visible { outline: none; }
+.tab-audio-scrub::-webkit-slider-runnable-track {
+  height: var(--track-h);
+  border-radius: 999px;
+  background:
+    linear-gradient(to right, var(--fill) var(--media-progress), var(--track) var(--media-progress));
+}
+.tab-audio-scrub:focus-visible::-webkit-slider-runnable-track { box-shadow: 0 0 0 2px var(--focus); }
+.tab-audio-scrub::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: calc((var(--track-h) - 12px) / 2);
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.18), 0 1px 3px rgb(0 0 0 / 0.3);
+  scale: 0;
+  transition: scale 220ms var(--ease-spring);
+  -webkit-appearance: none;
+}
+.tab-audio-scrub:is(:hover, :focus-visible, :active):not(:disabled)::-webkit-slider-thumb { scale: 1; }
+.tab-audio-scrub:active::-webkit-slider-thumb { scale: 1.15; }
+.tab-audio-scrub:disabled { cursor: default; }
+.tab-audio-scrub:disabled::-webkit-slider-thumb { width: 0; height: 0; margin-top: 0; box-shadow: none; }
+
+.tab-audio-times { display: contents; }
+.tab-audio-times span {
+  grid-row: 1;
+  min-width: 0;
+  white-space: nowrap;
+  color: color-mix(in oklab, var(--muted) 85%, var(--ink));
+  font-size: max(10px, calc(var(--fs) - 4px));
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+}
+.tab-audio-elapsed { grid-column: 1; }
+.tab-audio-duration { grid-column: 3; }
+
+.tab-audio-transport {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  justify-items: center;
+}
+.tab-audio-action[data-action="previous"] { grid-column: 2; }
+.tab-audio-action[data-action="pause"] { grid-column: 3; }
+.tab-audio-action[data-action="next"] { grid-column: 4; }
+.tab-audio-action[data-action="mute"] { grid-column: 5; justify-self: end; }
+.tab-audio-action {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  color: var(--ink);
+  transition: background-color 160ms ease-out, color 160ms ease-out, scale 260ms var(--ease-spring);
+}
+.tab-audio-action svg { width: 17px; height: 17px; }
+.tab-audio-action:hover { background: color-mix(in oklab, var(--ink) 8%, transparent); }
+.tab-audio-action:active:not(:disabled) { scale: 0.9; transition-duration: 160ms, 160ms, 90ms; }
+.tab-audio-action:focus-visible { outline-offset: 1px; }
+.tab-audio-action[data-action="pause"] svg { width: 16px; height: 16px; fill: currentColor; }
+.tab-audio-action[data-action="mute"] { color: var(--muted); }
+.tab-audio-action[data-action="mute"] svg { width: 16px; height: 16px; }
+.tab-audio-action[data-action="mute"]:hover { color: var(--ink); }
+.tab-audio-action:disabled { opacity: 0.3; background: none; box-shadow: none; }
+
+#tab-audio-toggle { position: relative; }
+.sidebar:has(#tab-audio:popover-open) #tab-audio-toggle { background: var(--press); color: var(--accent); }
+
+@media (forced-colors: active) {
+  .tab-audio { border: 1px solid CanvasText; }
+  .tab-audio li + li { border-top-color: CanvasText; }
+  .tab-audio-action[data-action="pause"] { border: 1px solid ButtonText; }
+  .tab-audio-scrub::-webkit-slider-runnable-track {
+    forced-color-adjust: none;
+    background: linear-gradient(to right, Highlight var(--media-progress), GrayText var(--media-progress));
+  }
+}
+
+/* On narrow rails the artwork moves above the controls. */
+@container sidebar (max-width: 150px) {
+  .dock:has(#tab-audio-toggle:not([hidden])) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  #tab-audio-toggle { grid-column: 1 / -1; width: 100%; height: 25px; }
+  .tab-audio { inset-inline: 3px; width: calc(100% - 6px); border-radius: 9px; }
+  .tab-audio li { padding: 5px; gap: 4px; }
+  .tab-audio-identity { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px; }
+  .tab-audio-site-icon { position: static; }
+  .tab-audio-dismiss { inset-block-start: 3px; inset-inline-end: 4px; }
+  .tab-audio-copy { width: 100%; }
+  .tab-audio-detail { display: none; }
+  .tab-audio-timeline { gap: 4px; padding-inline: 0; }
+  .tab-audio-transport { grid-template-columns: repeat(4, minmax(0, 1fr)); justify-items: center; column-gap: 0; }
+  .tab-audio-action[data-action] { grid-column: auto; justify-self: center; }
+  .tab-audio-action { width: 24px; height: 24px; }
+  .tab-audio-action svg, .tab-audio-action[data-action="mute"] svg { width: 15px; height: 15px; }
+}
+
+@container sidebar (max-width: 113px) {
+  .tab-audio-transport {
+    grid-template-columns: repeat(auto-fit, minmax(min(24px, 100%), 1fr));
+    row-gap: 2px;
+  }
+  /* Mute drops to its own centred row rather than orphaning at the start. */
+  .tab-audio-action[data-action="mute"] { grid-column: 1 / -1; }
+}
+
+@container sidebar (max-width: 78px) {
+  .tab-audio li { padding: 3px; }
+  .tab-audio li:first-child .tab-audio-identity, .tab-audio-identity {
+    padding-inline: 0;
+    justify-content: center;
+    grid-template-columns: auto;
+  }
+  .tab-audio-copy, .tab-audio-times, .tab-audio-dismiss { display: none; }
+  .tab-audio-timeline { grid-template-columns: minmax(0, 1fr); }
+  .tab-audio-scrub { grid-column: 1; height: 10px; }
+}
+
 .menu-item.danger { color: var(--danger); }
 .menu-item[aria-disabled="true"] { opacity: 0.45; }
 .menu-item[aria-checked="true"]::after { content: "✓"; color: var(--muted); }
-.sidebar:has(.menu:not([hidden])) .row-action { visibility: hidden; }
+.sidebar:has(#menu:not([hidden])) .row-action { visibility: hidden; }
 .menu-heading { padding: 6px 8px 2px; color: var(--muted); font-size: var(--fs-small); line-height: 1.3; font-weight: 500; }
 .menu-separator { height: 1px; margin: 4px 6px; background: var(--line); }
 .menu-swatch, .space-swatch {

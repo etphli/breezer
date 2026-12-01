@@ -17,13 +17,20 @@ const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 const workspace = new WorkspaceStore({ storage: api.storage });
 const EXPERIMENTS_KEY = 'breezerExperiments';
 const OPEN_SPACE_MESSAGE = 'breezer.workspace.open-space';
+const REVEAL_AUDIO_TAB_MESSAGE = 'breezer.workspace.reveal-audio-tab';
 const windowOpenSpaceKey = (windowId) => `workspace.open-space.${windowId}`;
+const audioJumpKey = (windowId) => `workspace.audio-jump.${windowId}`;
 
 const ICONS = {
   close: 'M4.5 4.5l7 7M11.5 4.5l-7 7',
   minus: 'M4 8h8',
   sound: 'M3 6.2h2.2L8.4 3.6v8.8L5.2 9.8H3zM10.6 5.6a3.4 3.4 0 0 1 0 4.8',
   muted: 'M3 6.2h2.2L8.4 3.6v8.8L5.2 9.8H3zM10.5 6.3l3 3M13.5 6.3l-3 3',
+  previousTrack: 'M4 4v8m7.5 0L5 8l6.5-4Z',
+  seekBackward: 'M4 5.5A5 5 0 1 1 3 9m1-6v3.5h3.5',
+  pause: 'M6 4v8m4-8v8',
+  seekForward: 'M12 5.5A5 5 0 1 0 13 9m-1-6v3.5H8.5',
+  nextTrack: 'M12 4v8m-7.5 0L11 8 4.5 4Z',
   chevron: 'M6 4.5L9.5 8 6 11.5',
   folder: 'M2.5 5a1.5 1.5 0 0 1 1.5-1.5h2.6l1.4 1.6H12A1.5 1.5 0 0 1 13.5 6.6V11A1.5 1.5 0 0 1 12 12.5H4A1.5 1.5 0 0 1 2.5 11z',
   spaces: 'M2.5 5.5 8 2.5l5.5 3L8 8.5l-5.5-3ZM2.5 8.5l5.5 3 5.5-3m-11 3 5.5 3 5.5-3',
@@ -561,7 +568,7 @@ function followSwipe(offset) {
 
 function onSpaceWheel(event) {
   if (event.ctrlKey || event.metaKey || state.drag || state.renaming || !$('menu').hidden
-      || event.target.closest('input, textarea')) return;
+      || event.target.closest('input, textarea, #tab-audio')) return;
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? $('sidebar').clientWidth : 1;
   const sideways = !event.deltaX && event.shiftKey;
   state.swipe ??= createSpaceSwipe();
@@ -1563,6 +1570,365 @@ function toggleMuted(tab) {
   return api.tabs.update(tab.id, { muted: !tab.mutedInfo?.muted });
 }
 
+function isPlaying(tab) {
+  return tab?.incognito === false && tab.audible === true && !tab.mutedInfo?.muted;
+}
+
+const PLAYBACK_LABELS = {
+  previousTrack: 'Previous track',
+  seekBackward: 'Skip backward',
+  pause: 'Pause',
+  seekForward: 'Skip forward',
+  nextTrack: 'Next track',
+};
+
+function tintFromMediaImage(row, image) {
+  if (!image) return;
+  const tint = () => {
+    if (!image.naturalWidth) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 12;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    try {
+      context.drawImage(image, 0, 0, 12, 12);
+      const { data } = context.getImageData(0, 0, 12, 12);
+      let weight = 0;
+      const channels = [0, 0, 0];
+      for (let i = 0; i < data.length; i += 4) {
+        const [r, g, b, alpha] = data.subarray(i, i + 4);
+        const pixelWeight = alpha * (Math.max(r, g, b) - Math.min(r, g, b));
+        weight += pixelWeight;
+        channels[0] += r * pixelWeight;
+        channels[1] += g * pixelWeight;
+        channels[2] += b * pixelWeight;
+      }
+      if (weight) row.style.setProperty('--media-site-color', `rgb(${channels.map(value => Math.round(value / weight)).join(' ')})`);
+    } catch { /* The icon can still be shown when its pixels are unavailable. */ }
+  };
+  if (image.complete) tint();
+  else image.addEventListener('load', tint, { once: true });
+}
+
+function formatMediaTime(seconds) {
+  const whole = Math.floor(seconds);
+  const minutes = Math.floor(whole / 60);
+  const tail = String(whole % 60).padStart(2, '0');
+  return minutes < 60 ? `${minutes}:${tail}`
+    : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}:${tail}`;
+}
+
+function mediaTrackKey(media) {
+  return JSON.stringify([media.url, media.title, media.artist, media.album]);
+}
+
+async function revealAudioTab(tabId) {
+  const tab = await api.tabs.get(tabId);
+  if (!tab.active || tab.windowId !== state.windowId || tab.incognito !== false) return;
+  state.closeFallback = null;
+  revealActivatedSpace(tabId);
+}
+
+async function jumpToAudioTab(tabId) {
+  const tab = await api.tabs.update(tabId, { active: true });
+  if (belongsHere(tab.windowId)) {
+    await revealAudioTab(tabId);
+  } else {
+    // A destination sidebar that has not subscribed yet picks this up at boot.
+    await api.storage.session.set({ [audioJumpKey(tab.windowId)]: tabId });
+    void api.runtime.sendMessage({ type: REVEAL_AUDIO_TAB_MESSAGE, windowId: tab.windowId }).catch(() => {});
+    await api.windows.update(tab.windowId, { focused: true });
+  }
+}
+
+async function readAudioJump() {
+  const key = audioJumpKey(state.windowId);
+  const stored = await api.storage.session.get(key);
+  const tabId = stored[key];
+  if (!Number.isInteger(tabId)) return;
+  await revealAudioTab(tabId).catch(() => {});
+  const latest = await api.storage.session.get(key);
+  if (latest[key] === tabId) await api.storage.session.remove(key);
+}
+
+function bindTabAudio() {
+  const toggle = $('tab-audio-toggle');
+  const panel = $('tab-audio');
+  const list = $('tab-audio-list');
+  const playing = new Map();
+  let duringInitialQuery = new Set();
+  let popup = null;
+  toggle.append(icon('sound'));
+
+  function drawList() {
+    const focused = list.contains(document.activeElement) ? document.activeElement : null;
+    let restore;
+    popup.timelines.clear();
+    const rows = [...playing.values()].map((tab, index) => {
+      const members = popup?.members;
+      const records = belongsHere(tab.windowId) ? state.records : members?.tabs;
+      const record = records?.[tab.id];
+      const spaceId = record && (belongsHere(tab.windowId) || record.k === members?.session)
+        ? spaceOfTab(state.store, records, tab.id) : null;
+      const space = state.store.spaces.find(item => item.id === spaceId)?.name || '';
+      const title = displayTitle(null, tab);
+      const label = space ? `${title}, ${space}` : title;
+      const row = el('li');
+      row.dataset.tabId = tab.id;
+      const media = popup.media.get(tab.id);
+      const playback = media?.url === tab.url ? media : null;
+      const cachedArt = popup.art.get(tab.id);
+      const artwork = playback && cachedArt?.key === mediaTrackKey(playback) ? cachedArt.src : '';
+      const jump = el('button', 'tab-audio-identity', {
+        type: 'button', 'aria-label': `Go to ${label}`, title: label, 'data-action': 'jump',
+      });
+      const visual = el('span', 'tab-audio-site-icon', { 'aria-hidden': 'true' });
+      if (artwork) {
+        row.classList.add('has-artwork');
+        visual.append(el('img', '', { alt: '', src: artwork, draggable: 'false' }));
+      } else {
+        updateFavicon(visual, tab, urlOf(tab), title);
+      }
+      const copy = el('span', 'tab-audio-copy');
+      const name = el('span', 'tab-audio-title');
+      name.textContent = playback?.title || title;
+      name.title = name.textContent;
+      copy.append(name);
+      const site = /^https?:/i.test(urlOf(tab)) ? hostLabel(urlOf(tab)) : '';
+      const detail = [playback?.artist || playback?.album || site, space].filter(Boolean).join(' · ');
+      if (detail) {
+        const note = el('span', 'tab-audio-detail');
+        note.textContent = detail;
+        copy.append(note);
+      }
+      jump.append(visual, copy);
+      if (!index) jump.autofocus = true;
+      if (/^#[\da-f]{6}$/i.test(playback?.themeColor)) {
+        row.style.setProperty('--media-site-color', playback.themeColor);
+      }
+      if (artwork || !playback?.themeColor) tintFromMediaImage(row, visual.querySelector('img'));
+      row.append(jump);
+      if (Number.isFinite(playback?.duration) && playback.duration > 0) {
+        const timeline = el('div', 'tab-audio-timeline');
+        const scrub = el('input', 'tab-audio-scrub', {
+          type: 'range', min: '0', max: playback.duration, step: 'any',
+          'aria-label': `Seek ${name.textContent}`, 'data-action': 'seek',
+        });
+        scrub.disabled = !playback.canSeek || typeof api.breezerPrivate?.seekTabMedia !== 'function';
+        const times = el('div', 'tab-audio-times', { 'aria-hidden': 'true' });
+        const elapsed = el('span', 'tab-audio-elapsed');
+        const duration = el('span', 'tab-audio-duration');
+        duration.textContent = formatMediaTime(playback.duration);
+        times.append(elapsed, duration);
+        timeline.append(scrub, times);
+        row.append(timeline);
+        popup.timelines.set(tab.id, { scrub, elapsed });
+      }
+      const transport = el('div', 'tab-audio-transport');
+      for (const [action, command, glyph, text] of [
+        ['previous', playback?.previous, 'previousTrack', 'Previous track'],
+        ['pause', playback?.pause && 'pause', 'pause', 'Pause'],
+        ['next', playback?.next, 'nextTrack', 'Next track'],
+        ['mute', 'mute', 'muted', 'Mute'],
+      ]) {
+        const description = PLAYBACK_LABELS[command] || text;
+        const button = el('button', 'tab-audio-action', {
+          type: 'button', 'aria-label': `${description} ${label}`, title: description, 'data-action': action,
+        });
+        button.append(icon(command && command !== 'mute' ? command : glyph));
+        button.disabled = !command;
+        if (command) button.dataset.command = command;
+        if (playback?.url) button.dataset.mediaUrl = playback.url;
+        transport.append(button);
+      }
+      row.append(transport);
+      if (focused?.closest('li')?.dataset.tabId === row.dataset.tabId) {
+        restore = row.querySelector(`[data-action="${focused.dataset.action}"]:not(:disabled)`) || jump;
+      }
+      return row;
+    });
+    list.replaceChildren(...rows);
+    if (focused) (restore || list.querySelector('button'))?.focus({ preventScroll: Boolean(restore) });
+    paintTimelines(popup);
+  }
+
+  function paintTimelines(opening) {
+    const now = performance.now();
+    for (const [id, { scrub, elapsed }] of opening.timelines) {
+      const media = opening.media.get(id);
+      if (!media) continue;
+      const rate = Number.isFinite(media.playbackRate) ? media.playbackRate : 0;
+      const measured = (media.elapsed || 0) + (now - media.sampledAt) * rate / 1000;
+      const time = scrub.dataset.scrubbing
+        ? scrub.valueAsNumber
+        : Math.max(0, Math.min(media.duration, reducedMotion.matches ? Math.floor(measured) : measured));
+      if (!scrub.dataset.scrubbing) scrub.valueAsNumber = time;
+      const progress = `${(time / media.duration * 100).toFixed(2)}%`;
+      if (scrub.style.getPropertyValue('--media-progress') !== progress) {
+        scrub.style.setProperty('--media-progress', progress);
+      }
+      const label = formatMediaTime(time);
+      if (elapsed.textContent !== label) elapsed.textContent = label;
+      const valueText = `${label} of ${formatMediaTime(media.duration)}`;
+      if (scrub.getAttribute('aria-valuetext') !== valueText) scrub.setAttribute('aria-valuetext', valueText);
+    }
+    if (!opening.frame && opening.timelines.size) {
+      opening.frame = requestAnimationFrame(() => {
+        opening.frame = 0;
+        if (popup === opening) paintTimelines(opening);
+      });
+    }
+  }
+
+  function requestArtwork(opening, id, media) {
+    if (typeof api.breezerPrivate?.getTabMediaArtwork !== 'function') return;
+    const key = mediaTrackKey(media);
+    if (opening.art.get(id)?.key === key) return;
+    const entry = { key, src: '' };
+    opening.art.set(id, entry);
+    void callBridge('getTabMediaArtwork', id, media.url).then(src => {
+      if (popup !== opening || opening.art.get(id) !== entry || playing.get(id)?.url !== media.url) return;
+      if (typeof src !== 'string' || src.length > 240000 || !/^data:image\/png;base64,[a-z0-9+/]+=*$/i.test(src)) return;
+      entry.src = src;
+      drawList();
+    }).catch(() => {});
+  }
+
+  function renderAudio() {
+    if (!playing.size) {
+      const hadFocus = panel.contains(document.activeElement) || document.activeElement === toggle;
+      panel.hidePopover();
+      toggle.hidden = true;
+      if (hadFocus) $('open-settings').focus();
+      return;
+    }
+    toggle.hidden = false;
+    if (panel.matches(':popover-open')) drawList();
+  }
+
+  function updatePlaying(tabId, tab) {
+    duringInitialQuery?.add(tabId);
+    const previous = playing.get(tabId);
+    if (!isPlaying(tab)) {
+      popup?.art.delete(tabId);
+      if (playing.delete(tabId)) renderAudio();
+      return;
+    }
+    // Other sidebar listeners can keep and mutate the event's tab object.
+    playing.set(tabId, { ...tab });
+    if (!previous || previous.windowId !== tab.windowId || previous.url !== tab.url
+        || previous.favIconUrl !== tab.favIconUrl || displayTitle(null, previous) !== displayTitle(null, tab)) renderAudio();
+  }
+
+  async function refreshMedia(opening) {
+    if (typeof api.breezerPrivate?.getTabMedia !== 'function'
+        || typeof api.breezerPrivate?.controlTabMedia !== 'function') return;
+    const entries = await Promise.all([...playing.values()].filter(tab => tab.url).map(async tab => {
+      const media = await callBridge('getTabMedia', tab.id, tab.url).catch(() => null);
+      return [tab.id, { ...media, url: tab.url, sampledAt: performance.now() }];
+    }));
+    if (popup !== opening) return;
+    const presented = ([id, { elapsed: _time, sampledAt: _sampledAt, playbackRate: _rate, ...media }]) => [id, media];
+    const snapshots = entries.filter(([id, media]) => playing.get(id)?.url === media.url);
+    const changed = JSON.stringify(snapshots.map(presented)) !== JSON.stringify([...opening.media].map(presented));
+    opening.media = new Map(snapshots);
+    for (const [id, media] of snapshots) requestArtwork(opening, id, media);
+    if (changed) {
+      drawList();
+    }
+    opening.timer = setTimeout(() => void refreshMedia(opening), 1000);
+  }
+
+  api.tabs.onCreated.addListener(tab => updatePlaying(tab.id, tab));
+  api.tabs.onUpdated.addListener((id, _change, tab) => updatePlaying(id, tab));
+  api.tabs.onRemoved.addListener(id => updatePlaying(id));
+  api.tabs.onReplaced?.addListener((_added, removed) => updatePlaying(removed));
+  api.tabs.onAttached.addListener((id, { newWindowId }) => {
+    const tab = playing.get(id);
+    if (tab) updatePlaying(id, { ...tab, windowId: newWindowId });
+  });
+  void api.tabs.query({ audible: true }).then(tabs => {
+    for (const tab of tabs) {
+      if (isPlaying(tab) && !duringInitialQuery.has(tab.id)) playing.set(tab.id, tab);
+    }
+    renderAudio();
+  }).catch(() => {}).finally(() => { duringInitialQuery = null; });
+
+  panel.addEventListener('beforetoggle', ({ newState }) => {
+    if (newState !== 'open') {
+      clearTimeout(popup?.timer);
+      if (popup?.frame) cancelAnimationFrame(popup.frame);
+      popup = null;
+      return;
+    }
+    const opening = popup = { members: null, media: new Map(), art: new Map(), timelines: new Map(), timer: 0, frame: 0 };
+    drawList();
+    void refreshMedia(opening);
+    void workspace.readMembers().then(result => {
+      if (popup !== opening || opening.members) return;
+      opening.members = result;
+      drawList();
+    }).catch(() => {});
+  });
+  localStorageChanges(api).addListener(changes => {
+    if (!popup) return;
+    if (changes[MEMBERS_KEY]) popup.members = normalizeMembers(changes[MEMBERS_KEY].newValue);
+    if (changes[MEMBERS_KEY] || changes[STORE_KEY]) drawList();
+  });
+  list.addEventListener('input', event => {
+    if (event.target.matches('.tab-audio-scrub')) event.target.dataset.scrubbing = 'true';
+  });
+  list.addEventListener('pointercancel', event => {
+    if (event.target.matches('.tab-audio-scrub')) delete event.target.dataset.scrubbing;
+  });
+  list.addEventListener('change', async event => {
+    const scrub = event.target;
+    if (!scrub.matches('.tab-audio-scrub')) return;
+    const id = Number(scrub.closest('li').dataset.tabId);
+    const opening = popup;
+    const media = opening?.media.get(id);
+    if (!media || playing.get(id)?.url !== media.url) {
+      delete scrub.dataset.scrubbing;
+      return;
+    }
+    const time = scrub.valueAsNumber;
+    try {
+      await callBridge('seekTabMedia', id, media.url, time);
+      if (popup === opening && opening.media.get(id)?.url === media.url) {
+        opening.media.set(id, { ...opening.media.get(id), elapsed: time, sampledAt: performance.now() });
+      }
+    } catch (error) {
+      showToast(errorText(error));
+    } finally {
+      delete scrub.dataset.scrubbing;
+    }
+  });
+  list.addEventListener('click', async event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const tabId = Number(button.closest('li').dataset.tabId);
+    const action = button.dataset.action;
+    try {
+      if (action !== 'jump' && action !== 'mute') {
+        const url = button.dataset.mediaUrl;
+        if (url && playing.get(tabId)?.url === url && button.dataset.command) {
+          await callBridge('controlTabMedia', tabId, url, button.dataset.command);
+        }
+        return;
+      }
+      const tab = await api.tabs.get(tabId);
+      if (!playing.has(tabId) || !isPlaying(tab)) return;
+      if (action === 'mute') await toggleMuted(tab);
+      else {
+        panel.hidePopover();
+        await jumpToAudioTab(tabId);
+      }
+    } catch (error) {
+      showToast(errorText(error));
+    }
+  });
+}
+
 // Mute or Unmute for a live tab that is playing sound or muted, so the keyboard
 // reaches what the row's sound button does.
 function soundEntries(tab) {
@@ -2141,8 +2507,16 @@ function onActivated({ tabId, windowId }) {
       else void createTab();
       return;
     }
-    switchSpace(space, { activateTab: false });
+    revealActivatedSpace(tabId);
   }, 60);
+}
+
+function revealActivatedSpace(tabId) {
+  const space = spaceOfTab(state.store, state.records, tabId);
+  if (!space) return;
+  state.lastActive[space] = tabId;
+  if (space === state.activeSpaceId) void saveWindowState();
+  else switchSpace(space, { activateTab: false });
 }
 
 function onAttached(tabId, info) {
@@ -2267,9 +2641,11 @@ async function initSidebar(route) {
     : (active && spaceOfTab(store, state.records, active.id)) || store.spaces[0].id;
   saveWindowState();
   bindSidebar();
+  bindTabAudio();
   // Re-read after subscribing: tabs can open while initial reconciliation awaits.
   await refreshTabs();
   await readSpaceOpenRequest();
+  await readAudioJump().catch(() => {});
   draw();
   $('sidebar').hidden = false;
   revealActiveSpace();
@@ -2340,6 +2716,10 @@ function bindSidebar() {
     if (message?.type === 'breezer.theme.refresh') { void refreshAppearance(); return; }
     if (message?.windowId !== state.windowId) return;
     if (message.type === OPEN_SPACE_MESSAGE) { void readSpaceOpenRequest(); return; }
+    if (message.type === REVEAL_AUDIO_TAB_MESSAGE) {
+      void readAudioJump().catch(() => {});
+      return;
+    }
     if (message.type !== 'breezer.workspace.space') return;
     const space = state.store.spaces[message.index];
     if (space) switchSpace(space.id);
@@ -2382,7 +2762,7 @@ function bindSidebar() {
   });
   sidebar.addEventListener('contextmenu', (event) => {
     const found = itemFromNode(event.target);
-    if (event.target.closest('input, #menu, .submenu')) return;
+    if (event.target.closest('input, #menu, .submenu, #tab-audio, #tab-audio-toggle')) return;
     event.preventDefault();
     if (found?.item) openItemMenu(found, found.node.getBoundingClientRect());
     else {

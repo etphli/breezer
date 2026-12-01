@@ -214,6 +214,29 @@ namespace breezerPrivate {
   };
   callback SearchEnginesCallback = void(SearchEngineSettings settings);
 
+  enum TabMediaAction {
+    previousTrack,
+    seekBackward,
+    pause,
+    seekForward,
+    nextTrack
+  };
+  dictionary TabMedia {
+    DOMString? themeColor;
+    DOMString? title;
+    DOMString? artist;
+    DOMString? album;
+    double? elapsed;
+    double? duration;
+    double? playbackRate;
+    boolean? canSeek;
+    TabMediaAction? previous;
+    boolean pause;
+    TabMediaAction? next;
+  };
+  callback TabMediaCallback = void(TabMedia media);
+  callback TabMediaArtworkCallback = void(DOMString artwork);
+
   interface Functions {
     static void getSearchEngines(SearchEnginesCallback callback);
     static void setSearchEngine(DOMString id, SearchEnginesCallback callback);
@@ -237,6 +260,17 @@ namespace breezerPrivate {
     // One sample. Only the requested window in the calling regular profile
     // contributes tab titles; renderer IDs are local to this response.
     static void getBrowserStats(long windowId, BrowserStatsCallback callback);
+    // Theme color and available playback controls for a regular-profile tab.
+    static void getTabMedia(long tabId, DOMString expectedUrl,
+                            TabMediaCallback callback);
+    // Send a supported playback action to that tab's media session.
+    static void controlTabMedia(long tabId, DOMString expectedUrl,
+                                TabMediaAction action, VoidCallback callback);
+    static void seekTabMedia(long tabId, DOMString expectedUrl,
+                             double position, VoidCallback callback);
+    // A bounded thumbnail from the tab's registered media-session artwork.
+    static void getTabMediaArtwork(long tabId, DOMString expectedUrl,
+                                   TabMediaArtworkCallback callback);
     // Marks the live favourite tabs of the calling sidebar's own window, where
     // links open in a peek. Every other tab in that window is cleared. Unknown
     // or closed tab IDs are ignored.

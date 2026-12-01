@@ -15,6 +15,7 @@ source_set("breezer_private") {
     "extensions_menu_api.cc",
     "pdf_context_api.cc",
     "research_text.h",
+    "tab_media_api.cc",
     "workspace_sync_api.cc",
   ]
 
@@ -51,12 +52,17 @@ source_set("breezer_private") {
     "//content/public/browser",
     "//extensions/common",
     "//extensions/common:mojom",
+    "//mojo/public/cpp/bindings",
     "//pdf:buildflags",
+    "//services/media_session/public/cpp",
+    "//services/media_session/public/cpp:base_cpp",
+    "//services/media_session/public/mojom",
     "//services/resource_coordinator/public/cpp/memory_instrumentation",
     "//skia",
     "//third_party/metrics_proto",
     "//ui/base",
     "//ui/base/mojom",
+    "//ui/gfx/codec",
     "//url",
   ]
 
@@ -66,7 +72,6 @@ source_set("breezer_private") {
       "//components/pdf/common:constants",
       "//components/viz/common",
       "//pdf:features",
-      "//ui/gfx/codec",
       "//ui/gfx/geometry",
     ]
   }

@@ -101,7 +101,10 @@ export async function harness(source, sharedStorage, options = {} = {}) {
     tabs: { async update(id, patch) { const tab = browserTabs.find(t => t.id === id); if (patch.active) for (const t of browserTabs) t.active = t.id === id; Object.assign(tab,patch); const result = structuredClone(tab); if (activationHeld) { activationHeld=false; await new Promise(resolve => {releaseActivation=resolve;}); } return result; },
       ...Object.fromEntries(['onCreated','onUpdated','onRemoved','onActivated','onMoved','onAttached','onDetached','onReplaced'].map(name => [name,event(`tabs.${name}`)])),
       async get(id) { const snapshot=structuredClone(browserTabs.find(t=>t.id===id)); if(getHeld) { getHeld=false; await new Promise(resolve=>{releaseGet=resolve;}); } return snapshot; },
-      async query() { counters.queries++; if(queryFailure) {queryFailure=false;throw new Error('Fixture query failure');} const snapshot=structuredClone(browserTabs); options.query?.({number:counters.queries,browserTabs,listeners}); if(held) {held=false;await new Promise(r=>{release=r;});} return queryTransform ? queryTransform(snapshot) : snapshot; } },
+      async query(filter) {
+        if (filter?.audible) return structuredClone(browserTabs.filter(tab => tab.audible));
+        counters.queries++; if(queryFailure) {queryFailure=false;throw new Error('Fixture query failure');} const snapshot=structuredClone(browserTabs); options.query?.({number:counters.queries,browserTabs,listeners}); if(held) {held=false;await new Promise(r=>{release=r;});} return queryTransform ? queryTransform(snapshot) : snapshot;
+      } },
   };
   if (options.peek) api.breezerPrivate = { setPeekSources(ids) { peekCalls.push([...ids]); return peekReject ? Promise.reject(new Error('Fixture Peek failure')) : Promise.resolve(); } };
   if (sharedStorage) api.storage = sharedStorage;
@@ -154,6 +157,6 @@ export async function harness(source, sharedStorage, options = {} = {}) {
     holdQuery() { held = true; }, releaseQuery() { release(); },
     async timers(delay) { now += delay; for (const [id, timer] of [...timers]) if (timer.delay === delay) { timers.delete(id); await timer.fn(); } for (let i = 0; i < 12; i++) await Promise.resolve(); },
     snapshot() { return plain({ tabs: [...h.state.tabs], records: h.state.records, lastActive: h.state.lastActive,
-      renaming: h.state.renaming, closeFallback: h.state.closeFallback, model: h.state.model, items: [...h.state.items], persisted, dom: [...nodes].filter(([id]) => !['add-space', 'space-menu', 'space-name', 'space-glyph', 'open-updates'].includes(id)).map(([id, n]) => [id, n.snapshot()]), writes: counters.writes }); },
+      renaming: h.state.renaming, closeFallback: h.state.closeFallback, model: h.state.model, items: [...h.state.items], persisted, dom: [...nodes].filter(([id]) => !['add-space', 'space-menu', 'space-name', 'space-glyph', 'open-updates', 'tab-audio', 'tab-audio-list', 'tab-audio-toggle'].includes(id)).map(([id, n]) => [id, n.snapshot()]), writes: counters.writes }); },
   };
 }

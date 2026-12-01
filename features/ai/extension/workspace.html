@@ -74,8 +74,14 @@
       <button id="open-updates" class="icon-button" type="button" aria-label="What’s new in Breezer" title="What’s new in Breezer"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7v4M8 4.5v.5"/></svg></button>
       <div id="spaces" class="space-dots" role="tablist" aria-label="Spaces"></div>
       <button id="open-settings" class="icon-button" aria-label="Settings" title="Settings"><svg viewBox="0 0 16 16"><path d="M3 4.5h6M12 4.5h1M3 11.5h1M7 11.5h6"/><circle cx="10.5" cy="4.5" r="1.6"/><circle cx="5.5" cy="11.5" r="1.6"/></svg></button>
+      <button id="tab-audio-toggle" class="icon-button" type="button" popovertarget="tab-audio" aria-haspopup="dialog" aria-label="Playing audio" title="Playing audio" hidden></button>
     </footer>
 
+    <div id="tab-audio" class="menu tab-audio" popover="auto" role="dialog" aria-labelledby="tab-audio-heading">
+      <h2 id="tab-audio-heading">Playing audio</h2>
+      <ul id="tab-audio-list" role="list"></ul>
+      <button class="tab-audio-dismiss" type="button" popovertarget="tab-audio" popovertargetaction="hide" aria-label="Close audio player" title="Close audio player"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8m0-8-8 8"/></svg></button>
+    </div>
     <div id="menu" class="menu" role="menu" hidden></div>
     <div id="drag-line" class="drag-line" hidden></div>
     <div id="toast" class="toast" role="status" aria-live="polite" hidden><span id="toast-text"></span><button id="toast-action" class="toast-action" hidden></button></div>

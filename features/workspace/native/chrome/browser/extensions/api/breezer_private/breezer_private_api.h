@@ -26,6 +26,10 @@ namespace memory_instrumentation {
 class GlobalMemoryDump;
 }
 
+namespace media_session {
+struct MediaImage;
+}
+
 namespace extensions {
 
 class BreezerPrivateFunction : public ExtensionFunction {
@@ -147,6 +151,54 @@ class BreezerPrivateReadResearchTabFunction final : public BreezerPrivateFunctio
   int tab_id_ = -1;
   std::string expected_url_;
   base::OneShotTimer timeout_;
+};
+
+class BreezerPrivateGetTabMediaFunction final : public BreezerPrivateFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("breezerPrivate.getTabMedia", UNKNOWN)
+
+ private:
+  ResponseAction RunFunction() override;
+};
+
+class BreezerPrivateControlTabMediaFunction final
+    : public BreezerPrivateFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("breezerPrivate.controlTabMedia", UNKNOWN)
+
+ private:
+  ResponseAction RunFunction() override;
+};
+
+class BreezerPrivateSeekTabMediaFunction final : public BreezerPrivateFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("breezerPrivate.seekTabMedia", UNKNOWN)
+
+ private:
+  ResponseAction RunFunction() override;
+};
+
+class BreezerPrivateGetTabMediaArtworkFunction final
+    : public BreezerPrivateFunction {
+ public:
+  BreezerPrivateGetTabMediaArtworkFunction();
+  DECLARE_EXTENSION_FUNCTION("breezerPrivate.getTabMediaArtwork", UNKNOWN)
+
+ private:
+  class ArtworkObserver;
+  ~BreezerPrivateGetTabMediaArtworkFunction() override;
+  ResponseAction RunFunction() override;
+  void ReadBitmap(const media_session::MediaImage* image);
+  void OnBitmap(const SkBitmap& bitmap);
+  void Finish(std::string artwork);
+
+  int tab_id_ = -1;
+  std::string expected_url_;
+  content::WeakDocumentPtr document_;
+  std::unique_ptr<ArtworkObserver> observer_;
+  base::OneShotTimer timeout_;
+  base::WeakPtrFactory<BreezerPrivateGetTabMediaArtworkFunction> weak_factory_{
+      this};
 };
 
 class BreezerPrivateReadWorkspaceSyncFunction final : public BreezerPrivateFunction {
