@@ -369,12 +369,269 @@ test('sidebar drag scrolls a tall pane and updates the drop target under a stati
   }
 });
 
+test('the footer lists audible pages across the profile and jumps or mutes by tab ID', { skip }, async () => {
+  const server = await startServer();
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath, headless: true });
+    const context = await browser.newContext({ viewport: { width: 240, height: 720 }, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    const initial = seed();
+    initial.tabs.find(tab => tab.id === 7).audible = false;
+    initial.tabs.find(tab => tab.id === 6).windowId = 8;
+    Object.assign(initial.tabs.find(tab => tab.id === 5), { windowId: 9, incognito: true, audible: true });
+    initial.session['workspace.window.8'] = { activeSpaceId: 'space-work', lastActive: {} };
+    await page.addInitScript(installFixture, { seed: initial, bridge: true });
+    const sidebarUrl = `http://127.0.0.1:${server.address().port}/workspace.html#/sidebar?w=`;
+    await page.goto(sidebarUrl + 7);
+    await page.locator('#sidebar').waitFor();
+    const toggle = page.locator('#tab-audio-toggle');
+    const panel = page.getByRole('dialog', { name: 'Playing audio' });
+    const update = (id, change) => page.evaluate(([id, change]) => {
+      const tab = window.fx.tabs.find(tab => tab.id === id);
+      Object.assign(tab, change);
+      window.fx.fire('tabs.onUpdated', id, change, tab);
+    }, [id, change]);
+    assert.equal(await toggle.count(), 1);
+    assert.equal(await toggle.isVisible(), false, 'private playback leaves the footer hidden');
+    await update(7, { audible: true });
+    await update(6, { audible: true, title: 'Piano lesson' });
+    await toggle.waitFor();
+    await toggle.focus();
+    await page.keyboard.press('Enter');
+    await panel.waitFor();
+    const local = panel.getByRole('button', { name: 'Go to Late night radio, Personal' });
+    const remote = panel.getByRole('button', { name: 'Go to Piano lesson, Personal' });
+    await remote.waitFor();
+    assert.equal(await panel.getByRole('listitem').count(), 2);
+    assert.equal(await local.evaluate(button => button === document.activeElement), true);
+    await mkdir(evidence, { recursive: true });
+    await page.screenshot({ path: `${evidence}/sidebar-playing-audio.png`, animations: 'disabled' });
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'hidden' });
+    assert.equal(await toggle.evaluate(button => button === document.activeElement), true);
+
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    await page.getByRole('tab', { name: /^Personal,/, selected: true }).waitFor();
+    await page.locator('#today [data-key="t:7"].active').waitFor();
+    await page.waitForFunction(() => window.fx.session['workspace.window.7'].lastActive['space-personal'] === 7);
+    await toggle.click();
+    await local.waitFor();
+    await update(7, { mutedInfo: { muted: false }, title: 'Early radio' });
+    await panel.getByRole('button', { name: 'Go to Early radio, Personal' }).waitFor();
+    await update(7, { title: 'Updated radio' });
+    await panel.getByRole('button', { name: 'Go to Updated radio, Personal' }).waitFor();
+    await page.keyboard.press('Escape');
+    await update(7, { audible: false });
+    await toggle.click();
+    await remote.waitFor();
+    assert.equal(await panel.getByRole('listitem').count(), 1);
+    await remote.click();
+    await page.waitForFunction(() => window.fx.calls.some(([type, id]) => type === 'windows.update' && id === 8));
+    const destination = await context.newPage();
+    const destinationSeed = await page.evaluate(() => ({ tabs: fx.tabs, local: fx.local, session: fx.session }));
+    await destination.addInitScript(installFixture, { seed: destinationSeed, bridge: true });
+    await destination.goto(sidebarUrl + 8);
+    await destination.getByRole('tab', { name: /^Personal,/, selected: true }).waitFor();
+    await destination.locator('#today [data-key="t:6"].active').waitFor();
+    await destination.waitForFunction(() => !Object.hasOwn(fx.session, 'workspace.audio-jump.8'));
+    await destination.close();
+
+    await toggle.click();
+    await remote.waitFor();
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Space');
+    await panel.waitFor({ state: 'hidden' });
+    assert.equal(await toggle.isVisible(), false, 'muted audio leaves the footer hidden');
+    assert.deepEqual(await page.evaluate(() => window.fx.calls.filter(([kind]) => kind === 'tabs.update')), [
+      ['tabs.update', 7, { active: true }],
+      ['tabs.update', 6, { active: true }],
+      ['tabs.update', 6, { muted: true }],
+    ]);
+
+    await update(7, { audible: true });
+    await toggle.click();
+    await panel.getByRole('button', { name: 'Go to Updated radio, Personal' }).waitFor();
+    await page.evaluate(() => { fx.holdGet = true; });
+    await panel.getByRole('button', { name: 'Mute Updated radio, Personal' }).click();
+    await page.waitForFunction(() => fx.releaseGet);
+    await page.evaluate(() => chrome.tabs.remove(7));
+    await toggle.waitFor({ state: 'hidden' });
+    await page.evaluate(() => fx.releaseGet());
+    assert.equal(await panel.isVisible(), false, 'closing the last playing page dismisses the list');
+    assert.equal(await toggle.isVisible(), false, 'an old action response cannot restore a closed tab');
+  } finally {
+    try { await browser?.close(); } finally { await new Promise(done => server.close(done)); }
+  }
+});
+
+test('the media player shows artwork and time and sends playback actions to the selected tab', { skip }, async () => {
+  const server = await startServer();
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath, headless: true });
+    const page = await browser.newPage({ viewport: { width: 280, height: 620 }, reducedMotion: 'reduce', colorScheme: 'light' });
+    const initial = seed();
+    const local = initial.tabs.find(tab => tab.id === 7);
+    const remote = initial.tabs.find(tab => tab.id === 6);
+    const cover = (sky, water, sun) => `data:image/svg+xml,${encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 144">
+        <defs><linearGradient id="g" x2=".7" y2="1"><stop stop-color="${sky}"/><stop offset="1" stop-color="${water}"/></linearGradient></defs>
+        <path fill="url(#g)" d="M0 0h144v144H0z"/><circle cx="93" cy="58" r="32" fill="${sun}"/>
+        <path d="m0 112 33-30 14 15 20-8 18 19 16-16 43 19v33H0z" fill="${sky}" opacity=".8"/>
+        <path d="M0 127q49-19 80 0t64 7v10H0z" fill="#0d1837" opacity=".8"/>
+      </svg>`,
+    )}`;
+    Object.assign(local, { title: 'Studio radio', url: 'https://open.spotify.com/track/fixture' });
+    Object.assign(remote, {
+      windowId: 8, audible: true, title: 'Piano practice', url: 'https://www.youtube.com/watch?v=fixture',
+    });
+    await page.addInitScript(installFixture, {
+      seed: initial, bridge: true,
+      tabMedia: {
+        7: { themeColor: '#18a353', previous: 'previousTrack', pause: true,
+          title: 'Aerial Lines', artist: 'Cleo Reed' },
+        6: { themeColor: '#8b51df', previous: 'seekBackward', pause: true, next: 'seekForward',
+          title: 'Night Transit', artist: 'Mina Vale', artwork: cover('#0f3351', '#48a5b3', '#f6b586'),
+          elapsed: 48, duration: 204, playbackRate: 1, canSeek: true },
+      },
+    });
+    await page.goto(`http://127.0.0.1:${server.address().port}/workspace.html#/sidebar?w=7`);
+    const toggle = page.getByRole('button', { name: 'Playing audio' });
+    await toggle.click();
+    const panel = page.getByRole('dialog', { name: 'Playing audio' });
+    const rows = panel.getByRole('listitem');
+    const piano = rows.filter({ hasText: 'Night Transit' });
+    const skipForward = piano.getByRole('button', { name: 'Skip forward Piano practice, Personal' });
+    await skipForward.waitFor();
+    const radio = rows.filter({ hasText: 'Aerial Lines' });
+    await piano.locator('.tab-audio-site-icon img[src^="data:image/png"]').waitFor();
+    const radioArt = radio.locator('.tab-audio-site-icon img[src^="data:image/png"]');
+    await page.waitForFunction(id => fx.calls.some(([name, tabId]) => name === 'getTabMediaArtwork' && tabId === id), local.id);
+    assert.equal(await radioArt.count(), 0);
+    await page.evaluate(({ id, artwork }) => { fx.tabMedia[id].artwork = artwork; }, {
+      id: local.id, artwork: cover('#29254c', '#5377b0', '#f377a3'),
+    });
+    await radioArt.waitFor({ timeout: 6000 });
+    await page.waitForFunction(() => [...document.querySelectorAll('#tab-audio li')].every(
+      row => row.style.getPropertyValue('--media-site-color').startsWith('rgb(')));
+    assert.ok(await radio.getByRole('button', { name: 'Next track Studio radio, Personal' }).isDisabled());
+    assert.equal(await radio.locator('.tab-audio-timeline').count(), 0, 'unknown durations leave the timeline out');
+    const scrub = piano.getByRole('slider', { name: 'Seek Night Transit' });
+    await scrub.evaluate(input => { input.dataset.identity = 'timeline'; });
+    await page.waitForFunction(() => {
+      const input = document.querySelector('.tab-audio-scrub[data-identity="timeline"]');
+      return Number(input?.value) >= 49 && input.getAttribute('aria-valuetext').endsWith('of 3:24');
+    });
+
+    await mkdir(evidence, { recursive: true });
+    await panel.screenshot({ path: `${evidence}/sidebar-media-controls-light.png`, animations: 'disabled' });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.waitForFunction(() => document.documentElement.dataset.scheme === 'dark');
+    await panel.screenshot({ path: `${evidence}/sidebar-media-controls-dark.png`, animations: 'disabled' });
+    await page.setViewportSize({ width: 110, height: 620 });
+    const compactPanel = await panel.boundingBox();
+    const compactPause = await piano.getByRole('button', { name: 'Pause Piano practice, Personal' }).boundingBox();
+    assert.ok(compactPause.x >= compactPanel.x
+      && compactPause.x + compactPause.width <= compactPanel.x + compactPanel.width);
+    await page.setViewportSize({ width: 280, height: 620 });
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'no-preference' });
+    const progressFrames = await scrub.evaluate(async input => {
+      const samples = [];
+      for (let frame = 0; frame < 8; ++frame) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        samples.push(input.style.getPropertyValue('--media-progress'));
+      }
+      return new Set(samples).size;
+    });
+    assert.ok(progressFrames >= 3, 'the fill advances between native snapshots');
+
+    await scrub.press('End');
+    await page.waitForFunction(() => fx.calls.some(([name]) => name === 'seekTabMedia'));
+    assert.deepEqual(await page.evaluate(() => fx.calls.find(([name]) => name === 'seekTabMedia')),
+      ['seekTabMedia', remote.id, remote.url, 204]);
+    await radio.getByRole('button', { name: 'Previous track Studio radio, Personal' }).press('Enter');
+    await piano.getByRole('button', { name: 'Skip backward Piano practice, Personal' }).click();
+    await skipForward.click();
+
+    const setRadioAudible = audible => page.evaluate(({ id, audible }) => {
+      const tab = fx.tabs.find(tab => tab.id === id);
+      tab.audible = audible;
+      fx.fire('tabs.onUpdated', id, { audible }, tab);
+    }, { id: local.id, audible });
+    let track = await scrub.boundingBox();
+    const slideTo = fraction => page.mouse.move(track.x + track.width * fraction, track.y + track.height / 2);
+    await slideTo(0.25);
+    await page.mouse.down();
+    await slideTo(0.5);
+    await setRadioAudible(false);
+    await radio.waitFor({ state: 'detached' });
+    assert.equal(await scrub.getAttribute('data-identity'), 'timeline');
+    assert.equal(await page.evaluate(() => fx.calls.filter(([name]) => name === 'seekTabMedia').length), 1);
+    await slideTo(0.75);
+    await page.mouse.up();
+    await page.waitForFunction(() => fx.calls.filter(([name]) => name === 'seekTabMedia').length === 2);
+    const pointerSeek = await page.evaluate(() => fx.calls.filter(([name]) => name === 'seekTabMedia').at(-1));
+    assert.deepEqual(pointerSeek.slice(0, 3), ['seekTabMedia', remote.id, remote.url]);
+    assert.ok(pointerSeek[3] > 140 && pointerSeek[3] < 170, 'only the final position is committed');
+    await setRadioAudible(true);
+    await radio.waitFor();
+
+    track = await scrub.boundingBox();
+    await slideTo(0.25);
+    await page.mouse.down();
+    await slideTo(0.5);
+    await page.evaluate(id => { fx.tabMedia[id].title = 'After Hours'; }, remote.id);
+    const nextTrack = rows.filter({ hasText: 'After Hours' });
+    await nextTrack.waitFor();
+    await page.mouse.up();
+    assert.equal(await page.evaluate(() => fx.calls.filter(([name]) => name === 'seekTabMedia').length), 2,
+      'a track change cancels the old drag even when the tab URL is unchanged');
+
+    track = await nextTrack.getByRole('slider').boundingBox();
+    await slideTo(0.25);
+    await page.mouse.down();
+    await slideTo(0.5);
+    await page.evaluate(async id => {
+      const readMedia = chrome.breezerPrivate.getTabMedia;
+      const stale = await readMedia(id);
+      fx.restoreMediaPolling = () => { chrome.breezerPrivate.getTabMedia = readMedia; };
+      chrome.breezerPrivate.getTabMedia = tabId => tabId === id ? Promise.resolve(stale) : readMedia(tabId);
+      fx.tabMedia[id].title = 'Night Shift';
+    }, remote.id);
+    await page.mouse.up();
+    await page.waitForFunction(id => fx.calls.some(([name, tabId]) => name === 'staleSeekTabMedia' && tabId === id), remote.id);
+    assert.equal(await page.evaluate(() => fx.calls.filter(([name]) => name === 'seekTabMedia').length), 2,
+      'the bridge rejects a seek before the sidebar has noticed the track changed');
+    await page.evaluate(() => fx.restoreMediaPolling());
+
+    const currentTrack = rows.filter({ hasText: 'Night Shift' });
+    await currentTrack.getByRole('button', { name: 'Pause Piano practice, Personal' }).press('Space');
+    await currentTrack.waitFor({ state: 'detached' });
+    assert.ok(await radio.isVisible());
+    assert.deepEqual(await page.evaluate(() => fx.calls.filter(([name]) => name === 'controlTabMedia')), [
+      ['controlTabMedia', local.id, local.url, 'previousTrack'],
+      ['controlTabMedia', remote.id, remote.url, 'seekBackward'],
+      ['controlTabMedia', remote.id, remote.url, 'seekForward'],
+      ['controlTabMedia', remote.id, remote.url, 'pause'],
+    ]);
+
+    await panel.getByRole('button', { name: 'Close audio player' }).press('Enter');
+    await panel.waitFor({ state: 'hidden' });
+    assert.ok(await toggle.isVisible(), 'closing the player leaves the audio control available');
+  } finally {
+    try { await browser?.close(); } finally { await new Promise(done => server.close(done)); }
+  }
+});
+
 test('sidebar menus, one-line dock, icon palette and space gestures work in Chromium', { skip }, async () => {
   const server = await startServer();
   let browser;
   try {
     browser = await chromium.launch({ executablePath, headless: true });
     const initial = seed();
+    initial.tabs.find(tab => tab.id === 7).audible = false;
     const store = initial.local['workspace.v1'];
     store.spaces[0].pinned[0].open = false;
     store.spaces[0].pinned[0].section = 'today';
@@ -401,7 +658,7 @@ test('sidebar menus, one-line dock, icon palette and space gestures work in Chro
     const tab = page.locator('[data-key="t:4"]');
     await sidebar.waitFor();
     assert.equal(await page.locator('#space-name, #add-space').count(), 0);
-    assert.deepEqual(await page.locator('#space-dock > *').evaluateAll(nodes => nodes.map(node => node.id)), ['open-updates', 'spaces', 'open-settings']);
+    assert.deepEqual(await page.locator('#space-dock > *').evaluateAll(nodes => nodes.map(node => node.id)), ['open-updates', 'spaces', 'open-settings', 'tab-audio-toggle']);
     assert.ok(await page.locator('.divider-row').evaluate(divider =>
       [...document.querySelectorAll('#pinned .row, #today .row')].every(row => divider.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)));
     assert.equal(await sidebar.getAttribute('data-space-dock'), 'default');
@@ -560,7 +817,7 @@ test('sidebar menus, one-line dock, icon palette and space gestures work in Chro
       const rect = node => node.getBoundingClientRect().toJSON();
       const tabs = [...dock.querySelectorAll('.space-dot:not(.leaving)')];
       const icons = tabs.map(rect);
-      const iconsUseTheme = [...dock.querySelectorAll('button svg')].every(node => {
+      const iconsUseTheme = [...dock.querySelectorAll('button:not([hidden]) svg')].every(node => {
         const selected = node.closest('button').getAttribute('aria-selected') === 'true';
         const { color } = getComputedStyle(node);
         return color === getComputedStyle(selected ? document.querySelector('.sidebar') : dock).color;

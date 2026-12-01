@@ -64,6 +64,7 @@ These notes collect fixes for the patch after 1.3.6. The bundled update page kee
 - Cmd+1 to Cmd+8 still switches tabs if the sidebar stops responding.
 
 - Keyboard users can mute and unmute tabs from the tab menu, and tabbing out of the space editor closes it.
+- The sidebar footer shows which tabs are playing audio, with track artwork and a scrubber when the site provides them. Jump to the tab or control playback from the sidebar.
 - Trackpad swipes between spaces ignore vertical scrolling.
 - Drag a tab near the top or bottom of the sidebar list to scroll to a folder or position out of view.
 
