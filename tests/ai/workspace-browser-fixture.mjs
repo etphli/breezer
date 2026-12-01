@@ -265,9 +265,14 @@ export function installFixture({ seed, bridge, bridgeFails, favicon = false, spl
           canvas.getContext('2d').drawImage(image, 0, 0, 144, 144);
           return canvas.toDataURL('image/png');
         },
-        async seekTabMedia(id, url, seconds) {
-          fx.calls.push(['seekTabMedia', id, url, seconds]);
+        async seekTabMedia(id, url, track, seconds) {
           if (find(id).url !== url) throw new Error('The tab changed pages.');
+          const { title = '', artist = '', album = '', duration } = tabMedia[id];
+          if (track.title !== title || track.artist !== artist || track.album !== album || track.duration !== duration) {
+            fx.calls.push(['staleSeekTabMedia', id]);
+            throw new Error('The track changed. Try seeking again.');
+          }
+          fx.calls.push(['seekTabMedia', id, url, seconds]);
           tabMedia[id].elapsed = seconds;
           tabMedia[id].sampledAt = performance.now();
         },

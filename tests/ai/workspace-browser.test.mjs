@@ -589,8 +589,26 @@ test('the media player shows artwork and time and sends playback actions to the 
     assert.equal(await page.evaluate(() => fx.calls.filter(([name]) => name === 'seekTabMedia').length), 2,
       'a track change cancels the old drag even when the tab URL is unchanged');
 
-    await nextTrack.getByRole('button', { name: 'Pause Piano practice, Personal' }).press('Space');
-    await nextTrack.waitFor({ state: 'detached' });
+    track = await nextTrack.getByRole('slider').boundingBox();
+    await slideTo(0.25);
+    await page.mouse.down();
+    await slideTo(0.5);
+    await page.evaluate(async id => {
+      const readMedia = chrome.breezerPrivate.getTabMedia;
+      const stale = await readMedia(id);
+      fx.restoreMediaPolling = () => { chrome.breezerPrivate.getTabMedia = readMedia; };
+      chrome.breezerPrivate.getTabMedia = tabId => tabId === id ? Promise.resolve(stale) : readMedia(tabId);
+      fx.tabMedia[id].title = 'Night Shift';
+    }, remote.id);
+    await page.mouse.up();
+    await page.waitForFunction(id => fx.calls.some(([name, tabId]) => name === 'staleSeekTabMedia' && tabId === id), remote.id);
+    assert.equal(await page.evaluate(() => fx.calls.filter(([name]) => name === 'seekTabMedia').length), 2,
+      'the bridge rejects a seek before the sidebar has noticed the track changed');
+    await page.evaluate(() => fx.restoreMediaPolling());
+
+    const currentTrack = rows.filter({ hasText: 'Night Shift' });
+    await currentTrack.getByRole('button', { name: 'Pause Piano practice, Personal' }).press('Space');
+    await currentTrack.waitFor({ state: 'detached' });
     assert.ok(await radio.isVisible());
     assert.deepEqual(await page.evaluate(() => fx.calls.filter(([name]) => name === 'controlTabMedia')), [
       ['controlTabMedia', local.id, local.url, 'previousTrack'],

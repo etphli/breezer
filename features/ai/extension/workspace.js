@@ -1921,7 +1921,8 @@ function bindTabAudio() {
     }
     const time = scrub.valueAsNumber;
     try {
-      await callBridge('seekTabMedia', id, media.url, time);
+      const { title = '', artist = '', album = '', duration } = media;
+      await callBridge('seekTabMedia', id, media.url, { title, artist, album, duration }, time);
       if (popup === opening && opening.timelines.get(id)?.scrub === scrub && opening.media.get(id)?.url === media.url) {
         opening.media.set(id, { ...opening.media.get(id), elapsed: time, sampledAt: performance.now() });
       }

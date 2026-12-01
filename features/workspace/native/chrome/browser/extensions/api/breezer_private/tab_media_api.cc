@@ -181,10 +181,16 @@ BreezerPrivateSeekTabMediaFunction::RunFunction() {
       !GetCallerBrowser()) {
     return RespondNow(Error("Seek from the Breezer sidebar."));
   }
-  EXTENSION_FUNCTION_VALIDATE(args().size() == 3 && args()[0].is_int() &&
-                              args()[1].is_string() &&
-                              (args()[2].is_double() || args()[2].is_int()));
-  const double seconds = args()[2].GetDouble();
+  EXTENSION_FUNCTION_VALIDATE(args().size() == 4 && args()[0].is_int() &&
+                              args()[1].is_string() && args()[2].is_dict() &&
+                              (args()[3].is_double() || args()[3].is_int()));
+  const auto& track = args()[2].GetDict();
+  const auto* title = track.FindString("title");
+  const auto* artist = track.FindString("artist");
+  const auto* album = track.FindString("album");
+  const auto duration = track.FindDouble("duration");
+  EXTENSION_FUNCTION_VALIDATE(title && artist && album && duration);
+  const double seconds = args()[3].GetDouble();
   if (!std::isfinite(seconds) || seconds < 0) {
     return RespondNow(Error("Invalid playback position."));
   }
@@ -196,9 +202,15 @@ BreezerPrivateSeekTabMediaFunction::RunFunction() {
   if (!std::ranges::contains(GetPlaybackActions(session), MediaAction::kSeekTo)) {
     return RespondNow(Error("Seeking is unavailable."));
   }
+  const auto& metadata = session->GetMediaSessionMetadata();
   const auto position = session->GetMediaSessionPosition();
-  if (!position || position->duration().is_max() ||
-      seconds > position->duration().InSecondsF()) {
+  if (!position || position->duration().InSecondsF() != *duration ||
+      base::UTF16ToUTF8(metadata.title) != *title ||
+      base::UTF16ToUTF8(metadata.artist) != *artist ||
+      base::UTF16ToUTF8(metadata.album) != *album) {
+    return RespondNow(Error("The track changed. Try seeking again."));
+  }
+  if (position->duration().is_max() || seconds > *duration) {
     return RespondNow(Error("The playback position is out of range."));
   }
   session->SeekTo(base::Seconds(seconds));
