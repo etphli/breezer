@@ -34,6 +34,7 @@ jobs:
             docs/upstream-originals
             features
             script
+            tests
             upstream
       - name: Fingerprint source before tests create generated files
         id: inputs
@@ -62,6 +63,7 @@ jobs:
           brew install coreutils wget zstd readline
           python -m venv .venv
           .venv/bin/python -m pip install -r upstream/helium-macos/helium-chromium/.requirements.txt
+          rustup toolchain install 1.97.0 --profile minimal --target wasm32-unknown-unknown
           if ! xcrun --find metal >/dev/null 2>&1; then
             xcodebuild -downloadComponent MetalToolchain
           fi
@@ -118,6 +120,14 @@ jobs:
             'data:text/html,<title>Breezer smoke test</title><p>Breezer browser is running</p>' \
             > "$RUNNER_TEMP/breezer-smoke.html"
           grep -F 'Breezer browser is running' "$RUNNER_TEMP/breezer-smoke.html"
+      - name: Verify the packaged Rust filter compiler
+        if: steps.compile.outputs.exit_code == '0'
+        run: |
+          app=build/helium-macos/build/src/out/Default/Breezer.app
+          node="$app/Contents/Frameworks/Breezer Framework.framework/Resources/breezer_ai/runtime/node"
+          wasm=build/helium-macos/build/rust-performance/wasm32-unknown-unknown/release/breezer_raw_compiler.wasm
+          "$node" tests/rust-performance-compiler.mjs --packaged --rounds 5 \
+            --browser "$app/Contents/MacOS/Breezer" --wasm "$wasm" --output "$RUNNER_TEMP/rust-compiler-proof"
       - name: Package the source-built app
         if: steps.compile.outputs.exit_code == '0'
         run: |

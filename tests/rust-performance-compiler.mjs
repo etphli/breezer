@@ -9,7 +9,8 @@ import { parseArgs } from 'node:util';
 import { sha256, withBuiltinBlocker } from '../script/breezer_filter_lists.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const sourceNames = ['js/breezer-startup-body.js', 'js/vapi-background.js', 'manifest.json'];
+const startupBody = 'js/breezer-startup-body.js';
+const storage = 'js/storage.js';
 const engineVersion = 'Chrome/156.0.8078.47';
 const { values } = parseArgs({ options: {
     wasm: { type: 'string' },
@@ -66,7 +67,7 @@ function stageOverlay() {
     execFileSync('python3', [...args, '--check']);
 }
 
-function browserSetup(bridge, compile, useWasmFrame = false) {
+function browserSetup(bridge, compile, { useWasmFrame = false, standalone = false } = {}) {
     // Existing documents keep their loaded CSP. Create a fresh local document
     // for the benchmark's Wasm constructor in the same browser process.
     const frame = useWasmFrame ? `
@@ -77,20 +78,30 @@ function browserSetup(bridge, compile, useWasmFrame = false) {
       await loaded;
       const WebAssembly = frame.contentWindow.WebAssembly;
     ` : '';
+    const modules = standalone ? [
+        'storage.js', 'background.js', 'assets.js', 'static-filtering-parser.js', 'logger.js',
+    ] : ['breezer-startup-body.js', 'text-utils.js', 'trusted-tokens.js', 'logger.js'];
+    const context = standalone ? `
+      const [, background, assets, parser, logger] = modules;
+      const ub = background.default, logger8 = logger.default, io = assets.default;
+      const {AstFilterParser, utils} = parser;
+    ` : `
+      const [m, text, tokens, logger] = modules;
+      const ub = m.background.default, µb14 = ub, LineIterator3 = text.LineIterator;
+      const {CompiledListWriter} = m.compiledIO, {AstFilterParser, utils} = m.parser;
+      const static_net_filtering_default = m.net.default, static_ext_filtering_default = m.ext.default;
+      const getTrustedTokens = tokens.getTrustedTokens, logger8 = logger.default, io = m.io.default;
+    `;
     return "(async()=>{" + frame + bridge + "\n"
       + "const start = performance.now();"
       + "const probe = breezerCompileHostnames(\"||probe.example^\");"
       + "const initMs = performance.now() - start;"
-      + "const [m, text, tokens, logger] = await Promise.all("
-      + JSON.stringify(['breezer-startup-body.js', 'text-utils.js', 'trusted-tokens.js', 'logger.js'])
+      + "const modules = await Promise.all(" + JSON.stringify(modules)
       + ".map(name => import(chrome.runtime.getURL('js/' + name))));"
-      + "const ub = m.background.default, µb14 = ub, LineIterator3 = text.LineIterator;"
-      + "const {CompiledListWriter} = m.compiledIO, {AstFilterParser, utils} = m.parser;"
-      + "const static_net_filtering_default = m.net.default, static_ext_filtering_default = m.ext.default;"
-      + "const getTrustedTokens = tokens.getTrustedTokens, logger8 = logger.default;"
+      + context
       + "const compile = " + compile + ";\n"
       + "const countFast = raw => breezerCompileHostnames(utils.preparser.prune(raw, vAPI.webextFlavor.env))?.records.length ?? 0;"
-      + "return {ub, compile, countFast, AstFilterParser, logger8, io: m.io.default, state: () => breezerRawCompiler, initMs, probe};"
+      + "return {ub, compile, countFast, AstFilterParser, logger8, io, state: () => breezerRawCompiler, initMs, probe};"
       + "})()";
 }
 
@@ -238,15 +249,24 @@ try {
     },
         async ({ cdp, session, browserVersion }) => {
             assert.equal(browserVersion.product, engineVersion);
-            const packaged = await cdp.evaluate(session,
-                "(async()=>Promise.all(" + JSON.stringify(sourceNames)
-                + ".map(async name=>{const r=await fetch(chrome.runtime.getURL(name));"
-                + "if(!r.ok)throw new Error('Missing '+name);return r.text()})))()");
+            const packaged = await cdp.evaluate(session, `(async () => {
+                const read = async name => {
+                    const response = await fetch(chrome.runtime.getURL(name));
+                    if (!response.ok) throw new Error('Missing ' + name);
+                    return response.text();
+                };
+                const startup = await read(${JSON.stringify(startupBody)}).catch(() => '');
+                const name = startup ? ${JSON.stringify(startupBody)} : ${JSON.stringify(storage)};
+                return { [name]: startup || await read(name), 'js/vapi-background.js': await read('js/vapi-background.js'),
+                    'manifest.json': await read('manifest.json') };
+            })()`);
+            const standalone = Object.hasOwn(packaged, storage);
+            assert.ok(values.packaged || !standalone, 'Use --packaged with the standard blocker layout.');
             await mkdir(join(folder, 'js'), { recursive: true });
-            for (const [i, name] of sourceNames.entries()) await writeFile(join(folder, name), packaged[i]);
+            for (const [name, body] of Object.entries(packaged)) await writeFile(join(folder, name), body);
             stageOverlay();
 
-            const source = await sampleRead(sourceNames[0]);
+            const source = await sampleRead(standalone ? storage : startupBody);
             execFileSync(process.execPath, ['--check', '--input-type=module'], { input: source });
             const bridgeStart = '// Breezer experimental Rust raw compiler\n';
             const bridgeEnd = '// End Breezer experimental Rust raw compiler\n';
@@ -254,9 +274,11 @@ try {
             const fnEnd = ';\nµb14.applyCompiledFilters = ';
             const start = source.indexOf(bridgeStart) + bridgeStart.length;
             const end = source.indexOf(bridgeEnd);
-            assert.ok(start < end && source.includes(fnStart) && source.includes(fnEnd));
+            assert.ok(start < end);
             const bridge = source.slice(start, end);
-            const compile = source.slice(source.indexOf(fnStart, end) + fnStart.length, source.indexOf(fnEnd, end));
+            assert.ok(values.packaged || (source.includes(fnStart) && source.includes(fnEnd)));
+            const compile = values.packaged ? 'ub.compileFilters' :
+                source.slice(source.indexOf(fnStart, end) + fnStart.length, source.indexOf(fnEnd, end));
             let cspFallback;
             if (values.packaged) {
                 assert.deepEqual(await cdp.evaluate(session, '({ csp: chrome.runtime.getManifest().content_security_policy, canWasm: vAPI.canWASM })'), {
@@ -280,8 +302,7 @@ try {
                 // The stock test needs a fresh document for its Wasm constructor.
                 await cdp.send('Page.setBypassCSP', { enabled: true }, session);
             }
-            const measuredCompiler = values.packaged ? 'ub.compileFilters' : compile;
-            const prepare = "(" + browserSetup(bridge, measuredCompiler, !values.packaged) + ").then(api=>("
+            const prepare = "(" + browserSetup(bridge, compile, { useWasmFrame: !values.packaged, standalone }) + ").then(api=>("
                 + prepareMeasurements.toString() + ")(api," + JSON.stringify(fixtures) + "," + Boolean(values.packaged) + "))"
                 + ".then(result=>(globalThis.breezerCompilerMeasurement = result).exact)";
             const evaluate = async expression => {

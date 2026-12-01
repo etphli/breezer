@@ -33,6 +33,12 @@ Install the Metal toolchain if Xcode requests it. The [upstream build reference]
 
 Use Python 3.11 for the native build. The pinned Chromium build tools use `enum.StrEnum`, which is unavailable in the imported project's older Python 3.10 test environment.
 
+On Apple Silicon, install the Rust toolchain and the WebAssembly target before building:
+
+```sh
+rustup toolchain install 1.97.0 --profile minimal --target wasm32-unknown-unknown
+```
+
 Check the available tools before downloading Chromium:
 
 ```sh
@@ -57,7 +63,7 @@ The hosted cache groups checkpoints by native preparation and omnibox inputs so 
 
 The output is `build/helium-macos/build/src/out/Default/Breezer.app`. Internal pages display `breezer://` and still accept existing `helium://` links. Settings and onboarding label the feature Breezer services. Upstream service endpoints and credits retain their original names.
 
-Before signing, the build packages the AI host and a checksum-pinned Node runtime, including its licence, inside the framework resources. The resulting app does not need a system Node installation. Using AI requires an installed, signed-in Codex or Claude CLI. Provider credentials remain with those CLIs. See the [sidebar guide](ai-sidebar.md) for configuration and verification.
+Before signing, the build packages the AI host and a checksum-pinned Node runtime, including its licence, inside the framework resources. Apple Silicon builds use the Rust launcher for local requests and hand off other requests to Node. They also compile eligible raw filter rules in Rust via WebAssembly. The resulting app does not need a system Node or Rust installation. Using AI requires an installed, signed-in Codex or Claude CLI. Provider credentials remain with those CLIs. See the [sidebar guide](ai-sidebar.md) and [Rust build and verification guide](../features/rust-performance/README.md).
 
 The extension's `release-info.js` is the release-version source. Branding uses it
 for the native product display, and packaging stamps the app's short/build

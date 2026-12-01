@@ -46,6 +46,7 @@ if [[ "$(uname -s)" != Darwin ]]; then
 fi
 
 BREEZER_MISSING=0
+BREEZER_RUST_TOOLCHAIN=1.97.0
 if ! BREEZER_XCODE="$(xcodebuild -version 2>/dev/null)"; then
   echo "Missing full Xcode 26. Install Xcode and select its Developer directory." >&2
   BREEZER_MISSING=1
@@ -72,6 +73,17 @@ elif ! "$BREEZER_PYTHON" -c 'from enum import StrEnum' 2>/dev/null; then
 elif ! "$BREEZER_PYTHON" -c 'import requests; import PIL' 2>/dev/null; then
   echo "Install the upstream Python dependencies into .venv." >&2
   BREEZER_MISSING=1
+fi
+if [[ "$(/usr/bin/uname -m)" == arm64 ]]; then
+  if [[ -z "${BREEZER_RUST_LOCAL_HOST:-}" || -z "${BREEZER_COMPILED_FILTERS:-}" ]] &&
+     ! cargo +"$BREEZER_RUST_TOOLCHAIN" --version >/dev/null 2>&1; then
+    echo "Install the Apple Silicon Rust toolchain: rustup toolchain install $BREEZER_RUST_TOOLCHAIN --profile minimal" >&2
+    BREEZER_MISSING=1
+  elif [[ -z "${BREEZER_COMPILED_FILTERS:-}" ]] &&
+       ! rustup target list --installed --toolchain "$BREEZER_RUST_TOOLCHAIN" | grep -qx wasm32-unknown-unknown; then
+    echo "Install the WebAssembly target: rustup target add --toolchain $BREEZER_RUST_TOOLCHAIN wasm32-unknown-unknown" >&2
+    BREEZER_MISSING=1
+  fi
 fi
 if [[ "$BREEZER_MISSING" -ne 0 ]]; then
   exit 1
@@ -275,6 +287,22 @@ mv "$BREEZER_CLONE_PREPARED.tmp" "$BREEZER_CLONE_PREPARED"
 if [[ -n "${BREEZER_COMPILED_FILTERS:-}" ]]; then
   "$BREEZER_PYTHON" "$BREEZER_ROOT/script/apply_breezer_filter_lists.py" "$_src_dir" --artifacts "$BREEZER_COMPILED_FILTERS"
   "$BREEZER_PYTHON" "$BREEZER_ROOT/script/apply_breezer_filter_lists.py" "$_src_dir" --artifacts "$BREEZER_COMPILED_FILTERS" --check
+fi
+if [[ "$_arch" == arm64 ]]; then
+  BREEZER_RUST_TARGET="$BREEZER_STAGE/build/rust-performance"
+  if [[ -z "${BREEZER_RUST_LOCAL_HOST:-}" ]]; then
+    CARGO_TARGET_DIR="$BREEZER_RUST_TARGET" cargo +"$BREEZER_RUST_TOOLCHAIN" build --locked --release \
+      --manifest-path features/rust-performance/Cargo.toml --features local-host --target aarch64-apple-darwin
+    BREEZER_RUST_LOCAL_HOST="$BREEZER_RUST_TARGET/aarch64-apple-darwin/release/breezer-local-host"
+  fi
+  # The separate compiled-list experiment verifies the original source hashes.
+  if [[ -z "${BREEZER_COMPILED_FILTERS:-}" ]]; then
+    CARGO_TARGET_DIR="$BREEZER_RUST_TARGET" cargo +"$BREEZER_RUST_TOOLCHAIN" build --locked --release \
+      --manifest-path features/rust-performance/raw-compiler/Cargo.toml --target wasm32-unknown-unknown
+    BREEZER_WASM="$BREEZER_RUST_TARGET/wasm32-unknown-unknown/release/breezer_raw_compiler.wasm"
+    "$BREEZER_PYTHON" "$BREEZER_ROOT/script/apply_breezer_rust_compiler.py" "$_src_dir" --wasm "$BREEZER_WASM" || exit 3
+    "$BREEZER_PYTHON" "$BREEZER_ROOT/script/apply_breezer_rust_compiler.py" "$_src_dir" --wasm "$BREEZER_WASM" --check || exit 3
+  fi
 fi
 # BEGIN frame-budget preparation
 if [[ "${BREEZER_FRAME_BUDGET_EXPERIMENT:-0}" == 1 ]]; then
