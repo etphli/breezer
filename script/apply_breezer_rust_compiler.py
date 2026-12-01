@@ -1,42 +1,43 @@
 #!/usr/bin/env python3
-"""Enable the experimental raw compiler in a private, prepared Chromium tree."""
+"""Stage the Rust raw filter compiler in a prepared Chromium tree."""
 
 import argparse
 import base64
 import json
 from pathlib import Path
+from textwrap import indent
 
 from apply_breezer_filter_source_overlays import replace_file, sha
 
 
 FEATURE = Path(__file__).resolve().parent.parent / 'features/rust-performance/raw-compiler'
 STARTUP_SHA = '622950b362dcafea483442e575c00738f79e2dca196561afb034587f2a0c1c60'
-VAPI_SHA = '2c1da88bc0f06d6147a69baafcb3a2e8f025fa8441e74b8db6402b26bf60af97'
+STORAGE_SHA = '36ce55517b2a71d904d182144fcf242982799a4088876aa32a08c14dae228f88'
+VAPI_SHAS = {
+    '2c1da88bc0f06d6147a69baafcb3a2e8f025fa8441e74b8db6402b26bf60af97',
+    'cbfd9ee8534fbf15adf941b601104f6790105ea5f68a5c012252cfb6b8544bc5',
+}
 
 BRIDGE_START = '// Breezer experimental Rust raw compiler\n'
 BRIDGE_END = '// End Breezer experimental Rust raw compiler\n'
-COMPILER = 'µb14.compileFilters = function(rawText, details = {}) {\n'
-COMPILER_END = '\n};\nµb14.applyCompiledFilters = '
-LOOP = '  compiler.start(writer);\n  while (lineIter.eot() === false) {\n'
-WASM_LOOP = '''  compiler.start(writer);
-  const fast = this.hiddenSettings?.disableWebAssembly === true
-    ? undefined
-    : breezerCompileHostnames(lineIter.text);
-  let fastIndex = 0;
-  while (lineIter.eot() === false) {
-    if (fast !== undefined && lineIter.offset === fast.offsets[fastIndex * 2]) {
-      writer.select("NETWORK_FILTERS:GOOD");
-      writer.block.push(fast.records[fastIndex]);
-      lineIter.offset = fast.offsets[fastIndex * 2 + 1];
-      fastIndex += 1;
-      continue;
-    }
+FAST_SETUP = '''const fast = this.hiddenSettings?.disableWebAssembly === true
+  ? undefined
+  : breezerCompileHostnames(lineIter.text);
+let fastIndex = 0;
+'''
+FAST_RECORD = '''  if (fast !== undefined && lineIter.offset === fast.offsets[fastIndex * 2]) {
+    writer.select("NETWORK_FILTERS:GOOD");
+    writer.block.push(fast.records[fastIndex]);
+    lineIter.offset = fast.offsets[fastIndex * 2 + 1];
+    fastIndex += 1;
+    continue;
+  }
 '''
 
 POLICY = "script-src 'self'; object-src 'self'"
 WASM_POLICY = "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
 VAPI_POLICY = '    const csp = manifest.content_security_policy;'
-# Only the experimental compiler should start using Wasm in this build.
+# Preserve the existing Wasm gate for the blocker's other code paths.
 VAPI_ORIGINAL_POLICY = f'    const csp = "{POLICY}";'
 
 
@@ -46,24 +47,34 @@ def replace_once(source, before, after):
     return source.replace(before, after, 1)
 
 
-def rewrite_startup(data, wasm):
+def rewrite_compiler(data, wasm, standalone):
     if not 8 < len(wasm) <= 128 * 1024 or not wasm.startswith(b'\0asm\x01\0\0\0'):
         raise ValueError('Expected a release raw-compiler Wasm module under 128 KiB')
 
+    if standalone:
+        receiver, spacing, pin = 'µb', '    ', STORAGE_SHA
+        loop_head = '    compiler.start(writer);\n\n'
+        loop_body = '    while ( lineIter.eot() === false ) {\n'
+    else:
+        receiver, spacing, pin = 'µb14', '  ', STARTUP_SHA
+        loop_head = '  compiler.start(writer);\n'
+        loop_body = '  while (lineIter.eot() === false) {\n'
+    loop = loop_head + loop_body
+    wasm_loop = loop_head + indent(FAST_SETUP, spacing) + loop_body + indent(FAST_RECORD, spacing)
     source = data.decode('utf-8')
     if BRIDGE_START in source:
         start = source.index(BRIDGE_START)
         end = source.index(BRIDGE_END, start) + len(BRIDGE_END)
         source = source[:start] + source[end:]
-        source = replace_once(source, WASM_LOOP, LOOP)
-    if sha(source.encode()) != STARTUP_SHA:
-        raise ValueError('Raw compiler requires the pinned post-overlay startup body')
+        source = replace_once(source, wasm_loop, loop)
+    if sha(source.encode()) != pin:
+        raise ValueError('Raw compiler requires the pinned blocker compiler source')
 
     bridge = (FEATURE / 'bridge.js').read_text()
     bridge = replace_once(bridge, '@BREEZER_RAW_COMPILER_WASM@', base64.b64encode(wasm).decode())
-    start = source.index(COMPILER)
-    end = source.index(COMPILER_END, start)
-    compiler = replace_once(source[start:end], LOOP, WASM_LOOP)
+    start = source.index(f'{receiver}.compileFilters = function(rawText, details = {{}}) {{\n')
+    end = source.index(f'{receiver}.applyCompiledFilters = ', start)
+    compiler = replace_once(source[start:end], loop, wasm_loop)
     return (source[:start] + BRIDGE_START + bridge + BRIDGE_END + compiler + source[end:]).encode()
 
 
@@ -71,7 +82,7 @@ def rewrite_vapi(data):
     source = data.decode('utf-8')
     if VAPI_ORIGINAL_POLICY in source:
         source = replace_once(source, VAPI_ORIGINAL_POLICY, VAPI_POLICY)
-    if sha(source.encode()) != VAPI_SHA:
+    if sha(source.encode()) not in VAPI_SHAS:
         raise ValueError('Raw compiler requires the pinned post-overlay vAPI background module')
     return replace_once(source, VAPI_POLICY, VAPI_ORIGINAL_POLICY).encode()
 
@@ -92,8 +103,11 @@ def rewrite_manifest(data):
 
 def apply(tree, wasm, check=False):
     folder = tree.resolve() / 'third_party/ublock'
+    startup = folder / 'js/breezer-startup-body.js'
+    standalone = not (startup.exists() or startup.is_symlink())
+    compiler = 'js/storage.js' if standalone else 'js/breezer-startup-body.js'
     transforms = {
-        'js/breezer-startup-body.js': lambda data: rewrite_startup(data, wasm),
+        compiler: lambda data: rewrite_compiler(data, wasm, standalone),
         'js/vapi-background.js': rewrite_vapi,
         'manifest.json': rewrite_manifest,
     }
