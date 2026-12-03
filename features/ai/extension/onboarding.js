@@ -3,7 +3,7 @@ import { localStorageChanges } from './storage-events.js';
 // Breezer already reads it: appearance through chrome.breezerPrivate, the name in
 // breezerProfile (the assistant's profile), and the Organato key through the
 // background helper, which keeps it in Keychain. This page stores only its progress.
-import { APPEARANCE_REV_KEY, TONES, TONE_NAMES, normalizeAppearance, validateAppearancePatch } from './workspace-store.js';
+import { APPEARANCE_REV_KEY, TONE_NAMES, normalizeAppearance, validateAppearancePatch } from './workspace-store.js';
 import { SETUP_KEY, STEPS, normalizeSetup, saveSetup } from './setup-state.js';
 import { createPasswordActions } from './passwords.js';
 import { HAS_NATIVE_HELPER, PLATFORM } from './platform.js';
@@ -50,7 +50,7 @@ export function cleanName(value) {
   return String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
 }
 
-const NEXT_LABELS = { welcome: 'Get started', organato: 'Continue', done: 'Start browsing' };
+const NEXT_LABELS = { welcome: 'Customize setup', organato: 'Continue', done: 'Start browsing' };
 const PROGRESS_LABELS = { welcome: 'Start', you: 'Name', layout: 'Tabs', theme: 'Color', browsing: 'Browsing', import: 'Import', assistant: 'AI', organato: 'Organato', tour: 'Tour', done: 'Review' };
 const errorText = (error) => (error instanceof Error ? error.message : String(error || 'Something went wrong.'));
 
@@ -60,7 +60,6 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
   const mini = $('wl-mini');
   const passwords = createPasswordActions({ api });
   const steps = HAS_NATIVE_HELPER ? STEPS : STEPS.filter(step => !['you', 'assistant', 'organato'].includes(step));
-  if (!HAS_NATIVE_HELPER) $('wl-welcome-description').textContent = 'Choose your tab layout, color, and search engine, then bring over your browser data.';
   const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   doc.title = 'Welcome to Breezer';
   doc.body.classList.add('route-welcome');
@@ -114,22 +113,6 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
 
   // ------------------------------------------------------------ appearance
 
-  const swatches = $('wl-swatches');
-  for (const tone of TONES) {
-    const swatch = doc.createElement('button');
-    swatch.type = 'button';
-    swatch.className = 'wl-swatch';
-    swatch.setAttribute('role', 'radio');
-    swatch.dataset.value = tone;
-    const chip = doc.createElement('span');
-    chip.className = 'wl-swatch-chip';
-    chip.dataset.tone = tone;
-    chip.setAttribute('aria-hidden', 'true');
-    const name = doc.createElement('span');
-    name.textContent = TONE_NAMES[tone];
-    swatch.append(chip, name);
-    swatches.append(swatch);
-  }
   const groups = [...root.querySelectorAll('[role="radiogroup"][data-field]')];
 
   function setRadio(group, value) {
@@ -447,7 +430,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
   }
 
   function updateNavigationDisabled() {
-    for (const id of ['wl-back', 'wl-next', 'wl-skip', 'wl-organato-later']) {
+    for (const id of ['wl-start', 'wl-back', 'wl-next', 'wl-skip', 'wl-organato-later']) {
       $(id).disabled = finishing || organatoBusy;
     }
   }
@@ -468,11 +451,18 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
       if (at === index) item.setAttribute('aria-current', 'step');
       else item.removeAttribute('aria-current');
     }
+    const welcome = step === 'welcome';
+    const nav = root.querySelector('.wl-nav');
+    const nextButton = $('wl-next');
+    (welcome ? root.querySelector('.wl-start-actions') : nav).append(nextButton);
+    nextButton.classList.toggle('primary', !welcome);
+    nextButton.classList.toggle('subtle', welcome);
+    nav.hidden = welcome;
     $('wl-back').hidden = index === 0;
     $('wl-progress-group').hidden = step === 'tour';
     $('wl-stage-count').textContent = `Step ${index + 1} of ${steps.length}`;
     updateNavigation();
-    $('wl-skip').hidden = step === 'done' || step === 'organato';
+    $('wl-skip').hidden = step === 'welcome' || step === 'done' || step === 'organato';
     if (focus) (step === 'you' ? nameInput : section.querySelector('h1')).focus({ preventScroll: true });
     if (!setup.completed && setup.step !== step) {
       setup = { ...setup, step };
@@ -496,7 +486,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
       note.hidden = false;
       finishing = false;
       updateNavigationDisabled();
-      $(skipped ? 'wl-skip' : 'wl-next').focus({ preventScroll: true });
+      $(steps[index] === 'welcome' ? 'wl-start' : skipped ? 'wl-skip' : 'wl-next').focus({ preventScroll: true });
       return null;
     }
     // Turn this tab into a new tab, so closing setup never closes the only window.
@@ -545,6 +535,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
     render(-1);
   }
 
+  $('wl-start').addEventListener('click', () => void finish({ skipped: true }));
   $('wl-next').addEventListener('click', () => void next());
   $('wl-organato-later').addEventListener('click', () => void next());
   $('wl-back').addEventListener('click', back);

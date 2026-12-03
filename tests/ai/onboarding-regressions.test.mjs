@@ -66,7 +66,7 @@ test('a stale second setup tab never moves a finished setup back to an earlier s
   const shared = profile({ [SETUP_KEY]: { step: 'welcome', completed: false } });
   const a = await openGuide(shared);
   const b = await openGuide(shared);
-  userClick(a.$('wl-skip'));
+  userClick(a.$('wl-start'));
   await settle();
   assert.deepEqual(shared.data[SETUP_KEY], { step: 'done', completed: true, skipped: true });
   assert.deepEqual(a.updated, ['chrome://newtab/']);

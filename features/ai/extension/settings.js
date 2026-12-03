@@ -323,23 +323,7 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
   // ------------------------------------------------------------ appearance
 
   const swatches = $('theme-swatches');
-  for (const tone of TONES) {
-    const swatch = el('button', 'swatch', { role: 'radio', type: 'button' });
-    swatch.dataset.value = tone;
-    const preview = el('span', 'preview', { 'aria-hidden': 'true' });
-    preview.dataset.tone = tone;
-    preview.append(el('span', 'p-bar'), el('span', 'p-side'), el('span', 'p-card'));
-    preview.querySelector('.p-side').append(el('span', 'p-row'), el('span', 'p-row active'), el('span', 'p-row'));
-    const name = el('span', 'swatch-name');
-    name.textContent = TONE_NAMES[tone];
-    swatch.append(preview, name);
-    swatches.append(swatch);
-  }
-  // Breezer looks share the picker: one choice across tones and looks.
-  const looksNote = el('p', 'looks-note', { id: 'theme-looks-note' });
-  looksNote.textContent = 'Looks also restyle New Tab, the assistant and Command-K.';
-  swatches.append(looksNote);
-  const lookSwatches = Object.entries(THEME_LOOKS).map(([id, look]) => {
+  for (const [id, look] of Object.entries(THEME_LOOKS)) {
     const swatch = el('button', 'swatch swatch-look', { role: 'radio', type: 'button', 'aria-describedby': `look-${id}-about` });
     swatch.dataset.value = `look:${id}`;
     const preview = el('span', 'preview look-preview', { 'aria-hidden': 'true' });
@@ -355,8 +339,7 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
     about.textContent = look.description;
     swatch.append(preview, name, about);
     swatches.append(swatch);
-    return swatch;
-  });
+  }
   const lookStatus = el('div', 'look-status', { role: 'status', 'aria-live': 'polite' });
   const lookStatusText = el('span');
   const lookCancel = el('button', 'button look-cancel', { type: 'button' });
@@ -371,7 +354,7 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
   const width = $('sidebar-width');
   const switches = [...document.querySelectorAll('.switch[data-field]')];
   const ranges = [...document.querySelectorAll('input[type="range"][data-field]')];
-  const appearanceControls = [...groups.flatMap((group) => [...group.querySelectorAll('[role="radio"]')]), ...swatches.children, $('custom-theme-color'), $('custom-theme-apply'), ...ranges, ...switches].filter((control) => !control.matches?.('.looks-note'));
+  const appearanceControls = [...groups.flatMap((group) => [...group.querySelectorAll('[role="radio"]')]), ...swatches.children, $('custom-theme-color'), $('custom-theme-apply'), ...ranges, ...switches];
   const rowOf = (selector) => document.querySelector(selector).closest('.setting-row');
   // Rows whose setting is kept but has no visible effect with the current layout or frame.
   const mutedRows = [
@@ -407,17 +390,10 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
         ? `${sidebarNames[appearance.sidebarMode]} on hover in frameless mode` : sidebarNames[preview.dataset.sidebar];
     $('layout-preview-summary').textContent = `${tabs}. ${preview.dataset.topBar === 'autoHide' ? 'Top bar on hover.' : 'Top bar visible.'}`;
     for (const group of groups) setRadioValue(group, appearance[group.dataset.field]);
-    setRadioValue(swatches, appearance.theme);
     // A look counts only while the browser still shows its seed.
     const look = lookState.look && THEME_LOOKS[lookState.look]?.seed === String(appearance.theme).toLowerCase() ? lookState.look : null;
-    for (const swatch of lookSwatches) {
-      const checked = swatch.dataset.value === `look:${look}`;
-      swatch.setAttribute('aria-checked', String(checked));
-      swatch.tabIndex = checked ? 0 : -1;
-    }
-    // Keep the group reachable by Tab when a custom color matches no swatch.
-    const radios = [...swatches.querySelectorAll('[role="radio"]')];
-    if (!radios.some((radio) => radio.tabIndex === 0)) radios[0].tabIndex = 0;
+    setRadioValue(swatches, `look:${look}`);
+    if (!look) swatches.querySelector('[role="radio"]').tabIndex = 0;
     swatches.setAttribute('aria-busy', String(saving('theme')));
     lookStatus.hidden = !look;
     if (look) lookStatusText.textContent = `${THEME_LOOKS[look].name} is on.${lookState.canCancel ? ' Your previous theme is saved.' : ''}`;

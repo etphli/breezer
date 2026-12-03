@@ -166,8 +166,8 @@ test('first-run setup walks through name, layout, theme, import, Organato and th
     // Start
     assert.equal(await page.title(), 'Welcome to Breezer');
     assert.equal(await heading(), 'Welcome to Breezer');
-    assert.equal(await next.innerText(), 'Get started');
-    assert.equal(await page.locator('#wl-stage-count').innerText(), 'Step 1 of 10');
+    assert.equal(await next.innerText(), 'Customize setup');
+    assert.equal(await page.locator('.wl-nav').isHidden(), true);
     assert.equal(await page.locator('body').evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(242, 245, 250)');
     assert.equal(await page.locator('#wl-back').isVisible(), false);
     assert.equal(await page.evaluate(() => document.activeElement.id), 'wl-h-welcome');
@@ -210,12 +210,9 @@ test('first-run setup walks through name, layout, theme, import, Organato and th
     // Theme: only the miniature follows the chosen tone, while the guide follows the scheme.
     assert.equal(await heading(), 'Pick a color for Breezer');
     await pause(600);
-    for (const tone of ['Tide', 'Rose', 'Dusk']) {
-      await page.getByRole('radio', { name: tone }).click();
-      await pause(650);
-    }
-    await page.waitForFunction(() => fx.appearance.theme === 'dusk');
-    assert.equal(await page.evaluate(() => document.documentElement.dataset.tone), 'dusk');
+    await page.locator('#wl-custom-color').fill('#564565');
+    await page.locator('#wl-custom-apply').click();
+    await page.waitForFunction(() => fx.appearance.theme === '#564565');
     await page.getByRole('radio', { name: 'Dark' }).click();
     await page.waitForFunction(() => document.documentElement.dataset.scheme === 'dark');
     await checkSelectedLabel(page.getByRole('radio', { name: 'Dark', exact: true }));
@@ -298,7 +295,7 @@ test('first-run setup walks through name, layout, theme, import, Organato and th
     // Done: summary of what was chosen.
     assert.equal(await heading(), 'You’re all set, Sam');
     const summary = await page.locator('#wl-summary').innerText();
-    for (const value of ['Sam', 'Sidebar, expanded', 'Dusk, light', 'DuckDuckGo', 'Resume the last session', 'Connected']) assert.match(summary, new RegExp(value));
+    for (const value of ['Sam', 'Sidebar, expanded', 'Custom color, light', 'DuckDuckGo', 'Resume the last session', 'Connected']) assert.match(summary, new RegExp(value));
     assert.equal(await next.innerText(), 'Start browsing');
     await pause(2600);
     await shot(page, '8-done');
@@ -308,6 +305,15 @@ test('first-run setup walks through name, layout, theme, import, Organato and th
     assert.deepEqual(await page.evaluate(() => fx.local['breezer.setup.v1']), { step: 'done', completed: true, skipped: false });
     assert.deepEqual(await page.evaluate(() => fx.local['settings.onboarding.v1']), { dismissed: true });
     await context.close();
+
+    {
+      const { context, page } = await open({ width: 390, height: 844 });
+      await page.getByRole('button', { name: 'Start browsing' }).click();
+      await page.waitForFunction(() => fx.updated.length === 1);
+      assert.deepEqual(await page.evaluate(() => fx.updated), [{ id: 42, url: 'chrome://newtab/' }]);
+      assert.equal(await page.evaluate(() => fx.local['breezer.setup.v1'].completed), true);
+      await context.close();
+    }
 
     // Skipping the tour keeps the completed setup choices and opens their summary.
     {

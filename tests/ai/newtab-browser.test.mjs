@@ -48,7 +48,7 @@ async function startServer() {
 async function withPage(browser, base, options, fn) {
   const { viewport = { width: 1440, height: 900 }, colorScheme = 'light', reducedMotion = 'reduce', ...fixture } = options;
   const context = await browser.newContext({ viewport, colorScheme, reducedMotion, locale: 'en-US' });
-  await context.addInitScript(installFixture, fixture);
+  await context.addInitScript(installFixture, { ...fixture, experiments: { newTabComposer: false } });
   const page = await context.newPage();
   if (fixture.hang) await page.clock.install({ time: NOW });
   else await page.clock.setFixedTime(NOW);
@@ -110,7 +110,7 @@ test('the Organato box stays in place while a burst of New Tabs loads', { skip }
         let resume;
         const moduleReady = new Promise(resolve => { resume = resolve; });
         await context.route('**/newtab.js', async route => { await moduleReady; await route.continue(); });
-        await context.addInitScript(installFixture, { view: CONNECTED, siteCases });
+        await context.addInitScript(installFixture, { experiments: { newTabComposer: false }, view: CONNECTED, siteCases });
         await context.addInitScript(() => {
           window.sheetTops = {};
           new MutationObserver(() => {
@@ -158,6 +158,7 @@ test('parallel New Tabs merge icons and refresh retries a shortcut that used Chr
     const context = await browser.newContext();
     const missing = { title: 'New site', url: 'https://new-site.example/' };
     await context.addInitScript(installFixture, {
+      experiments: { newTabComposer: false },
       view: CONNECTED, siteCases: { first: [SITES[0], missing], second: [SITES[1]] },
     });
     let ready, started = 0, known = false;

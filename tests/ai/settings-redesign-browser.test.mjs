@@ -182,12 +182,11 @@ test('settings categories, search, Other and narrow layout work in a real browse
     assert.equal(await current(page), 'Appearance');
     assert.deepEqual(await visiblePages(page), ['appearance']);
     assert.match(page.url(), /#\/settings\/appearance$/);
-    await page.getByRole('radio', { name: 'Dusk' }).click();
-    await page.waitForFunction(() => window.fx.appearance.theme === 'dusk');
-    await page.waitForFunction(() => document.documentElement.dataset.tone === 'dusk');
+    await page.locator('#custom-theme-color').fill('#ab3456');
+    await page.locator('#custom-theme-apply').click();
+    await page.waitForFunction(() => window.fx.appearance.theme === '#ab3456');
     await page.screenshot({ path: join(evidence, 'settings-redesign-appearance-light.png') });
-    await page.getByRole('radio', { name: 'Mint' }).click();
-    await page.waitForFunction(() => window.fx.appearance.theme === 'mint');
+
 
     // Back returns to the previous category without reloading the page.
     await page.evaluate(() => { window.__sameDocument = true; });

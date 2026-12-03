@@ -40,7 +40,7 @@ export const CONNECTED = {
   },
 };
 
-export function installFixture({ view, appearance, delay = 0, hang = false, switches, cachedView, siteCases }) {
+export function installFixture({ view, appearance, delay = 0, hang = false, switches, cachedView, siteCases, experiments }) {
   // fx.view and fx.delay can be changed mid-test to script later answers.
   const topSites = siteCases?.[new URLSearchParams(location.search).get('sites')];
   if (topSites) view = { ...view, topSites };
@@ -67,6 +67,7 @@ export function installFixture({ view, appearance, delay = 0, hang = false, swit
   };
   const preferences = JSON.parse(localStorage.getItem('shortcut-fixture') || '{}');
   if (switches && !('organato.switches.v1' in preferences)) { preferences['organato.switches.v1'] = switches; localStorage.setItem('shortcut-fixture', JSON.stringify(preferences)); }
+  if (experiments && !preferences.breezerExperiments) preferences.breezerExperiments = experiments;
   const storageListeners = [], generalStorageListeners = [];
   // chrome.storage is shared by every extension page; same-origin storage events
   // stand in for that, so a change in one tab reaches the others.

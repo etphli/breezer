@@ -686,6 +686,8 @@ a.item-title:hover { text-decoration-color: currentColor; }
 
 /* Raise the header above the Organato sheet while suggestions are open. */
 .composer-box { position: relative; }
+/* The glass filter contains the dropdown in the form’s stacking context. */
+.composer-box:has(.composer-suggestions:not([hidden])) { z-index: 2; }
 .sky:has(.composer-suggestions:not([hidden])) { position: relative; z-index: 3; }
 .composer-suggestions {
   position: absolute;

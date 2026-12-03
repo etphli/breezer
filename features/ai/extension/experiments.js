@@ -1,18 +1,18 @@
-// Breezer experiments: opt-in features kept in one storage.local record.
+// Breezer experiments: feature preferences kept in one storage.local record.
 //
 //   chrome.storage.local['breezerExperiments'] = {
 //     version: 1,
 //     glass: false,             // glossy glass surfaces; native window material where the bridge offers it
 //     glassOpacity: 66,         // opacity of the glossy page surfaces, in percent
 //     sidebarSearch: false,     // editable address in the sidebar (workspace-chrome.js)
-//     newTabComposer: false,    // compact New Tab with Ask
-//     newTabRecentChats: false, // open and saved conversations under the composer
-//     newTabShortcuts: false,   // compact frequent-site icons under the composer
+//     newTabComposer: true,    // compact New Tab with Ask
+//     newTabRecentChats: true, // open and saved conversations under the composer
+//     newTabShortcuts: true,   // compact frequent-site icons under the composer
 //     personality: 'off',       // browser-wide assistant reply style, see PERSONALITIES
 //     spaceDock: false,         // alternate space dock (workspace)
 //   }
 //
-// Every flag is off by default and an unknown or damaged record reads as all off.
+// Missing or invalid preferences use the defaults below.
 // Features start their own code only after reading an "on" value here.
 import { localStorageChanges } from './storage-events.js';
 import { HAS_NATIVE_HELPER } from './platform.js';
@@ -68,6 +68,9 @@ export const PERSONALITIES = Object.freeze({
 export const DEFAULT_EXPERIMENTS = Object.freeze({
   version: EXPERIMENTS_VERSION,
   ...Object.fromEntries(FLAGS.map((flag) => [flag, false])),
+  newTabComposer: true,
+  newTabRecentChats: true,
+  newTabShortcuts: true,
   glassOpacity: 66,
   personality: 'off',
 });
@@ -77,7 +80,9 @@ const validOpacity = value => Number.isInteger(value) && value >= 0 && value <= 
 export function normalizeExperiments(raw) {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const value = { ...DEFAULT_EXPERIMENTS };
-  for (const flag of FLAGS) value[flag] = source[flag] === true;
+  for (const flag of FLAGS) {
+    if (typeof source[flag] === 'boolean') value[flag] = source[flag];
+  }
   if (validOpacity(source.glassOpacity)) value.glassOpacity = source.glassOpacity;
   value.personality = Object.hasOwn(PERSONALITIES, source.personality) ? source.personality : 'off';
   return value;

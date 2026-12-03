@@ -65,6 +65,10 @@ body.route-welcome {
   margin-inline: -4px;
 }
 
+.wl-start-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.wl-start-actions .button { min-height: 44px; padding-inline: 20px; }
+.wl-nav[hidden] { display: none; }
+
 /* ---------------------------------------------------------------- copy */
 
 .wl-copy { display: grid; align-content: start; padding-block: 12px; }
@@ -83,12 +87,16 @@ body.route-welcome {
 .wl-count { margin: 0 0 10px; color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 
+.wl-overview { list-style: none; margin: 0 0 16px; padding: 0; max-width: 460px; }
+.wl-overview li { display: grid; gap: 4px; padding: 12px 0; border-top: 1px solid var(--line); }
+.wl-overview span { color: var(--muted); line-height: 1.5; }
+
 .wl-field { display: grid; gap: 8px; max-width: 360px; font-weight: 500; }
 .wl-input { height: 46px; padding: 0 14px; font-size: 18px; border-radius: 12px; background: var(--card); }
 :root[data-scheme="dark"] .wl-input { background: var(--air-deep); }
 
 .wl-row { max-width: 460px; }
-.wl-row + .wl-row, .wl-choices + .wl-row, .wl-swatches + .wl-row { border-top: 1px solid var(--line); }
+.wl-row + .wl-row, .wl-choices + .wl-row { border-top: 1px solid var(--line); }
 .wl-custom { display: flex; align-items: center; gap: 8px; }
 #wl-custom-color { width: 44px; height: 32px; border: 1px solid var(--line); border-radius: 8px; padding: 3px; background: var(--card); }
 
@@ -126,28 +134,6 @@ body.route-welcome {
 .art-top i:nth-child(2) { left: 29%; }
 .art-top i:nth-child(3) { left: 52%; }
 .wl-choice[aria-checked="true"] .wl-choice-art i { animation: wl-tab-wiggle 520ms var(--ease-spring); }
-
-/* Theme swatches: a two-tone chip per Breezer tone. */
-.wl-swatches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; max-width: 460px; }
-.wl-swatch {
-  display: flex; align-items: center; gap: 10px;
-  height: 46px; padding: 0 12px 0 8px;
-  border-radius: 12px;
-  font-weight: 500;
-  background: color-mix(in srgb, var(--card) 70%, transparent);
-  box-shadow: inset 0 0 0 1px var(--line);
-  transition: box-shadow 160ms ease, transform 200ms var(--ease-spring);
-}
-.wl-swatch:hover { transform: translateY(-1px); }
-.wl-swatch[aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--accent); background: var(--card); }
-.wl-swatch[aria-checked="true"]::after { content: "✓" / ""; margin-left: auto; font-weight: 700; }
-.wl-swatch-chip {
-  width: 28px; height: 28px; flex: none; border-radius: 50%;
-  background: linear-gradient(135deg, var(--air-deep) 0 50%, var(--accent) 50% 100%);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent);
-  transition: transform 260ms var(--ease-spring);
-}
-.wl-swatch[aria-checked="true"] .wl-swatch-chip { transform: rotate(180deg) scale(1.08); }
 
 /* Import paths */
 .wl-paths { display: grid; gap: 14px; max-width: 460px; }
@@ -198,9 +184,6 @@ body.route-welcome {
 .wl-summary dt { color: var(--muted); }
 .wl-summary dd { margin: 0; font-weight: 600; text-align: right; }
 
-.wl-overview { list-style: none; margin: 0 0 16px; padding: 0; max-width: 460px; }
-.wl-overview li { display: grid; gap: 4px; padding: 12px 0; border-top: 1px solid var(--line); }
-.wl-overview span { color: var(--muted); line-height: 1.5; }
 .wl-system-default { margin-top: 17px; max-width: 460px; }
 .wl-system-default .button { justify-self: start; }
 .wl-browser-controls { max-width: 460px; }
@@ -485,7 +468,7 @@ body.route-welcome {
   .wl-copy { padding-top: 0; }
   .wl-lede { margin-bottom: 18px; }
   .wl-choice-art { aspect-ratio: 2; }
-  .wl-choices, .wl-swatches { grid-template-columns: 1fr 1fr; }
+  .wl-choices { grid-template-columns: 1fr 1fr; }
   .wl-nav { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; }
   .wl-nav .wl-progress { justify-self: center; gap: 3px; }
   .wl-progress li { width: 6px; }
@@ -501,7 +484,7 @@ body.route-welcome {
 .welcome .status-line[data-state="error"] { background: var(--danger-surface); }
 
 @media (forced-colors: active) {
-  .wl-choice[aria-checked="true"], .wl-swatch[aria-checked="true"] { outline: 3px solid Highlight; }
+  .wl-choice[aria-checked="true"] { outline: 3px solid Highlight; }
   .wl-progress li[aria-current="step"] { border-color: Highlight; }
   .mini { display: none; }
 }

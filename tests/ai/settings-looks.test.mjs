@@ -50,18 +50,18 @@ async function openSettings({ appearance = {}, local = {} } = {}) {
   return { ...dom, storage, native, bridge: breezerPrivate, calls, swatches, look, status, cancel };
 }
 
-test('the theme picker offers the eight looks after the tones, in one radio group', async () => {
+test('the theme picker offers the eight looks in one radio group', async () => {
   const page = await openSettings();
   const radios = page.swatches.querySelectorAll('[role="radio"]');
-  assert.equal(radios.length, 14);
-  assert.deepEqual(radios.slice(6).map((radio) => radio.dataset.value), ['charcoal', 'plum', 'sage', 'umber', 'fathom', 'linen', 'lune', 'vesper'].map((id) => `look:${id}`));
+  assert.equal(radios.length, 8);
+  assert.deepEqual(radios.map((radio) => radio.dataset.value), ['charcoal', 'plum', 'sage', 'umber', 'fathom', 'linen', 'lune', 'vesper'].map((id) => `look:${id}`));
   for (const id of Object.keys(THEME_LOOKS)) {
     assert.equal(page.look(id).getAttribute('aria-checked'), 'false');
     assert.equal(page.look(id).querySelector('.look-preview').dataset.look, id);
     assert.match(page.look(id).textContent, new RegExp(THEME_LOOKS[id].name));
   }
   assert.equal(page.status().hidden, true);
-  assert.equal(page.swatches.querySelector('[data-value="mint"]').getAttribute('aria-checked'), 'true');
+  assert.equal(page.look('charcoal').tabIndex, 0);
 });
 
 test('choosing a look applies its seed, keeps the mode, and Cancel restores the earlier theme and art', async () => {
@@ -72,7 +72,6 @@ test('choosing a look applies its seed, keeps the mode, and Cancel restores the 
   assert.equal(page.native.theme, THEME_LOOKS.umber.seed);
   assert.equal(page.native.colorMode, 'dark');
   assert.equal(page.look('umber').getAttribute('aria-checked'), 'true');
-  assert.equal(page.swatches.querySelector('[data-value="rose"]').getAttribute('aria-checked'), 'false');
   assert.equal(page.status().hidden, false);
   assert.match(page.status().textContent, /Umber is on/);
   assert.equal(page.document.getElementById('custom-theme-apply').getAttribute('aria-pressed'), 'false');
@@ -84,24 +83,18 @@ test('choosing a look applies its seed, keeps the mode, and Cancel restores the 
   await settle();
   assert.equal(page.native.theme, 'rose');
   assert.equal(page.status().hidden, true);
-  assert.equal(page.swatches.querySelector('[data-value="rose"]').getAttribute('aria-checked'), 'true');
   const after = await page.storage.local.get([ARTWORK_KEY]);
   assert.equal(after[ARTWORK_KEY].name, 'Mine');
   assert.equal(after[ARTWORK_KEY].html, '<svg></svg>');
 });
 
-test('arrow keys move from the tones into the looks, and a tone ends the look', async () => {
+test('arrow keys move between looks from a legacy theme', async () => {
   const page = await openSettings({ appearance: { theme: 'graphite' } });
-  page.swatches.querySelector('[data-value="graphite"]').focus();
+  page.look('charcoal').focus();
   userKey(page.document, 'ArrowRight');
   await settle();
-  assert.equal(page.native.theme, THEME_LOOKS.charcoal.seed);
-  assert.equal(page.look('charcoal').tabIndex, 0);
-  userClick(page.swatches.querySelector('[data-value="tide"]'));
-  await settle();
-  assert.equal(page.native.theme, 'tide');
-  assert.equal(page.look('charcoal').getAttribute('aria-checked'), 'false');
-  assert.equal(page.status().hidden, true, 'nothing left to cancel once a tone is chosen');
+  assert.equal(page.native.theme, THEME_LOOKS.plum.seed);
+  assert.equal(page.look('plum').tabIndex, 0);
 });
 
 test('a reopened Settings page shows the active look and can still cancel it', async () => {
@@ -118,24 +111,17 @@ test('a reopened Settings page shows the active look and can still cancel it', a
 });
 
 test('explicit colors retire the old look and Cancel, including a matching seed', async () => {
-  for (const switchTone of [false, true]) {
-    const page = await openSettings({ appearance: { theme: 'rose' } });
-    userClick(page.look('plum'));
-    await settle();
-    const custom = page.document.getElementById('custom-theme-color');
-    assert.equal(custom.value, THEME_LOOKS.plum.seed);
-    if (switchTone) {
-      userClick(page.swatches.querySelector('[data-value="tide"]'));
-      await settle();
-      assert.equal(page.native.theme, 'tide');
-    }
-    userClick(page.document.getElementById('custom-theme-apply'));
-    await settle();
-    assert.equal(page.native.theme, THEME_LOOKS.plum.seed);
-    assert.equal(page.look('plum').getAttribute('aria-checked'), 'false');
-    assert.equal(page.status().hidden, true);
-    assert.deepEqual(await page.storage.local.get([ARTWORK_KEY, LOOK_UNDO_KEY]), { [ARTWORK_KEY]: null, [LOOK_UNDO_KEY]: null });
-  }
+  const page = await openSettings({ appearance: { theme: 'rose' } });
+  userClick(page.look('plum'));
+  await settle();
+  const custom = page.document.getElementById('custom-theme-color');
+  assert.equal(custom.value, THEME_LOOKS.plum.seed);
+  userClick(page.document.getElementById('custom-theme-apply'));
+  await settle();
+  assert.equal(page.native.theme, THEME_LOOKS.plum.seed);
+  assert.equal(page.look('plum').getAttribute('aria-checked'), 'false');
+  assert.equal(page.status().hidden, true);
+  assert.deepEqual(await page.storage.local.get([ARTWORK_KEY, LOOK_UNDO_KEY]), { [ARTWORK_KEY]: null, [LOOK_UNDO_KEY]: null });
 });
 
 test('the last keyboard choice wins even while a regular color is saving', async () => {
@@ -144,12 +130,13 @@ test('the last keyboard choice wins even while a regular color is saving', async
   let release;
   const pending = new Promise(resolve => { release = resolve; });
   page.bridge.setAppearance = async patch => {
-    if (patch.theme === 'graphite') await pending;
+    if (patch.theme === '#123456') await pending;
     return apply(patch);
   };
-  page.swatches.querySelector('[data-value="pollen"]').focus();
-  userKey(page.document, 'ArrowRight');
-  userKey(page.document, 'ArrowRight');
+  page.document.getElementById('custom-theme-color').value = '#123456';
+  userClick(page.document.getElementById('custom-theme-apply'));
+  page.look('plum').focus();
+  userKey(page.document, 'ArrowLeft');
   assert.equal(page.document.activeElement, page.look('charcoal'));
   assert.equal(page.native.theme, 'pollen');
   release();

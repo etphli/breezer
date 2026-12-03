@@ -181,9 +181,9 @@
           </section>
 
           <section class="settings-page" data-page="appearance" aria-label="Appearance" hidden>
-            <section class="settings-section" aria-labelledby="theme-heading" data-search-terms="theme color colour mint tide dusk rose pollen graphite">
+            <section class="settings-section" aria-labelledby="theme-heading" data-search-terms="theme color colour looks">
               <h2 id="theme-heading">Theme</h2>
-              <p class="section-note">Choosing a Breezer theme replaces your current browser theme.</p>
+              <p class="section-note">Choosing a look replaces your current theme across the browser, New Tab and assistant.</p>
               <div id="theme-swatches" class="swatches" role="radiogroup" aria-labelledby="theme-heading"></div>
               <div class="setting-group">
                 <div class="setting-row" data-search-terms="custom theme colour picker">
@@ -458,12 +458,10 @@
       <div class="wl-copy">
         <section class="wl-step" data-step="welcome" aria-labelledby="wl-h-welcome">
           <h1 id="wl-h-welcome" tabindex="-1">Welcome to Breezer</h1>
-          <p id="wl-welcome-description" class="wl-lede">Make Breezer feel like your browser. Pick a tab layout and search engine, bring over your data, and try a quick tour.</p>
-          <ul class="wl-overview">
-            <li><strong>Make it yours</strong><span>Choose where your tabs go and how Breezer looks.</span></li>
-            <li><strong>Bring what you need</strong><span>Import bookmarks, history, and saved passwords.</span></li>
-            <li><strong>Get to know Breezer</strong><span>Learn the sidebar, spaces, and Breezer AI.</span></li>
-          </ul>
+          <p class="wl-lede">Your browser is ready. Start with a new tab, or choose your layout and bring over bookmarks and passwords.</p>
+          <div class="wl-start-actions">
+            <button id="wl-start" class="button primary" type="button">Start browsing</button>
+          </div>
         </section>
 
         <section class="wl-step" data-step="you" aria-labelledby="wl-h-you" hidden>
@@ -504,7 +502,6 @@
         <section class="wl-step" data-step="theme" aria-labelledby="wl-h-theme" hidden>
           <h1 id="wl-h-theme" tabindex="-1">Pick a color for Breezer</h1>
           <p class="wl-lede">Choose a color for the browser, Settings, and the assistant. The preview updates as you go.</p>
-          <div id="wl-swatches" class="wl-swatches" role="radiogroup" aria-labelledby="wl-h-theme" data-field="theme"></div>
           <div class="setting-row wl-row">
             <label class="setting-label" for="wl-custom-color">Custom color<small>Breezer builds a matching light and dark theme.</small></label>
             <span class="wl-custom"><input id="wl-custom-color" type="color" value="#365cc4"><button id="wl-custom-apply" class="button" type="button">Apply color</button></span>
@@ -643,7 +640,7 @@
     <footer class="wl-nav">
       <button id="wl-back" class="button subtle" type="button">Back</button>
       <div id="wl-progress-group" class="wl-progress-group"><span id="wl-stage-count" class="wl-stage-count"></span><ol id="wl-progress" class="wl-progress" aria-label="Setup steps"></ol></div>
-      <button id="wl-next" class="button primary wl-next" type="button">Get started</button>
+      <button id="wl-next" class="button primary wl-next" type="button">Customize setup</button>
     </footer>
   </main>
   <script type="module" src="workspace.js"></script>

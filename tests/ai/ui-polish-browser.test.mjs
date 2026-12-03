@@ -35,7 +35,7 @@ test('all themes keep settings readable and sidebar font boundaries usable', { s
       await context.addInitScript(({ theme, colorMode }) => Object.assign(window.fx.appearance, { theme, colorMode }), { theme, colorMode });
       const page = await context.newPage();
       await page.goto(`${base}/workspace.html#/settings/appearance`);
-      await page.getByRole('radio', { name: 'Mint', exact: true }).waitFor();
+      await page.getByRole('radio', { name: /^Charcoal/ }).waitFor();
       await page.waitForFunction(({ theme, colorMode }) => document.documentElement.dataset.tone === theme && document.documentElement.dataset.scheme === colorMode, { theme, colorMode });
       const contrast = await page.evaluate(() => {
         const canvas = document.createElement('canvas');

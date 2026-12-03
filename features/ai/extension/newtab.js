@@ -775,7 +775,7 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
   let mirror = {};
   try { mirror = JSON.parse(storageGet(EXPERIMENT_MIRROR_KEY) || '{}') || {}; } catch { mirror = {}; }
   const layout = () => {
-    const on = experiments ?? { newTabComposer: mirror.composer === true, glass: mirror.glass === true, glassOpacity: mirror.glassOpacity, personality: mirror.personality };
+    const on = experiments ?? { newTabComposer: mirror.composer !== false, glass: mirror.glass === true, glassOpacity: mirror.glassOpacity, personality: mirror.personality };
     applyExperimentLayout(root, {
       composer: on.newTabComposer,
       personality: on.personality,
