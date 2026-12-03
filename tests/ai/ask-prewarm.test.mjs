@@ -125,7 +125,7 @@ test('only an enabled, visible, top-level New Tab of this profile can start a he
 });
 
 test('Ask switched off, or a page that left while it was checked, starts nothing', async t => {
-  const off = fixture(t, { experiments: {} });
+  const off = fixture(t, { experiments: { newTabComposer: false } });
   await off.newTab();
   assert.equal(off.natives.length, 0);
   off.set({ newTabComposer: true });

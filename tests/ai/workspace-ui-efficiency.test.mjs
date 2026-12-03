@@ -54,6 +54,7 @@ requestView = async () => ({ topSites: Array.from({length:8},(_,i)=>({url:'https
 renderToday=()=>{}; renderPlaceholders=()=>{}; renderSites=(_api,_root,sites)=>{counters.sites++;counters.shown=sites.length}; renderOrganato=()=>{counters.organato++};
 globalThis.run=()=>startNewTab({api,root});`;
   vm.runInContext(loaded, context);
+  context.document = { createElement: () => ({ setAttribute() {}, append() {} }) };
   await context.run();
   counters.storageReads = counters.loads = counters.filters = counters.sites = counters.organato = counters.replacements = 0;
   counters.limits.length = 0;
