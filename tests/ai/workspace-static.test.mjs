@@ -10,8 +10,9 @@ const files = ['workspace.html', 'workspace.css', 'settings.css', 'workspace.js'
 test('workspace files never parse HTML from strings or load remote resources', () => {
   for (const name of files) {
     const original = read(name);
-    // These links navigate only when the user opens them.
+    // The hub address is an input example. The links navigate only on user request.
     const source = name === 'workspace.html' ? original
+      .replace('placeholder="http://127.0.0.1:8765"', '')
       .replaceAll('<a href="https://organato.vercel.app" target="_blank" rel="noreferrer">Organato Settings</a>', '')
       .replaceAll('<a href="https://brave.com/search/api/" target="_blank" rel="noreferrer">Brave Search API key</a>', '') : original;
     assert.doesNotMatch(source, /\.innerHTML|\.outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function\(/, name);
