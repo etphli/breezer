@@ -97,6 +97,26 @@ if (process.argv.length === 3 && process.argv[2] === '--discover') {
       } catch (error) { send({ type: 'organato-result', id: message.id, ok: false, error: error.message, ...(['NETWORK_ERROR', 'DASHBOARD_CHANGED'].includes(error.code) ? { code: error.code } : {}), ...(Number.isInteger(error.status) && error.status >= 100 && error.status <= 599 ? { status: error.status } : {}) }); }
       return;
     }
+    if (message?.type === 'recallos-settings') {
+      try {
+        const { recallOSSettings } = await import('./recallos.mjs');
+        send({ type: 'recallos-settings-result', ok: true, connection: await recallOSSettings(message) });
+      } catch (error) {
+        send({ type: 'recallos-settings-result', ok: false, error: error.message });
+      }
+      return;
+    }
+    if (message?.type === 'recallos-preview') {
+      const { id } = message;
+      if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(id)) return;
+      try {
+        const { recallOSPreview } = await import('./recallos.mjs');
+        send({ type: 'recallos-preview-result', id, ok: true, preview: await recallOSPreview() });
+      } catch (error) {
+        send({ type: 'recallos-preview-result', id, ok: false, error: error.message });
+      }
+      return;
+    }
     try {
       const host = await getController();
       if (!closed) await decoder.dispatch(message, value => host.receive(value));

@@ -334,3 +334,37 @@ test('settings categories, search, Other and narrow layout work in a real browse
     server.close();
   }
 });
+
+test('RecallOS connector checks status on open and clears the token on connect', { skip }, async () => {
+  const server = await startServer();
+  const browser = await chromium.launch({ executablePath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.addInitScript({ content: `(${installFixture.toString()})({colorMode:'light',theme:'mint'});
+      const native = chrome.runtime.sendNativeMessage;
+      let saved = null;
+      chrome.runtime.sendNativeMessage = async (host, message) => {
+        if (message.type !== 'recallos-settings') return native(host, message);
+        if (message.action === 'connect') {
+          if (message.token !== 'fixture-token') return {type:'recallos-settings-result',ok:false,error:'Invalid token'};
+          saved = {domain:message.domain,origin:message.origin};
+        }
+        if (message.action === 'disconnect') saved = null;
+        return {type:'recallos-settings-result', ok:true, connection:saved};
+      };` });
+    await page.goto(`http://127.0.0.1:${server.address().port}/workspace.html#/settings/assistant`);
+    await page.locator('#recallos-settings summary').click();
+    const status = page.locator('#recallos-connection-status');
+    await status.getByText('Disconnected', { exact: true }).waitFor();
+    await page.getByLabel('Hub address').fill('http://127.0.0.1:8765');
+    await page.getByLabel('Domain ID').fill('projects');
+    await page.getByLabel('Client token').fill('fixture-token');
+    await page.locator('#recallos-form button[type=submit]').click();
+    await status.getByText('Connected to projects at http://127.0.0.1:8765.').waitFor();
+    assert.equal(await page.getByLabel('Client token').inputValue(), '');
+    await mkdir(evidence, { recursive: true });
+    await page.screenshot({ path: join(evidence, 'recallos-settings.png') });
+    await page.locator('#recallos-disconnect').click();
+    await status.getByText('Disconnected', { exact: true }).waitFor();
+  } finally { await browser.close(); server.closeAllConnections(); await new Promise(done => server.close(done)); }
+});

@@ -1659,3 +1659,20 @@ dialog .privacy-note {
 .search-sources li + li { margin-top: 8px; }
 .search-sources li > a { margin: 0; }
 .search-sources li > span { display: block; font-size: 11px; color: var(--muted); }
+
+#recallos-profile { margin-top: 14px; }
+#recallos-profile summary { cursor: pointer; }
+#recallos-profile[open] > :not(summary) { margin-top: 8px; }
+#recallos-draft { margin: 0 0 6px; }
+
+.reply-widget .reply-timeline { list-style: none; margin: 0; padding: 0 0 0 8px; }
+.reply-timeline > li { position: relative; border-inline-start: 1px solid var(--line); padding: 0 0 14px 14px; margin: 0; }
+.reply-timeline > li:last-child { padding-bottom: 0; }
+.reply-timeline > li::before { content: ""; position: absolute; inset: 5px auto auto -3.5px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.reply-timeline-time { display: block; color: var(--muted); font-size: 12px; }
+.reply-timeline details { margin: 0; border: 0; padding: 0; }
+.reply-timeline summary { font: inherit; color: var(--ink); }
+.reply-scale-control { display: grid; grid-template-columns: auto minmax(45px, 1fr) auto; align-items: center; gap: 10px; }
+.reply-scale-control input { width: 100%; accent-color: var(--accent); }
+.reply-scale-totals { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; margin-bottom: 0; }
+.reply-scale-totals dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }

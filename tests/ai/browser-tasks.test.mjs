@@ -190,3 +190,20 @@ test('a captured PDF viewport reaches the provider as a read-only image without 
   await tick();
   assert.match(port.sent.at(-1).error, /page changed/);
 });
+
+test('ordinary chat computes arithmetic and reads a time zone inside the host', async () => {
+  const events = [];
+  const provider = {
+    id: 'codex', async discover() { return { id: 'codex', available: true, authenticated: true }; },
+    async chat(_, { callTool }) {
+      assert.deepEqual(await callTool('calculate', { operation: 'multiply', left: 12, right: 4 }), { result: 48 });
+      await assert.rejects(callTool('calculate', { operation: 'divide', left: 1, right: 0 }), /finite/);
+      const clock = await callTool('current_time', { timeZone: 'Australia/Sydney' });
+      assert.equal(clock.timeZone, 'Australia/Sydney');
+      assert.ok(Math.abs(Date.now() - Date.parse(clock.utc)) < 1000);
+      await assert.rejects(callTool('current_time', { timeZone: 'No/Such_Zone' }));
+    },
+  };
+  await new HostController([provider], event => events.push(event)).receive(chat);
+  assert.deepEqual(events, [{ type: 'complete', id: chat.id }]);
+});

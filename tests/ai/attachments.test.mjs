@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events';
 import { CodexProvider } from '../../features/ai/host/codex.mjs';
 import { ClaudeProvider } from '../../features/ai/host/claude.mjs';
 import { validateChat } from '../../features/ai/host/protocol.mjs';
+const utilities = ['calculate', 'current_time'];
 const attachments = [{ name: 'review.js', text: 'const answer = 42;' }, { name: 'photo.png', image: 'data:image/png;base64,aGVsbG8=' }];
 const history = [{ role: 'user', content: 'Earlier file', attachments: [{ name: 'before.txt', text: 'Previous attachment' }] }];
 for (const id of ['codex', 'claude']) test(`${id} sends current and historical file attachments through the actual adapter with zero browser tools`, { timeout: 5000 }, async () => {
@@ -21,11 +22,11 @@ for (const id of ['codex', 'claude']) test(`${id} sends current and historical f
   if (id === 'codex') {
     provider = new CodexProvider();
     provider.isolate = async () => ({ cleanup: async () => {} });
-    provider.preflight = async (_isolation, _model, tools) => assert.deepEqual(tools, []);
+    provider.preflight = async (_isolation, _model, tools) => assert.deepEqual(tools.map(tool => tool.name), utilities);
     provider.start = async () => {
       const rpc = new EventEmitter();
       rpc.request = async (method, params) => {
-        if (method === 'thread/start') { assert.deepEqual(params.dynamicTools, []); return { thread: { id: 'research' } }; }
+        if (method === 'thread/start') { assert.deepEqual(params.dynamicTools.map(tool => tool.name), utilities); assert.match(params.developerInstructions, /# Unslop/); return { thread: { id: 'research' } }; }
         assert.equal(method, 'turn/start'); inspect(params.input);
         queueMicrotask(() => rpc.emit('message', { method: 'turn/completed', params: { turn: { status: 'completed' } } }));
         return {};
@@ -35,7 +36,8 @@ for (const id of ['codex', 'claude']) test(`${id} sends current and historical f
   } else {
     provider = new ClaudeProvider({ createProcess: (_binary, args) => {
       const schema = JSON.parse(args[args.indexOf('--json-schema') + 1]);
-      assert.deepEqual(schema.properties.action, { type: 'null' });
+      assert.deepEqual(schema.properties.action.anyOf[1].properties.name.enum, utilities);
+      assert.match(args[args.indexOf('--system-prompt') + 1], /# Unslop/);
       const rpc = new EventEmitter(); rpc.control = async () => ({});
       rpc.send = message => {
         inspect(message.message.content);

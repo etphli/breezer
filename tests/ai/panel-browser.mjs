@@ -1119,6 +1119,26 @@ try {
   await full.setViewportSize({ width: 280, height: 640 });
   assert.equal(await full.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.equal(await full.locator('.reply-sequence').evaluate(node => node.parentElement.scrollWidth > node.parentElement.clientWidth), true);
+  await full.locator('#open-profile').click();
+  await full.locator('#recallos-profile summary').click();
+  await full.locator('#recallos-preview').click();
+  await full.evaluate(() => {
+    const { id } = sent.findLast(message => message.type === 'recallos-preview');
+    emit({ type: 'recallos-preview-result', id, ok: true, preview: {
+      origin: 'http://127.0.0.1:8765', domain: 'projects', text: 'Friday planning notes', truncated: false,
+      expires: Date.now() + 60_000, proof: 'fixture',
+    } });
+  });
+  assert.equal(await full.locator('#recallos-excerpt').inputValue(), 'Friday planning notes');
+  await full.locator('#recallos-attach').click();
+  await full.locator('#recallos-draft').waitFor();
+  await full.locator('#prompt').fill('Summarize this digest');
+  await full.locator('#send').click();
+  const reviewed = await full.evaluate(() => sent.findLast(message => message.type === 'chat'));
+  assert.equal(reviewed.recallOS.text, 'Friday planning notes');
+  assert.equal(reviewed.control, false);
+  assert.equal(reviewed.includeContext, false);
+  assert.equal(await full.locator('#recallos-draft').isHidden(), true);
   await full.close();
 
   console.log('PASS: file picker, drop, removal, unsupported/oversize errors, image decoding, attachment-only send, retry restoration and follow-up history; real-browser sidebar rendering, profile, model/reasoning/speed selection and persistence, provider capability changes, chat settings/context, streaming Markdown, Enter/Shift+Enter, keyboard model menu, per-tab control consent across replies, control/cancel, Edit and resend without automatic retry, page and control status, signed-out and no-page empty states, injection safety, narrow, dark and reduced-motion layouts.');

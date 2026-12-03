@@ -1,3 +1,4 @@
+import { runUtilityTool, utilityTools } from './utility-tools.mjs';
 import { randomUUID } from 'node:crypto';
 import { allowedTools, validateChat, validateTool, MAX_MESSAGE_BYTES, MAX_OUTPUT_BYTES, messageWithinLimit } from './protocol.mjs';
 import { JsonLineProcess } from './cli.mjs';
@@ -49,12 +50,22 @@ export class HostController {
       };
       this.#active = run;
       try {
+        if (message.recallOS !== undefined) {
+          try {
+            const { reviewedRecallOSProfile } = await import('./recallos.mjs');
+            message = { ...message, recallOS: await reviewedRecallOSProfile(message.recallOS) };
+          } catch (error) {
+            if (!run.controller.signal.aborted) this.send({ type: 'error', id: run.id, source: 'recallos', error: error.message });
+            return;
+          }
+          if (run.controller.signal.aborted) return;
+        }
         if (message.browserTask === 'image') {
           const generatedImage = await this.generateImage(message.message, run.controller.signal);
           if (this.#active === run) this.send({ type: 'complete', id: run.id, generatedImage });
           return;
         }
-        const useOrganato = !message.browserTask && !message.researchSources && message.context?.kind !== 'pdf-view' && this.prepareChat;
+        const useOrganato = !message.recallOS && !message.browserTask && !message.researchSources && message.context?.kind !== 'pdf-view' && this.prepareChat;
         message = { ...message, organato: useOrganato ? await this.prepareChat() : false };
         if (run.controller.signal.aborted) return;
         run.tools = allowedTools(message);
@@ -103,6 +114,7 @@ export class HostController {
     run.flush();
     if (this.#active !== run || run.controller.signal.aborted) throw new Error('Cancelled.');
     validateTool(name, args, run.tools);
+    if (utilityTools.some(tool => tool.name === name)) return runUtilityTool(name, args);
     if (name.startsWith('organato_')) {
       if (!this.integrationTool) throw new Error('Organato is unavailable.');
       return this.integrationTool(name, args, run.controller.signal);

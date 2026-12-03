@@ -957,3 +957,7 @@ input[type="range"] { width: 220px; accent-color: var(--accent); }
   .look-preview { background: Canvas; }
   .look-preview::after { display: none; }
 }
+
+#recallos-settings summary { cursor: pointer; font-weight: 600; }
+#recallos-form { display: grid; gap: 7px; margin-top: 12px; }
+#recallos-form .text-input { width: 100%; }

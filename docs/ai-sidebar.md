@@ -201,3 +201,15 @@ The usual Codex and Claude logins continue to handle chat.
 - [Chromium native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
 - [Chromium debugger API](https://developer.chrome.com/docs/extensions/reference/api/debugger)
 - [Comet quick-start guide](https://www.perplexity.ai/comet/resources/articles/comet-quick-start-guide), interaction reference for page context and visible control
+
+## Connectors and chat tools
+
+Open **Settings → Assistant → Connectors** to manage Organato or connect RecallOS. On macOS, enter the RecallOS hub address, domain ID and token for a non-admin client that can read one domain and has write policy None. Breezer checks the grant and saves the connection in Keychain.
+
+In chat, open **Profile → RecallOS profile → Preview RecallOS profile**. Review the excerpt and choose **Attach to next message**. Send shares that excerpt with the selected provider. The preview expires after ten minutes. Disconnecting invalidates outstanding previews.
+
+Ordinary Codex and Claude chats can calculate arithmetic and look up the current time in a named time zone. Both providers receive the bundled unslop writing skill with every chat.
+
+## Adaptive replies
+
+Breezer chooses how to present each answer. A schedule can appear as a timeline with expandable details. For quantities that scale together, such as ingredients per serving, a slider recalculates the displayed amounts inside the reply. Comparisons can use tables or charts, and simple questions can use plain text.

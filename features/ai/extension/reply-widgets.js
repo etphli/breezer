@@ -488,8 +488,55 @@ function cards(card, data) {
   return true;
 }
 
+function timeline(card, data) {
+  if (!list(data.events, 1, 12) || !data.events.every(event => record(event)
+      && text(event.when, 60) && text(event.label, 120)
+      && (event.detail === undefined || text(event.detail, 600)))) return false;
+  const events = element('ol', undefined, 'reply-timeline');
+  for (const event of data.events) {
+    const row = element('li');
+    row.append(element('span', event.when, 'reply-timeline-time'));
+    row.append(event.detail ? disclosure(event.label, element('p', event.detail)) : element('strong', event.label));
+    events.append(row);
+  }
+  card.append(events);
+  return true;
+}
+
+function scaleQuantities(card, data) {
+  if (!text(data.quantity, 60) || !Number.isInteger(data.count) || !range(data.count, 1, 100)
+      || !list(data.items, 1, 12) || !data.items.every(item => record(item)
+        && text(item.label, 100) && range(item.perUnit, 0, 1e9) && text(item.unit, 32))) return false;
+  const label = element('label', data.quantity, 'reply-scale-control');
+  const slider = element('input');
+  slider.type = 'range';
+  slider.min = '1';
+  slider.max = String(Math.min(200, Math.max(10, data.count * 2)));
+  slider.value = String(data.count);
+  const count = element('span');
+  count.setAttribute('aria-hidden', 'true');
+  label.append(slider, count);
+  const totals = element('dl', undefined, 'reply-scale-totals');
+  const format = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
+  const values = data.items.map(item => {
+    const value = element('dd');
+    totals.append(element('dt', item.label), value);
+    return value;
+  });
+  const update = () => {
+    count.textContent = slider.value;
+    data.items.forEach((item, index) => {
+      values[index].textContent = format.format(item.perUnit * slider.valueAsNumber) + ' ' + item.unit;
+    });
+  };
+  slider.addEventListener('input', update);
+  update();
+  card.append(label, totals);
+  return true;
+}
+
 const renderers = new Map([['flow', diagram], ['sequence', sequence], ['chart', chart], ['map', map], ['cards', cards],
-  ['image', existingImage], ['search', webSearch]]);
+  ['timeline', timeline], ['scale', scaleQuantities], ['image', existingImage], ['search', webSearch]]);
 
 export function renderReplyWidget(source) {
   if (source.length > 12_000) return null;

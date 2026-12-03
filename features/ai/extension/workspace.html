@@ -330,6 +330,32 @@
           </section>
 
           <section class="settings-page" data-page="assistant" aria-label="Assistant" data-optional hidden>
+            <section class="settings-section" aria-labelledby="connectors-heading" data-native-helper>
+              <h2 id="connectors-heading">Connectors</h2>
+              <div class="setting-group">
+                <details id="recallos-settings" class="key-field" hidden>
+                  <summary>RecallOS</summary>
+                  <p class="field-note">In RecallOS AI &amp; Access, create a non-admin client for one domain with write policy None. Connect it here, then preview a digest from your chat profile.</p>
+                  <form id="recallos-form" autocomplete="off">
+                    <label for="recallos-origin">Hub address</label>
+                    <input id="recallos-origin" class="text-input" type="url" placeholder="http://127.0.0.1:8765" required maxlength="2048">
+                    <label for="recallos-domain">Domain ID</label>
+                    <input id="recallos-domain" class="text-input" placeholder="projects" required maxlength="64" spellcheck="false">
+                    <label for="recallos-token">Client token</label>
+                    <input id="recallos-token" class="text-input" type="password" autocomplete="off" required maxlength="128">
+                    <div class="setting-actions">
+                      <button class="button primary" type="submit">Connect</button>
+                      <button id="recallos-disconnect" class="button" type="button" hidden>Disconnect</button>
+                    </div>
+                  </form>
+                  <p id="recallos-connection-status" class="status-line" role="status"></p>
+                </details>
+                <div class="setting-row">
+                  <span class="setting-label">Organato<small>Read and update assignments from chat.</small></span>
+                  <a class="button" href="#/settings/newtab">Manage Organato</a>
+                </div>
+              </div>
+            </section>
             <div id="assistant-search-settings" data-native-helper>
               <section class="settings-section" aria-labelledby="assistant-search-heading" data-search-terms="web search news brave api key">
                 <h2 id="assistant-search-heading">Web search</h2>

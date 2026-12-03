@@ -57,6 +57,9 @@ const $ = (id) => document.getElementById(id);
 const fullChat = globalThis.location?.search === '?view=chat';
 const state = {
   profile: { name: '', context: '' },
+  recallOS: null,
+  recallOSPreview: null,
+  recallOSRequest: null,
   providers: [],
   discoveryPending: true,
   selection: null,
@@ -216,7 +219,7 @@ function supportsImageGeneration(selected = selectedModel()) {
 }
 
 function draftBrowserTask() {
-  if (research.size) return '';
+  if (state.recallOS || research.size) return '';
   if (state.browserTask === 'image' && !supportsImageGeneration()) return '';
   return state.browserTask ?? detectBrowserTask($('prompt').value, {
     allowSearch: !state.control && !state.attachments.length,
@@ -241,10 +244,14 @@ function updateControls() {
   $('file-input').disabled = running || state.readingFiles;
   document.querySelectorAll('.attachment-remove').forEach(button => { button.disabled = running || state.readingFiles; });
   research.setBusy(running);
-  $('control-toggle').disabled = running || !state.page || state.page.pdf || research.size > 0;
-  $('context-toggle').hidden = Boolean(task) || research.size > 0 || !state.page;
-  $('context-toggle').disabled = running || !state.page || research.size > 0;
-  $('browser-task-open').disabled = running;
+  $('recallos-draft').hidden = !state.recallOS;
+  $('recallos-preview').disabled = running || Boolean(state.recallOSRequest);
+  $('recallos-attach').disabled = running;
+  $('control-toggle').disabled = running || Boolean(state.recallOS) || !state.page || state.page.pdf || research.size > 0;
+  $('context-toggle').hidden = Boolean(state.recallOS || task) || research.size > 0 || !state.page;
+  $('context-toggle').disabled = running || Boolean(state.recallOS) || !state.page || research.size > 0;
+  $('browser-task-open').disabled = running || Boolean(state.recallOS);
+  $('research-open').disabled = running || Boolean(state.recallOS);
   $('open-chat-tab').hidden = fullChat || !chrome.tabs?.create;
   $('browser-task-image').hidden = !supportsImageGeneration();
   $('browser-task-clear').hidden = !task;
@@ -256,11 +263,11 @@ function updateControls() {
   $('sharing-label').textContent = state.page?.pdf ? 'PDF view' : state.control ? 'Page' : 'Page + screenshot';
   const share = !state.page ? 'unavailable' : state.control ? 'control' : state.includeContext ? 'shared' : 'off';
   $('context-hint').dataset.state = share;
-  $('context-hint').textContent = task ? task.sharing : !state.pageKnown ? 'Loading current page…' : research.size ? 'Text only · screenshots and control off' : ({ unavailable: 'Chat without sharing this tab', control: 'Page + browser control', shared: state.page?.pdf ? 'Visible PDF only' : 'Page + screenshot', off: 'Page not shared' })[share];
+  $('context-hint').textContent = state.recallOS ? 'Page sharing and tools are off for this message.' : task ? task.sharing : !state.pageKnown ? 'Loading current page…' : research.size ? 'Text only · screenshots and control off' : ({ unavailable: 'Chat without sharing this tab', control: 'Page + browser control', shared: state.page?.pdf ? 'Visible PDF only' : 'Page + screenshot', off: 'Page not shared' })[share];
   $('research-label').textContent = research.size ? `${research.size} ${research.size === 1 ? 'source' : 'sources'}` : 'Sources';
   $('research-open').dataset.active = String(research.size > 0);
   $('control-tip').textContent = state.page ? 'Click, type, scroll, and navigate in this tab.' : 'Available on ordinary web pages.';
-  $('prompt').placeholder = task?.placeholder ?? (research.size ? 'Compare, summarize, or ask about your sources…' : state.control ? 'Tell Breezer what to do in this tab…' : state.includeContext ? 'Ask about this page…' : 'Ask anything…');
+  $('prompt').placeholder = state.recallOS ? 'Ask about your RecallOS profile…' : task?.placeholder ?? (research.size ? 'Compare, summarize, or ask about your sources…' : state.control ? 'Tell Breezer what to do in this tab…' : state.includeContext ? 'Ask about this page…' : 'Ask anything…');
   const selected = selectedModel();
   if (!selected && !state.discoveryPending) $('prompt').placeholder = 'Draft a message…';
   renderWelcomeStatus(selected);
@@ -519,7 +526,7 @@ function setPage(page) {
 // Consent belongs to one tab. It lasts across replies until the user turns it off,
 // stops a reply, switches tabs, starts a new conversation, or control fails.
 function setControl(on) {
-  if (on && research.size) return;
+  if (on && (state.recallOS || research.size)) return;
   state.control = on && Boolean(state.page) && !state.page.pdf;
   state.controlTabId = state.control ? state.page.tabId : null;
   if (state.control) state.includeContext = true;
@@ -1023,7 +1030,8 @@ function revealPanel() {
 
 async function send(automatic = false) {
   if (state.running) return stop();
-  if (state.readingFiles || state.restoringLook) return;
+  if (state.readingFiles || state.restoringLook || (automatic && state.recallOS)) return;
+  const recallOS = state.recallOS;
   if (state.browserTask && research.size) {
     notify('Clear source tabs before sending a browser tools request.');
     return;
@@ -1041,8 +1049,8 @@ async function send(automatic = false) {
     finally { state.restoringLook = false; resizePrompt(); }
     return;
   }
-  const includeContext = !fullChat && !browserTask && !research.size && state.includeContext;
-  const control = !fullChat && !browserTask && !research.size && state.control;
+  const includeContext = !recallOS && !fullChat && !browserTask && !research.size && state.includeContext;
+  const control = !recallOS && !fullChat && !browserTask && !research.size && state.control;
   const tabId = state.page?.tabId;
   // Consent covers the page the chip shows, not whatever this tab loads next.
   const pageUrl = state.page?.url;
@@ -1079,7 +1087,7 @@ async function send(automatic = false) {
     const previous = state.messages.findLast(message => message.themeProposal)?.themeProposal;
     if (previous) history.push({ role: 'assistant', content: `Previous theme proposal (design data):\n${previous.name} ${previous.theme} ${previous.colorMode}\n${previous.image ? 'Uses an attached image as the background.\n' : ''}${previous.html || ''}` });
   }
-  const userMessage = { id, role: 'user', text, attachments: state.attachments, contextTitle: BROWSER_TASKS[browserTask]?.label ?? (research.size ? [...research.selected.values()].map((tab, index) => `[S${index + 1}] ${maskSecrets(tab.title)}`).join(' · ') : includeContext ? state.page?.title || 'Current page' : '') };
+  const userMessage = { id, role: 'user', text, attachments: state.attachments, contextTitle: recallOS ? `RecallOS profile (${recallOS.domain})` : BROWSER_TASKS[browserTask]?.label ?? (research.size ? [...research.selected.values()].map((tab, index) => `[S${index + 1}] ${maskSecrets(tab.title)}`).join(' · ') : includeContext ? state.page?.title || 'Current page' : '') };
   const assistantMessage = { id: assistantId, role: 'assistant', text: '' };
   appendMessage(userMessage);
   appendMessage(assistantMessage);
@@ -1090,6 +1098,7 @@ async function send(automatic = false) {
     message: state.messages.find((item) => item.id === assistantId),
   };
   state.attachments = [];
+  state.recallOS = null;
   renderAttachments();
   $('prompt').value = '';
   resizePrompt();
@@ -1101,7 +1110,7 @@ async function send(automatic = false) {
   // The question survives even if this page closes before the reply.
   saveConversation();
   let sources, pdfView;
-  if (research.size) {
+  if (research.size && !recallOS) {
     // Start before awaiting anything so native sees the user's send gesture.
     post({ type: 'research-begin', id, sources: [...research.selected.values()].map(tab => ({ tabId: tab.tabId, documentId: tab.documentId, expectedUrl: tab.url })) });
     const capture = research.capture();
@@ -1155,6 +1164,7 @@ async function send(automatic = false) {
     contextTitle: userMessage.contextTitle, includeContext, control,
     ...(includeContext || control ? { tabId, ...(pageUrl ? { pageUrl } : {}) } : {}),
     ...(browserTask ? { browserTask } : {}),
+    ...(recallOS ? { recallOS } : {}),
     ...(sources ? { researchSources: sources } : {}),
     ...(pdfView ? { pdfView } : {}),
   });
@@ -1202,6 +1212,7 @@ function restoreTurn({ id, user, text, browserTask, terminal, themeImage, stats 
 }
 
 function receive(message) {
+  if (message.type === 'recallos-preview-result') return acceptRecallOSPreview(message);
   if (message.type === 'turn-state') return restoreTurn(message);
   if (message.type === 'research-invalidated') { research.invalidate(message.tabId, message.reason, !state.running?.submitted); return; }
   if (message.type === 'status') {
@@ -1230,7 +1241,7 @@ function receive(message) {
     if (message.source === 'theme') {
       state.running.message.text = '';
       fail(reason, reason, completedId);
-    } else if (message.source === 'image') {
+    } else if (message.source === 'image' || message.source === 'recallos') {
       fail(reason, reason, completedId);
     } else {
       fail(reason, message.source === 'browser-control' ? 'Browser control stopped.' : providerFailureSummary(reason), completedId);
@@ -1470,6 +1481,7 @@ function startOver() {
   state.browserTask = null;
   state.fileGeneration++;
   state.attachments = [];
+  state.recallOS = null;
   renderAttachments();
   state.messages = [];
   firstShownMessage = 0;
@@ -1599,6 +1611,11 @@ document.addEventListener('keydown', (event) => {
 document.addEventListener('visibilitychange', () => {
   if (state.port) post({ type: 'visibility', visible: !document.hidden });
   if (document.hidden) {
+    if (state.recallOS || state.recallOSRequest || state.recallOSPreview) {
+      state.recallOS = null;
+      clearRecallOSPreview();
+      updateControls();
+    }
     if (state.running?.control) stop();
     setControl(false);
     research.clear(undefined, !state.running?.submitted);
@@ -1623,6 +1640,67 @@ $('profile-form').addEventListener('submit', async (event) => {
     applyProfile();
     $('profile-dialog').close();
   } catch { notify('Your context could not be saved. Please try again.'); }
+});
+
+$('recallos-profile').hidden = PLATFORM !== 'mac' || chrome.extension?.inIncognitoContext === true;
+
+function clearRecallOSPreview() {
+  state.recallOSRequest = state.recallOSPreview = null;
+  $('recallos-status').textContent = '';
+  $('recallos-excerpt').value = '';
+  $('recallos-excerpt').hidden = $('recallos-attach').hidden = true;
+}
+
+function acceptRecallOSPreview(message) {
+  if (message.id !== state.recallOSRequest || !$('profile-dialog').open) return;
+  state.recallOSRequest = null;
+  updateControls();
+  const preview = message.preview;
+  const status = $('recallos-status');
+  if (!message.ok) status.textContent = message.error;
+  else if (!preview) status.textContent = 'RecallOS is disconnected. Set up a read-only client first.';
+  else if (!preview.text) status.textContent = `There is no digest for ${preview.domain} at ${preview.origin}.`;
+  else {
+    state.recallOSPreview = preview;
+    status.textContent = `${preview.domain} at ${preview.origin}.${preview.truncated ? ' Showing the first 6,000 characters.' : ''} Attach this excerpt to share it with the selected provider on Send.`;
+    $('recallos-excerpt').value = preview.text;
+    $('recallos-excerpt').hidden = $('recallos-attach').hidden = false;
+  }
+}
+
+$('recallos-preview').addEventListener('click', event => {
+  if (!event.isTrusted || document.hidden) return;
+  keepNewTabDraft();
+  clearRecallOSPreview();
+  state.recallOSRequest = crypto.randomUUID();
+  $('recallos-status').textContent = 'Reading your RecallOS profile…';
+  updateControls();
+  if (!post({ type: 'recallos-preview', id: state.recallOSRequest })) {
+    state.recallOSRequest = null;
+    $('recallos-status').textContent = 'Reopen the assistant to connect to Breezer’s native helper.';
+    updateControls();
+  }
+});
+
+$('recallos-attach').addEventListener('click', event => {
+  if (!event.isTrusted || document.hidden || !state.recallOSPreview || state.running) return;
+  state.recallOS = state.recallOSPreview;
+  research.clear();
+  state.browserTask = null;
+  setControl(false);
+  $('profile-dialog').close();
+  updateControls();
+  $('prompt').focus();
+});
+
+$('profile-dialog').addEventListener('close', () => {
+  clearRecallOSPreview();
+  updateControls();
+});
+$('recallos-draft').addEventListener('click', () => {
+  state.recallOS = null;
+  updateControls();
+  $('prompt').focus();
 });
 
 // Settings and other windows can update the choice while this panel is open.
@@ -1801,6 +1879,8 @@ async function initialize() {
     state.port.onMessage.addListener(receive);
     state.port.onDisconnect.addListener(() => {
       state.port = null;
+      state.recallOS = null;
+      clearRecallOSPreview();
       notify('The assistant disconnected. Reopen it with ⌘ K to reconnect.');
       finish();
     });

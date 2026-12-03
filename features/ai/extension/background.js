@@ -782,6 +782,10 @@ export function installBackground(api) {
       throw new Error('Page sharing and browser control are available from the sidebar.');
     }
     const browserTask = message.browserTask;
+    if (message.recallOS !== undefined && (browserTask || message.includeContext || message.control
+        || message.researchSources !== undefined || message.pdfView !== undefined)) {
+      throw new Error('RecallOS profile messages require page sharing and tools to be off.');
+    }
     const pdfView = message.pdfView;
     if (pdfView !== undefined && (typeof pdfView !== 'string' || pdfView.length > 2 * 1024 * 1024
         || !/^data:image\/jpeg;base64,[a-zA-Z0-9+/]+={0,2}$/.test(pdfView)
@@ -887,6 +891,7 @@ export function installBackground(api) {
         ...(run.search ? {} : { attachments: message.attachments, history, profile }),
         ...(researchSources ? { researchSources } : {}),
         ...(browserTask ? { browserTask } : {}),
+        ...(message.recallOS !== undefined ? { recallOS: message.recallOS } : {}),
         context, includeContext: message.includeContext === true || run.control, control: run.control,
       });
       run.submitted = true;
@@ -969,6 +974,17 @@ export function installBackground(api) {
           if (fullChat) return;
           await panel.ready;
           panel.researchDraft = { id: message.id, selection: researchSelection(message.sources), invalidated: false };
+        } else if (message.type === 'recallos-preview') {
+          if (!panel.visible || api.extension?.inIncognitoContext || (sender.frameId != null && sender.frameId !== 0)
+              || typeof message.id !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(message.id)) return;
+          const request = { type: 'recallos-preview', id: message.id };
+          let reply;
+          try { reply = await api.runtime.sendNativeMessage(NATIVE_HOST, request); } catch { /* The helper may be unavailable. */ }
+          if (!panel.closed && panel.visible) {
+            post(port, reply?.type === 'recallos-preview-result' && reply.id === request.id ? reply : {
+              ...request, type: 'recallos-preview-result', ok: false, error: 'The Breezer native helper could not open the RecallOS connection.',
+            });
+          }
         } else if (message.type === 'chat') { await panel.ready; await sendChat(panel, message); }
         else if (message.type === 'visibility') {
           if (message.visible === true) { panel.metadataRevision++; panel.visible = true; }
