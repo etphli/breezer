@@ -460,12 +460,28 @@ h1 {
 .message-table .center { text-align: center; }
 .message-table .right { text-align: right; }
 
-.message-body h2,.message-body h3,.message-body h4 {
+.message-body :is(h2,h3,h4,h5,h6) {
   font-weight: 600;
   line-height: 1.4;
   letter-spacing: -.01em;
   margin: 20px 0 8px;
   font-size: 15px;
+}
+
+.message-body h2 { font-size: 1.5em; }
+.message-body h3 { font-size: 1.25em; }
+.message-body h4 { font-size: 1.1em; }
+.message-body :is(h5,h6) { font-size: 1em; }
+.message-body [data-reply-color="blue"] { --reply-color: light-dark(#21589a, #92c2ff); }
+.message-body [data-reply-color="green"] { --reply-color: light-dark(#22683e, #92deb0); }
+.message-body [data-reply-color="purple"] { --reply-color: light-dark(#724094, #d7a9f5); }
+.message-body [data-reply-color="amber"] { --reply-color: light-dark(#82530f, #f6ca79); }
+.message-body [data-reply-color="red"] { --reply-color: light-dark(#973745, #ffacb4); }
+.message-body [data-reply-color] { --accent: var(--reply-color); --accent-ink: var(--reply-color); --accent-soft: color-mix(in srgb, var(--reply-color) 14%, var(--raised)); }
+.message-body :is(h2,h3,h4)[data-reply-color], .reply-widget[data-reply-color] figcaption { color: var(--reply-color); }
+@media (prefers-reduced-motion: no-preference) {
+  .reply-photo-grid img.loaded { animation: thumbnail-in 180ms ease-out; }
+  @keyframes thumbnail-in { from { opacity: 0; } to { opacity: 1; } }
 }
 
 .message-body ul,.message-body ol {

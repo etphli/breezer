@@ -414,31 +414,22 @@ export function appendImageGallery(body, previews) {
   if (!images.length) return;
   const card = element('figure', undefined, 'reply-widget reply-gallery');
   card.append(element('figcaption', 'Images from Wikimedia Commons'));
-  const view = widgetButton(`Load ${images.length} ${images.length === 1 ? 'image' : 'images'}`);
   const grid = element('ul', undefined, 'reply-photo-grid');
-  const slots = [];
   for (const { title, url, page } of images) {
     const row = element('li');
-    slots.push({ row, title, url });
-    row.append(webLink(title, page.href));
+    const art = element('img');
+    art.alt = title;
+    art.decoding = 'async';
+    art.loading = 'lazy';
+    art.referrerPolicy = 'no-referrer';
+    const button = imagePreviewButton(card, art, title);
+    art.addEventListener('load', () => { art.classList.add('loaded'); }, { once: true });
+    art.addEventListener('error', () => button.replaceWith(element('p', 'Image unavailable.')), { once: true });
+    row.append(button, webLink(title, page.href));
     grid.append(row);
+    art.src = url.href;
   }
-  view.addEventListener('click', () => {
-    for (const { row, url, title } of slots) {
-      const art = element('img');
-      art.alt = title;
-      art.decoding = 'async';
-      art.loading = 'lazy';
-      art.referrerPolicy = 'no-referrer';
-      const button = imagePreviewButton(card, art, title);
-      art.addEventListener('error', () => button.replaceWith(element('p', 'Image unavailable.')), { once: true });
-      row.prepend(button);
-      art.src = url.href;
-    }
-    grid.querySelector('button')?.focus();
-    view.hidden = true;
-  }, { once: true });
-  card.append(view, grid);
+  card.append(grid);
   body.append(card);
 }
 
@@ -542,9 +533,19 @@ export function renderReplyWidget(source) {
   if (source.length > 12_000) return null;
   let data;
   try { data = JSON.parse(source); } catch { return null; }
-  if (!record(data) || !text(data.title, 100) || typeof data.type !== 'string' || !renderers.has(data.type)) return null;
+  if (!record(data) || !text(data.title, 100) || typeof data.type !== 'string') return null;
+  const color = ['blue', 'green', 'purple', 'amber', 'red'].includes(data.color) ? data.color : null;
+  if (data.type === 'heading') {
+    const tag = new Map([['title', 'h2'], ['section', 'h3'], ['subheading', 'h4']]).get(data.size);
+    if (!tag) return null;
+    const heading = element(tag, data.title);
+    if (color) heading.dataset.replyColor = color;
+    return heading;
+  }
+  if (!renderers.has(data.type)) return null;
   const card = element('figure', undefined, 'reply-widget');
   card.append(element('figcaption', data.title));
+  if (color) card.dataset.replyColor = color;
   return renderers.get(data.type)(card, data) ? card : null;
 }
 

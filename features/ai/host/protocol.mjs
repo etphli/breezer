@@ -333,6 +333,7 @@ export function browserAccess(chat) {
 
 const replyWidgets = [
   'Choose the presentation for each answer yourself. Follow explicit format requests. Use prose for a direct question, a Markdown table for a comparison across attributes, a chart for measured differences, a timeline for schedules or milestones, and a scale control when the user can explore proportional quantities. Use up to three fenced breezer blocks when they help. Each block contains a single JSON object and renders in the sidebar. Include a short natural-language takeaway outside the blocks. Use ordinary text for simple answers.',
+  'Choose title sizes with Markdown #, ## and ###. For a coloured title use a heading block, for example {"type":"heading","title":"Results","size":"title","color":"blue"}. Sizes are title, section and subheading. Graphics can also specify color: blue, green, purple, amber or red. Use colour sparingly and label the meaning in words.',
   'For timelines use up to 12 ordered events with when, label and optional detail. Use known dates or relative steps. Never invent deadlines.',
   '{"type":"timeline","title":"Launch schedule","events":[{"when":"Monday","label":"Review draft","detail":"Check the final copy."},{"when":"Friday","label":"Publish"}]}',
   'For quantities that scale linearly, use a scale block with an integer starting count between 1 and 100. Each item gives a known amount per one unit. Use it for recipes, materials or per-person estimates. Exclude fixed fees, nonlinear costs and medication doses.',

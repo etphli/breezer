@@ -177,8 +177,7 @@ queries. If broader results are unavailable, **Search the web** opens your
 default search engine and **Open in Bing News** opens the news query.
 You can still use an optional Brave Search API key under **Settings → Assistant**.
 
-Image search includes a Wikimedia Commons gallery. Choose **Load images** to
-contact Wikimedia's image servers, then click an image to enlarge it. Each
+Image search displays Wikimedia Commons thumbnails as the gallery comes into view. Click an image to enlarge it. Each
 result links to its file page with attribution and license details. [MediaWiki image API](https://www.mediawiki.org/wiki/API:Imageinfo).
 
 With Browser control enabled, the assistant can still search in the controlled tab.
@@ -212,4 +211,4 @@ Ordinary Codex and Claude chats can calculate arithmetic and look up the current
 
 ## Adaptive replies
 
-Breezer chooses how to present each answer. A schedule can appear as a timeline with expandable details. For quantities that scale together, such as ingredients per serving, a slider recalculates the displayed amounts inside the reply. Comparisons can use tables or charts, and simple questions can use plain text.
+Breezer chooses how to present each answer. It can size headings and colour titles, charts and diagrams with a palette that adapts to light and dark mode. A schedule can appear as a timeline with expandable details. For quantities that scale together, such as ingredients per serving, a slider recalculates the displayed amounts inside the reply. Comparisons can use tables or charts, and simple questions can use plain text.
