@@ -333,6 +333,19 @@ test('Tab turns on Ask with the draft kept, and never traps the keyboard', { ski
   } });
 });
 
+test('a fresh compact New Tab can add its first shortcut', { skip }, () => open({
+  view: { ...CONNECTED, topSites: [] },
+  run: async ({ page }) => {
+    const add = page.getByRole('button', { name: 'Add shortcut', exact: true });
+    await add.click();
+    const address = page.getByRole('combobox');
+    await address.fill('first.example');
+    await address.press('Enter');
+    await page.locator('#composer-sites a[href="https://first.example/"]').waitFor();
+    assert.equal(await add.evaluate(button => button === document.activeElement), true);
+  },
+}));
+
 test('compact shortcuts can be removed, undone and restored', { skip, timeout: 60_000 }, async () => {
   await open({ run: async ({ page }) => {
     const sites = page.locator('#composer-sites li');

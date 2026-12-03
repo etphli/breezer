@@ -746,6 +746,8 @@ a.item-title:hover { text-decoration-color: currentColor; }
 }
 .composer-site:hover { color: var(--ink); background: var(--hover); }
 .composer-site:focus-visible { outline-offset: 1px; border-radius: 9px; }
+.composer-site:not(.has-icon) img, .composer-site.has-icon .composer-initial { display: none; }
+.composer-add { anchor-name: --shortcut-add; border: 0; background: transparent; cursor: pointer; font-size: 20px; }
 .composer-site img { width: 18px; height: 18px; border-radius: 4px; }
 /* A 24px target around an 18px disc. Until it shows it lets its neighbour be clicked. */
 .composer-sites li { position: relative; }

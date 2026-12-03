@@ -14,7 +14,7 @@ async function newtab({ duringInitialFilter } = {}) {
   const node = id => {
     if (!nodes.has(id)) nodes.set(id, { hidden: false, dataset: {}, textContent: '', handlers: {},
       querySelectorAll: () => [], querySelector: () => null, contains: () => false, style: { setProperty() {} },
-      replaceChildren() { counters.replacements++; },
+      append() {}, replaceChildren() { counters.replacements++; },
       addEventListener(name, fn) { this.handlers[name] = fn; }, setAttribute() {}, removeAttribute() {}, focus() {} });
     return nodes.get(id);
   };

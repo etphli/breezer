@@ -146,7 +146,7 @@ test('New Tab defaults work alongside optional experiments', { skip, timeout: 12
       const { page, context, errors } = await openNewTab(browser, base, { experiments: ALL_ON, conversations: CHATS, colorScheme });
       await page.locator('#recent-chats-list .recent-chat').first().waitFor();
       assert.equal(await page.locator('.sites-nav').isHidden(), true);
-      assert.equal(await page.locator('#composer-sites li').count(), 8);
+      assert.equal(await page.locator('#composer-sites a').count(), 8);
       assert.deepEqual(await page.locator('.recent-chat-title').allInnerTexts(), ['Help me plan my history essay', 'Compare two laptops for school']);
       assert.deepEqual(await page.locator('.recent-chat-where').allInnerTexts(), ['This window', 'Other window']);
       const html = await page.evaluate(() => ({ ...document.documentElement.dataset }));

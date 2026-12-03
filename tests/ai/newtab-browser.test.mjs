@@ -48,7 +48,7 @@ async function startServer() {
 async function withPage(browser, base, options, fn) {
   const { viewport = { width: 1440, height: 900 }, colorScheme = 'light', reducedMotion = 'reduce', ...fixture } = options;
   const context = await browser.newContext({ viewport, colorScheme, reducedMotion, locale: 'en-US' });
-  await context.addInitScript(installFixture, { ...fixture, experiments: { newTabComposer: false } });
+  await context.addInitScript(installFixture, { experiments: { newTabComposer: false }, ...fixture });
   const page = await context.newPage();
   if (fixture.hang) await page.clock.install({ time: NOW });
   else await page.clock.setFixedTime(NOW);
@@ -70,8 +70,8 @@ test('a fresh New Tab shows cached icons while Organato and favicon requests are
   let browser;
   try {
     browser = await chromium.launch({ executablePath, headless: true });
-    await withPage(browser, base, { view: CONNECTED, hang: true }, async (page, context) => {
-      await page.locator('.site-icon.has-icon').first().waitFor({ timeout: 4000 });
+    await withPage(browser, base, { view: CONNECTED, hang: true, experiments: {} }, async (page, context) => {
+      await page.locator('#composer-sites .has-icon').first().waitFor({ timeout: 4000 });
       await page.waitForFunction(() => JSON.parse(localStorage.getItem('newtab.icons.v1'))?.length === 8);
       assert.equal(await page.locator('#organato').getAttribute('data-state'), 'loading');
       let iconRequests = 0;
@@ -79,7 +79,7 @@ test('a fresh New Tab shows cached icons while Organato and favicon requests are
       const next = await context.newPage();
       await next.clock.setFixedTime(NOW);
       await next.goto(`${base}/newtab.html`);
-      await next.waitForFunction(() => document.querySelectorAll('.site-icon.has-icon img[src^="data:image/png;base64,"]').length === 8);
+      await next.waitForFunction(() => document.querySelectorAll('#composer-sites .has-icon img[src^="data:image/png;base64,"]').length === 8);
       assert.equal(await next.locator('#organato').getAttribute('data-state'), 'loading');
       assert.equal(iconRequests, 0);
       assert.equal(await next.getByRole('link', { name: 'Mail', exact: true }).getAttribute('href'), SITES[0].url);
