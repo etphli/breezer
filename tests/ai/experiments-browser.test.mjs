@@ -116,7 +116,7 @@ async function openNewTab(browser, base, { experiments, conversations, chatTabs,
   return { page, context, errors };
 }
 
-test('New Tab experiments stay off by default and each one works once turned on', { skip, timeout: 120_000 }, async () => {
+test('New Tab defaults work alongside optional experiments', { skip, timeout: 120_000 }, async () => {
   await mkdir(evidence, { recursive: true });
   const server = await startServer();
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -126,17 +126,17 @@ test('New Tab experiments stay off by default and each one works once turned on'
     {
       const { page, context, errors } = await openNewTab(browser, base);
       const html = await page.evaluate(() => ({ ...document.documentElement.dataset }));
-      assert.equal(html.composer, undefined);
+      assert.equal(html.composer, 'on');
       assert.equal(html.personality, undefined);
       assert.equal(html.glass, 'solid');
       assert.equal(await page.locator('#composer').isVisible(), true);
-      assert.equal(await page.locator('#composer-modes').isHidden(), true);
+      assert.equal(await page.locator('#composer-modes').isVisible(), true);
       await page.waitForFunction(() => document.activeElement?.id === 'composer-input');
       await page.keyboard.type('local library hours');
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => fx.searches.length === 1);
       assert.deepEqual(await page.evaluate(() => fx.searches[0]), { text: 'local library hours', tabId: 7 });
-      assert.equal(await page.locator('.sites-nav').isVisible(), true);
+      assert.equal(await page.locator('#composer-sites').isVisible(), true);
       assert.deepEqual(errors, []);
       await context.close();
     }
@@ -146,7 +146,7 @@ test('New Tab experiments stay off by default and each one works once turned on'
       const { page, context, errors } = await openNewTab(browser, base, { experiments: ALL_ON, conversations: CHATS, colorScheme });
       await page.locator('#recent-chats-list .recent-chat').first().waitFor();
       assert.equal(await page.locator('.sites-nav').isHidden(), true);
-      assert.equal(await page.locator('#composer-sites li').count(), 8);
+      assert.equal(await page.locator('#composer-sites a').count(), 8);
       assert.deepEqual(await page.locator('.recent-chat-title').allInnerTexts(), ['Help me plan my history essay', 'Compare two laptops for school']);
       assert.deepEqual(await page.locator('.recent-chat-where').allInnerTexts(), ['This window', 'Other window']);
       const html = await page.evaluate(() => ({ ...document.documentElement.dataset }));
@@ -300,7 +300,7 @@ test('New Tab experiments stay off by default and each one works once turned on'
         });
         assert.ok(Math.abs(alpha - 255 * opacity / 100) <= 1);
       }
-      await live.page.evaluate(() => chrome.storage.local.set({ breezerExperiments: {} }));
+      await live.page.evaluate(() => chrome.storage.local.set({ breezerExperiments: { newTabComposer: false } }));
       await live.page.waitForFunction(() => !document.documentElement.dataset.composer && !document.documentElement.dataset.personality);
       assert.equal(await live.page.locator('.sites-nav').isVisible(), true);
       await live.context.close();
@@ -418,12 +418,14 @@ test('Settings > Experiments saves each toggle, gates native glass and personali
       const glassOpacity = page.getByRole('slider', { name: 'Glass opacity' });
       assert.equal(await toggles.count(), 6);
       assert.equal(await glassOpacity.isDisabled(), true);
-      for (const checked of await toggles.evaluateAll((nodes) => nodes.map((node) => node.checked))) assert.equal(checked, false);
-      assert.equal(await page.locator('#experiment-newTabRecentChats').isDisabled(), true);
+      assert.deepEqual(await toggles.evaluateAll(nodes => nodes.filter(node => node.checked).map(node => node.id)), ['experiment-newTabComposer', 'experiment-newTabRecentChats', 'experiment-newTabShortcuts']);
+      assert.equal(await page.locator('#experiment-newTabRecentChats').isDisabled(), false);
       assert.equal(await page.locator('[role="radio"][aria-checked="true"]', { hasText: 'Standard' }).count(), 1);
       assert.match(await page.locator('[data-experiment-row="glass"] small').innerText(), /Translucent window/);
       await page.screenshot({ path: join(evidence, 'settings-experiments-default.png'), fullPage: true });
 
+      await page.getByLabel('Search and ask box').uncheck();
+      await page.waitForFunction(() => fx.local.breezerExperiments?.newTabComposer === false);
       await page.getByLabel('Search and ask box').check();
       await page.waitForFunction(() => fx.local.breezerExperiments?.newTabComposer === true);
       await page.getByLabel('Recent conversations').check();
@@ -449,7 +451,7 @@ test('Settings > Experiments saves each toggle, gates native glass and personali
       assert.equal(await page.evaluate(() => fx.appearance.theme), 'mint');
 
       const saved = await record(page);
-      assert.deepEqual(saved, { version: 1, glass: true, glassOpacity: 100, sidebarSearch: true, newTabComposer: true, newTabRecentChats: true, newTabShortcuts: false, spaceDock: true, personality: 'off' });
+      assert.deepEqual(saved, { version: 1, glass: true, glassOpacity: 100, sidebarSearch: true, newTabComposer: true, newTabRecentChats: true, newTabShortcuts: true, spaceDock: true, personality: 'off' });
       await page.locator('#settings-search').fill('personality');
       await page.locator('#settings-results .result-title', { hasText: /^Style$/ }).waitFor();
       assert.deepEqual(errors, []);

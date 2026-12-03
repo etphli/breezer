@@ -103,7 +103,7 @@ test('every appearance control maps to a declared bridge field and renders the r
   for (const [field, value] of [['layout', 'top'], ['sidebarMode', 'autoHide'], ['colorMode', 'dark']]) {
     assert.equal(page.radio(field, value).getAttribute('aria-checked'), 'true', field);
   }
-  assert.equal(page.document.querySelector('#theme-swatches [data-value="dusk"]').getAttribute('aria-checked'), 'true');
+  assert.equal(page.document.querySelector('#theme-swatches [data-value="dusk"]'), null);
   for (const id of ['centered-address-bar', 'minimal-url', 'show-load-progress', 'frameless', 'always-show-top-bar']) {
     assert.equal(page.$(id).getAttribute('aria-checked'), 'false', id);
   }
@@ -134,10 +134,11 @@ test('switches, radios and swatches each write one field and persist the reporte
   userClick(page.radio('colorMode', 'dark'));
   await settle();
   assert.equal(page.bridge.native.colorMode, 'dark');
-  userClick(page.document.querySelector('#theme-swatches [data-value="rose"]'));
+  page.$('custom-theme-color').value = '#ab3456';
+  userClick(page.$('custom-theme-apply'));
   await settle();
-  assert.equal(page.bridge.native.theme, 'rose');
-  assert.equal(page.document.documentElement.dataset.tone, 'rose');
+  assert.equal(page.bridge.native.theme, '#ab3456');
+  assert.equal(page.document.documentElement.dataset.tone, '#ab3456');
   assert.ok(page.storage.local.data[APPEARANCE_REV_KEY], 'other documents are told to reload appearance');
 });
 
@@ -372,7 +373,8 @@ test('custom color saves through the native theme field and preset restores norm
   userClick(page.$('custom-theme-apply')); await settle();
   assert.deepEqual(page.sets().at(-1), { theme: '#123abc' });
   assert.equal(page.bridge.native.theme, '#123abc');
-  userClick(page.document.querySelector('#theme-swatches [data-value="rose"]')); await settle();
-  assert.equal(page.bridge.native.theme, 'rose');
+  page.$('custom-theme-color').value = '#ab3456';
+  userClick(page.$('custom-theme-apply')); await settle();
+  assert.equal(page.bridge.native.theme, '#ab3456');
   for (const value of ['#abc', '#00000000', 'url(evil)', '#12345g']) assert.throws(() => validateAppearancePatch({ theme: value }));
 });

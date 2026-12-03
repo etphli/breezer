@@ -24,10 +24,13 @@ function storage(initial = {}) {
   return { data, api: { storage: { local, onChanged: { addListener: (fn) => listeners.push(fn), removeListener() {} } } } };
 }
 
-test('every experiment defaults to off and damaged records read as off', () => {
+test('New Tab features default on and explicit preferences are preserved', () => {
   assert.deepEqual(normalizeExperiments(undefined), DEFAULT_EXPERIMENTS);
   assert.deepEqual(normalizeExperiments({ glass: 'yes', spaceDock: 1, personality: 'loud', extra: true }), DEFAULT_EXPERIMENTS);
-  for (const [key, value] of Object.entries(DEFAULT_EXPERIMENTS)) if (key !== 'version' && key !== 'glassOpacity') assert.ok(value === false || value === 'off', key);
+  for (const key of ['newTabComposer', 'newTabRecentChats', 'newTabShortcuts']) {
+    assert.equal(normalizeExperiments({})[key], true);
+    assert.equal(normalizeExperiments({ [key]: false })[key], false);
+  }
   assert.deepEqual(Object.keys(DEFAULT_EXPERIMENTS).sort(), ['glass', 'glassOpacity', 'newTabComposer', 'newTabRecentChats', 'newTabShortcuts', 'personality', 'sidebarSearch', 'spaceDock', 'version']);
 });
 

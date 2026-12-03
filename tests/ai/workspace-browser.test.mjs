@@ -94,7 +94,7 @@ test('sidebar releases unused route markup and reloads Settings and welcome inta
     await page.locator('#today [data-key="t:3"]').waitFor();
     assert.equal(await page.locator('#settings, #welcome').count(), 0);
     await page.evaluate(() => { location.hash = '#/settings/appearance'; });
-    await page.getByRole('radio', { name: 'Mint', exact: true }).waitFor();
+    await page.getByRole('radio', { name: /^Charcoal/ }).waitFor();
     assert.equal(await page.locator('#settings').isVisible(), true);
     await page.evaluate(() => { location.hash = '#/welcome'; });
     await page.locator('#welcome[data-ready="true"]').waitFor();
@@ -1113,7 +1113,7 @@ test('Arc-style sidebar and settings work against the chrome.* fixture', { skip 
     // Categories show one at a time, like the browser's own settings.
     const go = (page, name) => page.locator('#settings-categories').getByRole('link', { name, exact: true }).click();
     await go(settings, 'Appearance');
-    assert.equal(await settings.getByRole('radio', { name: 'Mint' }).getAttribute('aria-checked'), 'true');
+    assert.equal(await settings.getByRole('radio', { name: /^Charcoal/ }).getAttribute('aria-checked'), 'false');
     await go(settings, 'Layout');
     assert.equal(await settings.getByRole('radio', { name: 'Sidebar' }).getAttribute('aria-checked'), 'true');
     assert.equal(await settings.locator('[data-field="bookmarkBarMode"] [data-value="newTab"]').getAttribute('aria-checked'), 'true');
@@ -1147,12 +1147,9 @@ test('Arc-style sidebar and settings work against the chrome.* fixture', { skip 
       assert.equal(await settings.getByRole('radio', { name: label, exact: true }).getAttribute('aria-checked'), 'true');
     }
     await go(settings, 'Appearance');
-    await settings.getByRole('radio', { name: 'Dusk' }).click();
-    await settings.waitForFunction(() => document.documentElement.dataset.tone === 'dusk');
-    assert.deepEqual((await calls(settings)).at(-1), ['setAppearance', { theme: 'dusk' }]);
-    await settings.getByRole('radio', { name: 'Dusk' }).focus();
-    await settings.keyboard.press('ArrowRight');
-    await settings.waitForFunction(() => document.documentElement.dataset.tone === 'rose');
+    await settings.locator('#custom-theme-color').fill('#ab3456');
+    await settings.locator('#custom-theme-apply').click();
+    await settings.waitForFunction(() => window.fx.appearance.theme === '#ab3456');
     await go(settings, 'Layout');
     await settings.locator('[data-field="bookmarkBarMode"] [data-value="hidden"]').click();
     await settings.waitForFunction(() => window.fx.appearance.bookmarkBarMode === 'hidden');
@@ -1166,8 +1163,7 @@ test('Arc-style sidebar and settings work against the chrome.* fixture', { skip 
     await settings.getByRole('button', { name: 'Add space' }).click();
     await settings.waitForFunction(() => window.fx.local['workspace.v1'].spaces.length === 3);
     await go(settings, 'Appearance');
-    await settings.getByRole('radio', { name: 'Mint' }).click();
-    await settings.waitForFunction(() => document.documentElement.dataset.tone === 'mint');
+
     await settings.getByRole('slider', { name: 'Sidebar font size' }).fill('18');
     await settings.waitForFunction(() => window.fx.appearance.sidebarFontSize === 18);
     await go(settings, 'Layout');
@@ -1191,9 +1187,10 @@ test('Arc-style sidebar and settings work against the chrome.* fixture', { skip 
     // A rejected change is reported and the control keeps the browser's value.
     const failing = await newPage({ bridge: true, bridgeFails: true }, { width: 900, height: 900 });
     await failing.goto(`${base}/workspace.html#/settings/appearance`);
-    await failing.getByRole('radio', { name: 'Tide' }).click();
+    await failing.locator('#custom-theme-color').fill('#ab3456');
+    await failing.locator('#custom-theme-apply').click();
     await failing.getByText(/Couldn’t change the theme\. Rejected by the browser\./).waitFor();
-    assert.equal(await failing.getByRole('radio', { name: 'Mint' }).getAttribute('aria-checked'), 'true');
+    assert.equal(await failing.getByRole('radio', { name: /^Charcoal/ }).getAttribute('aria-checked'), 'false');
     assert.equal(await failing.evaluate(() => document.documentElement.dataset.tone), 'mint');
     await failing.getByRole('slider', { name: 'Sidebar font size' }).fill('18');
     await failing.locator('#typography-error').getByText(/Rejected by the browser/).waitFor();
@@ -1212,7 +1209,7 @@ test('Arc-style sidebar and settings work against the chrome.* fixture', { skip 
     assert.equal(await missing.locator('#sidebar-font-size').isDisabled(), true);
     assert.equal(await missing.locator('#frameless').getAttribute('aria-disabled'), 'true');
     await go(missing, 'Appearance');
-    await missing.getByRole('radio', { name: 'Dusk' }).click({ force: true });
+    await missing.getByRole('radio', { name: /^Charcoal/ }).click({ force: true });
     assert.equal(await missing.evaluate(() => document.documentElement.dataset.tone), 'mint');
     await go(missing, 'General');
     assert.equal(await missing.getByRole('radio', { name: 'At bottom' }).getAttribute('aria-disabled'), null, 'store-backed tab settings still work');

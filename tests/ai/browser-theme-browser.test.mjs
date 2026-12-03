@@ -145,11 +145,13 @@ test('theme proposal cards apply, restore and paint sandboxed artwork on the new
 
     // The open new tab follows the apply and keeps content above the art.
     await tab.waitForSelector('html[data-artwork="on"] iframe.theme-artwork');
+    await tab.locator('#composer-sites a').first().waitFor();
     const layering = await tab.evaluate(() => {
       const frame = document.querySelector('iframe.theme-artwork');
-      const sites = document.querySelector('.site-link').getBoundingClientRect();
+      const shortcut = document.querySelector('#composer-sites a');
+      const sites = shortcut.getBoundingClientRect();
       const hit = document.elementFromPoint(sites.x + sites.width / 2, sites.y + sites.height / 2);
-      return { first: document.body.firstElementChild === frame, hit: Boolean(hit?.closest('.site-link')), sandbox: frame.getAttribute('sandbox') };
+      return { first: document.body.firstElementChild === frame, hit: shortcut.contains(hit), sandbox: frame.getAttribute('sandbox') };
     });
     assert.deepEqual(layering, { first: true, hit: true, sandbox: '' });
     await tab.waitForTimeout(400);
@@ -395,18 +397,20 @@ test('a pasted image paints crisply behind the artwork in the preview and the ne
     const check = async () => {
       await tab.waitForSelector('html[data-artwork="on"][data-theme-image="on"] img.theme-image');
       await tab.waitForFunction(() => document.querySelector('img.theme-image').complete);
+      await tab.locator('#composer-sites a').first().waitFor();
       return tab.evaluate(() => {
         const picture = document.querySelector('img.theme-image');
         const frame = document.querySelector('iframe.theme-artwork');
         const style = getComputedStyle(picture);
         const box = picture.getBoundingClientRect();
-        const sites = document.querySelector('.site-link').getBoundingClientRect();
+        const shortcut = document.querySelector('#composer-sites a');
+        const sites = shortcut.getBoundingClientRect();
         const hit = document.elementFromPoint(sites.x + sites.width / 2, sites.y + sites.height / 2);
         return {
           order: [...document.body.children].slice(0, 2).map((node) => node.className),
           natural: [picture.naturalWidth, picture.naturalHeight], box: [box.width, box.height],
           filter: style.filter, transform: style.transform, fit: style.objectFit, pointer: style.pointerEvents,
-          src: picture.src.slice(0, 23), sandbox: frame.getAttribute('sandbox'), hit: Boolean(hit?.closest('.site-link')),
+          src: picture.src.slice(0, 23), sandbox: frame.getAttribute('sandbox'), hit: shortcut.contains(hit),
         };
       });
     };

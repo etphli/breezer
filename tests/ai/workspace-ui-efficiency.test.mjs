@@ -14,7 +14,7 @@ async function newtab({ duringInitialFilter } = {}) {
   const node = id => {
     if (!nodes.has(id)) nodes.set(id, { hidden: false, dataset: {}, textContent: '', handlers: {},
       querySelectorAll: () => [], querySelector: () => null, contains: () => false, style: { setProperty() {} },
-      replaceChildren() { counters.replacements++; },
+      append() {}, replaceChildren() { counters.replacements++; },
       addEventListener(name, fn) { this.handlers[name] = fn; }, setAttribute() {}, removeAttribute() {}, focus() {} });
     return nodes.get(id);
   };
@@ -54,6 +54,7 @@ requestView = async () => ({ topSites: Array.from({length:8},(_,i)=>({url:'https
 renderToday=()=>{}; renderPlaceholders=()=>{}; renderSites=(_api,_root,sites)=>{counters.sites++;counters.shown=sites.length}; renderOrganato=()=>{counters.organato++};
 globalThis.run=()=>startNewTab({api,root});`;
   vm.runInContext(loaded, context);
+  context.document = { createElement: () => ({ setAttribute() {}, append() {} }) };
   await context.run();
   counters.storageReads = counters.loads = counters.filters = counters.sites = counters.organato = counters.replacements = 0;
   counters.limits.length = 0;

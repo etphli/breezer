@@ -152,13 +152,15 @@ test('typing shows the address bar’s suggestions and Enter opens its default m
   },
 }));
 
-test('Charcoal autocomplete stays above Organato and the overlapping rows can be clicked', { skip, timeout: 60_000 }, () => open({
+test('Glossy glass autocomplete stays above shortcuts and Organato in Charcoal', { skip, timeout: 60_000 }, () => open({
   colorScheme: 'dark',
   view: CONNECTED,
+  experiments: { newTabComposer: true, newTabShortcuts: true, glass: true },
   look: { preset: 'charcoal', theme: '#2e2f33' },
   run: async ({ page, list, rows }) => {
-    await page.locator('html[data-look="charcoal"][data-scheme="dark"]').waitFor({ state: 'attached' });
+    await page.locator('html[data-look="charcoal"][data-scheme="dark"][data-glass="glass"]').waitFor({ state: 'attached' });
     await page.locator('#organato[data-state="ready"]').waitFor();
+    assert.match(await page.locator('.composer-box').evaluate(form => getComputedStyle(form).backdropFilter), /blur\(/);
     const sheet = page.locator('.sheet');
     const before = await sheet.boundingBox();
     await page.evaluate(() => {
@@ -167,6 +169,11 @@ test('Charcoal autocomplete stays above Organato and the overlapping rows can be
     await page.keyboard.type('te');
     const last = rows.nth(7);
     await last.waitFor();
+    const shortcut = page.locator('#composer-sites a').first();
+    assert.equal(await shortcut.evaluate(link => {
+      const rect = link.getBoundingClientRect();
+      return !!document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.closest('[role="option"]');
+    }), true, 'Suggestions receive clicks above the site shortcuts');
     assert.deepEqual(await sheet.boundingBox(), before, 'Opening suggestions keeps the agenda in place');
 
     await mkdir(evidence, { recursive: true });
@@ -317,7 +324,7 @@ test('Tab turns on Ask with the draft kept, and never traps the keyboard', { ski
     assert.equal(await mode(), 'ask');
     assert.equal(await input.inputValue(), 'example question');
   } });
-  await open({ experiments: {}, run: async ({ page }) => {
+  await open({ experiments: { newTabComposer: false }, run: async ({ page }) => {
     await page.keyboard.type('exa');
     await page.keyboard.press('Tab');
     assert.notEqual(await page.evaluate(() => document.activeElement.id), 'composer-input', 'Without Ask, Tab moves on');
@@ -325,6 +332,22 @@ test('Tab turns on Ask with the draft kept, and never traps the keyboard', { ski
     assert.equal(await page.locator('#composer-suggestions').isHidden(), true);
   } });
 });
+
+test('a fresh compact New Tab can add its first shortcut', { skip }, () => open({
+  viewport: { width: 375, height: 820 },
+  view: { ...CONNECTED, topSites: [] },
+  run: async ({ page }) => {
+    const add = page.getByRole('button', { name: 'Add shortcut', exact: true });
+    await add.click();
+    const dialog = await page.locator('#shortcut-add').boundingBox();
+    assert.ok(dialog.x >= 0 && dialog.x + dialog.width <= 375, 'The entire shortcut dialog fits the viewport');
+    const address = page.getByRole('combobox');
+    await address.fill('first.example');
+    await address.press('Enter');
+    await page.locator('#composer-sites a[href="https://first.example/"]').waitFor();
+    assert.equal(await add.evaluate(button => button === document.activeElement), true);
+  },
+}));
 
 test('compact shortcuts can be removed, undone and restored', { skip, timeout: 60_000 }, async () => {
   await open({ run: async ({ page }) => {
@@ -377,7 +400,7 @@ test('compact shortcuts can be removed, undone and restored', { skip, timeout: 6
     await page.waitForFunction(() => document.querySelector('#composer-sites').hidden);
     assert.equal(await page.getByRole('button', { name: 'Restore shortcuts' }).isHidden(), true);
   } });
-  await open({ experiments: {}, run: async ({ page }) => {
+  await open({ experiments: { newTabComposer: false }, run: async ({ page }) => {
     const add = page.locator('.site-add-button');
     await add.click({ button: 'right' });
     assert.equal(await page.getByRole('menuitem').count(), 0, 'Add shortcut is not a removable site');
@@ -393,7 +416,7 @@ test('suggestions fit narrow and short windows in both layouts', { skip, timeout
   for (const [name, options] of Object.entries({
     narrow: { viewport: { width: 390, height: 640 }, colorScheme: 'dark' },
     short: { viewport: { width: 900, height: 420 } },
-    dated: { experiments: {} },
+    dated: { experiments: { newTabComposer: false } },
   })) {
     await open({ ...options, run: async ({ page, list, rows }) => {
       await page.keyboard.type('exa');

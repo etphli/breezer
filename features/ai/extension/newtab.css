@@ -417,7 +417,7 @@ a.item-title:hover { text-decoration-color: currentColor; }
 .site-add-button { width: 100%; border: 0; background: transparent; cursor: pointer; anchor-name: --shortcut-add; }
 .site-add .site-icon { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 68%, transparent); color: var(--ink); font-size: 25px; font-weight: 400; }
 .site-add-button:hover .site-icon { color: var(--accent); background: var(--hover); }
-.shortcut-add { position-anchor: --shortcut-add; inset: auto; top: anchor(bottom); left: anchor(left); position-try-fallbacks: flip-inline, flip-block; margin: 6px 0; width: min(340px, calc(100vw - 32px)); padding: 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--raised); box-shadow: 0 1px 2px rgb(0 0 0 / 0.1), 0 10px 24px -10px rgb(0 0 0 / 0.28); }
+.shortcut-add { position-anchor: --shortcut-add; inset: auto; top: anchor(bottom); left: clamp(16px, anchor(left), calc(100vw - var(--dialog-width) - 16px)); position-try-fallbacks: flip-block; margin: 6px 0; --dialog-width: min(340px, calc(100vw - 32px)); width: var(--dialog-width); padding: 14px; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); background: var(--raised); box-shadow: 0 1px 2px rgb(0 0 0 / 0.1), 0 10px 24px -10px rgb(0 0 0 / 0.28); }
 .shortcut-add h2 { margin: 0 0 10px; font: 400 18px var(--serif); }
 .shortcut-add input { width: 100%; height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas); color: var(--ink); font: inherit; font-size: 14px; }
 .shortcut-add input[aria-invalid="true"] { border-color: var(--danger); }
@@ -527,6 +527,8 @@ a.item-title:hover { text-decoration-color: currentColor; }
 }
 :root[data-composer="on"] .sky:has(+ .sheet:not([hidden])) { min-height: 0; }
 :root[data-composer="on"] .sites-nav { display: none; }
+
+:root[data-layout-pending] :is(.sky, .sheet) { visibility: hidden; }
 
 /* The date stays the page's heading for assistive tech but leaves the view. */
 :root[data-composer="on"] .today {
@@ -686,6 +688,8 @@ a.item-title:hover { text-decoration-color: currentColor; }
 
 /* Raise the header above the Organato sheet while suggestions are open. */
 .composer-box { position: relative; }
+/* The glass filter contains the dropdown in the form’s stacking context. */
+.composer-box:has(.composer-suggestions:not([hidden])) { z-index: 2; }
 .sky:has(.composer-suggestions:not([hidden])) { position: relative; z-index: 3; }
 .composer-suggestions {
   position: absolute;
@@ -744,6 +748,8 @@ a.item-title:hover { text-decoration-color: currentColor; }
 }
 .composer-site:hover { color: var(--ink); background: var(--hover); }
 .composer-site:focus-visible { outline-offset: 1px; border-radius: 9px; }
+.composer-site:not(.has-icon) img, .composer-site.has-icon .composer-initial { display: none; }
+.composer-add { anchor-name: --shortcut-add; border: 0; background: transparent; cursor: pointer; font-size: 20px; }
 .composer-site img { width: 18px; height: 18px; border-radius: 4px; }
 /* A 24px target around an 18px disc. Until it shows it lets its neighbour be clicked. */
 .composer-sites li { position: relative; }

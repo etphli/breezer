@@ -48,7 +48,7 @@ async function startServer() {
 async function withPage(browser, base, options, fn) {
   const { viewport = { width: 1440, height: 900 }, colorScheme = 'light', reducedMotion = 'reduce', ...fixture } = options;
   const context = await browser.newContext({ viewport, colorScheme, reducedMotion, locale: 'en-US' });
-  await context.addInitScript(installFixture, fixture);
+  await context.addInitScript(installFixture, { experiments: { newTabComposer: false }, ...fixture });
   const page = await context.newPage();
   if (fixture.hang) await page.clock.install({ time: NOW });
   else await page.clock.setFixedTime(NOW);
@@ -70,8 +70,8 @@ test('a fresh New Tab shows cached icons while Organato and favicon requests are
   let browser;
   try {
     browser = await chromium.launch({ executablePath, headless: true });
-    await withPage(browser, base, { view: CONNECTED, hang: true }, async (page, context) => {
-      await page.locator('.site-icon.has-icon').first().waitFor({ timeout: 4000 });
+    await withPage(browser, base, { view: CONNECTED, hang: true, experiments: {} }, async (page, context) => {
+      await page.locator('#composer-sites .has-icon').first().waitFor({ timeout: 4000 });
       await page.waitForFunction(() => JSON.parse(localStorage.getItem('newtab.icons.v1'))?.length === 8);
       assert.equal(await page.locator('#organato').getAttribute('data-state'), 'loading');
       let iconRequests = 0;
@@ -79,11 +79,50 @@ test('a fresh New Tab shows cached icons while Organato and favicon requests are
       const next = await context.newPage();
       await next.clock.setFixedTime(NOW);
       await next.goto(`${base}/newtab.html`);
-      await next.waitForFunction(() => document.querySelectorAll('.site-icon.has-icon img[src^="data:image/png;base64,"]').length === 8);
+      await next.waitForFunction(() => document.querySelectorAll('#composer-sites .has-icon img[src^="data:image/png;base64,"]').length === 8);
       assert.equal(await next.locator('#organato').getAttribute('data-state'), 'loading');
       assert.equal(iconRequests, 0);
       assert.equal(await next.getByRole('link', { name: 'Mail', exact: true }).getAttribute('href'), SITES[0].url);
     });
+  } finally {
+    try { await browser?.close(); } finally { await new Promise(done => server.close(done)); }
+  }
+});
+
+test('first paint uses the compact default and resolves ambiguous legacy layouts before showing them', { skip }, async () => {
+  const server = await startServer();
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath, headless: true });
+    for (const scenario of ['fresh', 'legacy-default', 'legacy-opt-out']) {
+      const page = await browser.newPage();
+      await page.addInitScript(installFixture, {
+        view: CONNECTED, experiments: scenario === 'legacy-opt-out' ? { newTabComposer: false } : {},
+      });
+      if (scenario !== 'fresh') await page.addInitScript(() => {
+        localStorage.setItem('breezer.newtab.experiments', JSON.stringify({ composer: false }));
+      });
+      let resume;
+      const moduleReady = new Promise(resolve => { resume = resolve; });
+      await page.route('**/newtab.js', async route => { await moduleReady; await route.continue(); });
+      const composer = page.locator('#composer-form');
+      let first;
+      try {
+        await page.goto(`http://127.0.0.1:${server.address().port}/newtab.html`, { waitUntil: 'commit' });
+        await composer.waitFor({ state: 'attached' });
+        if (scenario === 'fresh') {
+          assert.equal(await page.locator('html').getAttribute('data-composer'), 'on');
+          first = await composer.boundingBox();
+        } else {
+          assert.equal(await composer.isVisible(), false, 'No stale layout is painted on upgrade');
+        }
+      } finally { resume(); }
+      await page.waitForSelector('html[data-loaded="true"]');
+      assert.equal(await composer.isVisible(), true);
+      assert.equal(await page.locator('html').getAttribute('data-composer'), scenario === 'legacy-opt-out' ? null : 'on');
+      if (first) assert.equal((await composer.boundingBox()).y, first.y);
+      await page.close();
+    }
   } finally {
     try { await browser?.close(); } finally { await new Promise(done => server.close(done)); }
   }
@@ -110,8 +149,9 @@ test('the Organato box stays in place while a burst of New Tabs loads', { skip }
         let resume;
         const moduleReady = new Promise(resolve => { resume = resolve; });
         await context.route('**/newtab.js', async route => { await moduleReady; await route.continue(); });
-        await context.addInitScript(installFixture, { view: CONNECTED, siteCases });
+        await context.addInitScript(installFixture, { experiments: { newTabComposer: false }, view: CONNECTED, siteCases });
         await context.addInitScript(() => {
+          localStorage.setItem('breezer.newtab.experiments', JSON.stringify({ version: 2, composer: false }));
           window.sheetTops = {};
           new MutationObserver(() => {
             const sheet = document.querySelector('.sheet');
@@ -158,6 +198,7 @@ test('parallel New Tabs merge icons and refresh retries a shortcut that used Chr
     const context = await browser.newContext();
     const missing = { title: 'New site', url: 'https://new-site.example/' };
     await context.addInitScript(installFixture, {
+      experiments: { newTabComposer: false },
       view: CONNECTED, siteCases: { first: [SITES[0], missing], second: [SITES[1]] },
     });
     let ready, started = 0, known = false;

@@ -787,7 +787,6 @@ input[type="range"] { width: 220px; accent-color: var(--accent); }
 .swatches:has(.swatch-look) { grid-template-columns: repeat(12, minmax(0, 1fr)); }
 .swatches:has(.swatch-look) > .swatch { grid-column: span 4; }
 .swatches:has(.swatch-look) > .swatch-look { grid-column: span 6; }
-.looks-note { grid-column: 1 / -1; margin: 6px 0 -6px; color: var(--muted); font-size: 12.5px; }
 .swatch-look .swatch-name { display: block; }
 .swatch-about { display: block; margin-top: -4px; padding-left: 2px; color: var(--muted); font-size: 12px; line-height: 1.35; }
 .swatches[aria-busy="true"] .swatch-look { cursor: progress; }

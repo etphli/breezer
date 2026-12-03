@@ -259,6 +259,7 @@ try {
       today: [...document.querySelectorAll('#today > [data-key^="t:"]')].filter(live).map(node => ({ id: Number(node.dataset.key.slice(2)), title: text(node), active: node.classList.contains('active') })),
       pinned: [...document.querySelectorAll('#pinned [data-kind="entry"]')].filter(live).map(node => ({ key: node.dataset.key, title: text(node), asleep: node.classList.contains('asleep'), active: node.classList.contains('active') })),
       tone: document.documentElement.dataset.tone,
+      customSeed: document.documentElement.style.getPropertyValue('--custom-seed'),
       scheme: document.documentElement.dataset.scheme,
       width: innerWidth,
       height: innerHeight,
@@ -491,8 +492,8 @@ try {
   const settingsTab = await waitFor('settings tab', async () => (await windowTabs(windowA)).find(tab => (tab.url || tab.pendingUrl) === settingsUrl));
   assert.ok(settingsTab.id >= 0 && settingsTab.windowId === windowA);
   const settings = await waitFor('settings page in Playwright', () => context.pages().find(page => page.url() === settingsUrl));
-  await settings.locator('#theme-swatches [data-value="dusk"]').waitFor();
-  await waitFor('settings controls enabled', () => settings.evaluate(() => document.querySelector('#theme-swatches [data-value="dusk"]').getAttribute('aria-disabled') === 'false'));
+  await settings.locator('#theme-swatches [data-value="look:charcoal"]').waitFor();
+  await waitFor('settings controls enabled', () => settings.evaluate(() => document.querySelector('#theme-swatches [data-value="look:charcoal"]').getAttribute('aria-disabled') === 'false'));
   assert.equal(await settings.locator('#bridge-note').isHidden(), true, 'Settings reports the native bridge as unavailable.');
   pass('settingsTab', `Settings opened as ordinary tab ${settingsTab.id} in window ${windowA}`);
 
@@ -541,11 +542,13 @@ try {
     await waitFor(`${field}=${value} via native getAppearance`, async () => (await appearance())[field] === value);
     await waitFor(`${selector} reflects ${value}`, () => settings.evaluate(sel => document.querySelector(sel).getAttribute('aria-checked') === 'true', selector));
   }
-  for (const theme of ['dusk', 'pollen']) {
-    await choose(`#theme-swatches [data-value="${theme}"]`, 'theme', theme);
-    for (const [host, label] of [[hostA, 'A'], [hostB, 'B']]) await waitFor(`host ${label} tone ${theme}`, async () => (await host.evaluate(snapshotExpression)).tone === theme);
+  for (const theme of ['#564565', '#83955c']) {
+    await settings.locator('#custom-theme-color').fill(theme);
+    await settings.locator('#custom-theme-apply').click();
+    await waitFor('custom theme applied', async () => (await appearance()).theme === theme);
+    for (const [host, label] of [[hostA, 'A'], [hostB, 'B']]) await waitFor(`host ${label} tone ${theme}`, async () => (await host.evaluate(snapshotExpression)).customSeed === theme);
   }
-  pass('themeRoundTrip', 'swatch clicks round-trip through native getAppearance and reach both hosted sidebars');
+  pass('themeRoundTrip', 'custom colors round-trip through native getAppearance and reach both hosted sidebars');
   for (const mode of ['dark', 'light']) {
     await choose(`.segmented[data-field="colorMode"] [data-value="${mode}"]`, 'colorMode', mode);
     for (const [host, label] of [[hostA, 'A'], [hostB, 'B']]) await waitFor(`host ${label} scheme ${mode}`, async () => (await host.evaluate(snapshotExpression)).scheme === mode);

@@ -56,7 +56,10 @@ try {
   assert.equal(restored.nativeDefaultTheme, original.nativeDefaultTheme);
   assert.equal(restored.colorMode, original.colorMode);
   await select('look:lune', THEME_LOOKS.lune.seed, original.colorMode);
-  await select('rose', 'rose', original.colorMode);
+  await settings.locator('#custom-theme-color').fill('#ab3456');
+  await settings.locator('#custom-theme-apply').click();
+  await settings.waitForFunction(async () => (await chrome.breezerPrivate.getAppearance()).theme === '#ab3456');
+  assert.equal((await appearance()).colorMode, original.colorMode);
   console.log('PASS: all eight packaged Looks, Cancel, and a plain color after a Look preserve the color mode.');
 } finally {
   try { await context?.close(); } finally { await rm(profile, { recursive: true, force: true }); }

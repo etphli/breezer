@@ -225,7 +225,7 @@ export function installFixture({ seed, bridge, bridgeFails, favicon = false, spl
   };
   if (bridge) {
     const fields = {
-      layout: (v) => ['sidebar', 'top'].includes(v), theme: (v) => ['mint', 'tide', 'dusk', 'rose', 'pollen', 'graphite'].includes(v),
+      layout: (v) => ['sidebar', 'top'].includes(v), theme: (v) => ['mint', 'tide', 'dusk', 'rose', 'pollen', 'graphite'].includes(v) || /^#[a-f0-9]{6}$/i.test(v),
       sidebarMode: (v) => ['expanded', 'compact', 'autoHide'].includes(v),
       bookmarkBarMode: (v) => ['newTab', 'always', 'hidden'].includes(v), colorMode: (v) => ['system', 'light', 'dark'].includes(v), showBookmarks: (v) => typeof v === 'boolean',
       sidebarWidth: (v) => Number.isInteger(v) && v >= 200 && v <= 360,

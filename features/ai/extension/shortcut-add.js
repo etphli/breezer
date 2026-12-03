@@ -8,7 +8,7 @@ export function installShortcutAdder({ api, root, preferences, update }) {
   const status = root.getElementById('shortcut-status');
   const submit = form.querySelector('[type=submit]');
   let tabs = [], shown = [], active = -1, saving = false, revision = 0;
-  const focusTile = () => root.querySelector('.site-add-button')?.focus();
+  const focusTile = () => root.querySelector('.composer-add, .site-add-button')?.focus();
   const paint = () => {
     const query = input.value.trim().toLowerCase();
     shown = tabs.filter(tab => `${tab.title} ${tab.url}`.toLowerCase().includes(query));

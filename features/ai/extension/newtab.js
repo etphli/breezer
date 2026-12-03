@@ -281,13 +281,7 @@ function createFaviconCache(api) {
   };
 }
 
-function siteTile(api, site, favicons, retryIcons) {
-  const item = el('li', 'site');
-  const link = el('a', 'site-link', { href: site.url, title: `${site.title}\n${site.url}` });
-  const icon = el('span', 'site-icon', { 'aria-hidden': 'true' });
-  const monogram = el('span', 'site-monogram');
-  monogram.textContent = [...site.title.replace(/[^\p{L}\p{N}]/gu, '')].slice(0, 2).join('').toUpperCase() || '?';
-  icon.append(monogram);
+function appendSiteFavicon(api, site, icon, favicons, retryIcons) {
   const src = faviconUrl(api, site.url, retryIcons);
   if (src) {
     const img = el('img', '', { alt: '', width: '28', height: '28', decoding: 'sync' });
@@ -304,6 +298,16 @@ function siteTile(api, site, favicons, retryIcons) {
     if (cached && img.complete && img.naturalWidth) icon.classList.add('has-icon');
     icon.append(img);
   }
+}
+
+function siteTile(api, site, favicons, retryIcons) {
+  const item = el('li', 'site');
+  const link = el('a', 'site-link', { href: site.url, title: `${site.title}\n${site.url}` });
+  const icon = el('span', 'site-icon', { 'aria-hidden': 'true' });
+  const monogram = el('span', 'site-monogram');
+  monogram.textContent = [...site.title.replace(/[^\p{L}\p{N}]/gu, '')].slice(0, 2).join('').toUpperCase() || '?';
+  icon.append(monogram);
+  appendSiteFavicon(api, site, icon, favicons, retryIcons);
   const name = el('span', 'site-name');
   name.textContent = site.title;
   const host = new URL(site.url).hostname.replace(/^www\./, '');
@@ -748,7 +752,7 @@ function applyExperimentLayout(root, { composer, glass, glassOpacity, personalit
     ? `${glassOpacity}%` : '66%');
 }
 
-export function startNewTabExperiments({ api = globalThis.chrome, root = document, win = globalThis } = {}) {
+export function startNewTabExperiments({ api = globalThis.chrome, root = document, win = globalThis, favicons } = {}) {
   const composer = root.getElementById('composer');
   const box = root.getElementById('composer-form');
   const input = root.getElementById('composer-input');
@@ -775,7 +779,7 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
   let mirror = {};
   try { mirror = JSON.parse(storageGet(EXPERIMENT_MIRROR_KEY) || '{}') || {}; } catch { mirror = {}; }
   const layout = () => {
-    const on = experiments ?? { newTabComposer: mirror.composer === true, glass: mirror.glass === true, glassOpacity: mirror.glassOpacity, personality: mirror.personality };
+    const on = experiments ?? { newTabComposer: mirror.composer !== false, glass: mirror.glass === true, glassOpacity: mirror.glassOpacity, personality: mirror.personality };
     applyExperimentLayout(root, {
       composer: on.newTabComposer,
       personality: on.personality,
@@ -854,25 +858,27 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
     if (input.value) input.style.height = `${Math.min(input.scrollHeight, 180)}px`;
   };
 
-  const renderSites = () => {
+  const renderSites = (retryIcons = false) => {
     root.getElementById('shortcut-feedback').hidden = Boolean(experiments?.newTabComposer && !experiments.newTabShortcuts);
-    const show = experiments?.newTabComposer && experiments.newTabShortcuts && sites.length;
+    const show = experiments?.newTabComposer && experiments.newTabShortcuts;
     sitesList.hidden = !show;
     if (!show) { sitesList.replaceChildren(); return; }
     sitesList.replaceChildren(...sites.map((site) => {
       const item = el('li');
       const link = el('a', 'composer-site', { href: site.url, title: site.title, 'aria-label': site.title });
       const letter = [...site.title.replace(/[^\p{L}\p{N}]/gu, '')][0]?.toUpperCase() || '?';
-      link.textContent = letter;
-      const src = faviconUrl(api, site.url);
-      if (src) {
-        const img = el('img', '', { alt: '', width: '22', height: '22' });
-        img.addEventListener('load', () => { link.replaceChildren(img); }, { once: true });
-        img.src = src;
-      }
+      const initial = el('span', 'composer-initial');
+      initial.textContent = letter;
+      link.append(initial);
+      appendSiteFavicon(api, site, link, favicons, retryIcons);
       item.append(link, removeButton(site));
       return item;
     }));
+    const add = el('li');
+    const button = el('button', 'composer-site composer-add', { type: 'button', popovertarget: 'shortcut-add', 'aria-haspopup': 'dialog', 'aria-label': 'Add shortcut', title: 'Add shortcut' });
+    button.textContent = '+';
+    add.append(button);
+    sitesList.append(add);
   };
 
   const renderChats = async () => {
@@ -1124,9 +1130,10 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
 
   const apply = (next) => {
     experiments = next;
-    mirror = { composer: next.newTabComposer, glass: next.glass, glassOpacity: next.glassOpacity, personality: next.personality };
+    mirror = { version: 2, composer: next.newTabComposer, glass: next.glass, glassOpacity: next.glassOpacity, personality: next.personality };
     storageSet(EXPERIMENT_MIRROR_KEY, JSON.stringify(mirror));
     layout();
+    delete root.documentElement.dataset.layoutPending;
     modes.hidden = !canAsk || !next.newTabComposer;
     composer.setAttribute('aria-label', modes.hidden ? 'Web search' : 'Search or ask');
     setMode(mode);
@@ -1187,7 +1194,7 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
 
   return {
     ready,
-    setSites(next) { sites = Array.isArray(next) ? next : []; renderSites(); },
+    setSites(next, retryIcons) { sites = Array.isArray(next) ? next : []; renderSites(retryIcons); },
     dispose() {
       disposed = true;
       for (const cleanup of cleanups.splice(0)) cleanup();
@@ -1198,7 +1205,8 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
 // ------------------------------------------------------------------ page
 
 export function startNewTab({ api = globalThis.chrome, root = document, now = () => new Date() } = {}) {
-  const experiments = startNewTabExperiments({ api, root });
+  const favicons = createFaviconCache(api);
+  const experiments = startNewTabExperiments({ api, root, favicons });
   const lanes = root.getElementById('organato-lists');
   const laneButtons = lanes.querySelectorAll('.agenda-switch button');
   for (const button of laneButtons) {
@@ -1217,7 +1225,6 @@ export function startNewTab({ api = globalThis.chrome, root = document, now = ()
   let off = !HAS_NATIVE_HELPER, organatoDay;
   const refreshButton = root.getElementById('refresh');
   const shortcuts = new ShortcutPreferences(api);
-  const favicons = createFaviconCache(api);
   const status = root.getElementById('shortcut-status'), undo = root.getElementById('shortcut-undo'), reset = root.getElementById('sites-reset');
   let allSites = null, visibleSites = null, paintedSites = null, siteRevision = 0, undoKey, undoUrl;
   const filterSites = async (reload = false) => {
@@ -1291,7 +1298,7 @@ export function startNewTab({ api = globalThis.chrome, root = document, now = ()
         visibleSites.some((site, index) => site.url !== paintedSites[index].url || site.title !== paintedSites[index].title))) {
       renderSites(api, root, visibleSites, favicons, retryIcons);
       paintedSites = visibleSites;
-      experiments.setSites(visibleSites);
+      experiments.setSites(visibleSites, retryIcons);
     }
     if (visibleSites?.length === 0) {
       root.getElementById('sites-empty').textContent = shortcuts.hidden.size

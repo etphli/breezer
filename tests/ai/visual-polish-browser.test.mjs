@@ -350,7 +350,7 @@ const NEW_TAB_SITES = [
 
 function installNewTabFixture({ view, appearance }) {
   window.fx = { requests: [] };
-  const preferences = {};
+  const preferences = { breezerExperiments: { newTabComposer: false } };
   const listeners = [], localListeners = [];
   window.chrome = {
     runtime: {
