@@ -9,7 +9,12 @@ const oracleSource = fs.readFileSync(beforePath, 'utf8');
 
 // Visual replies extend the whole-message parser only. Undo that layer while
 // the older fence benchmark continues to compare the pinned parser byte-for-byte.
+const sizeAwareHeading = `      const level = line.match(/^#+/)[0].length;
+      const heading = document.createElement('h' + Math.min(level + 1, 6));`;
+const originalHeading = "      const heading = document.createElement('h3');";
 const sourceWithoutWidgets = source
+  .replaceAll('#{1,6}', '#{1,4}')
+  .replace(sizeAwareHeading, originalHeading)
   .replace('renderMessage(container, text, renderWidget)', 'renderMessage(container, text)')
   .replace('  let widgets = 0;\n', '')
   .replace(
@@ -84,7 +89,7 @@ function countedFixture(code = source) {
 }
 
 function differential(chunks) {
-  const f = countedFixture(), oracle = fixture(oracleSource), expected = oracle.root();
+  const f = countedFixture(), oracle = fixture(oracleSource.replaceAll('#{1,4}', '#{1,6}').replace(originalHeading, sizeAwareHeading)), expected = oracle.root();
   const stream = f.createMessageStream(f.root);
   let text = '';
   for (const delta of chunks) {
@@ -155,7 +160,7 @@ test('all two-chunk splits and deterministic mixed chunks match the full rendere
 });
 
 test('an established open fence reuses its pre, code and Text for literal appends', () => {
-  const f = countedFixture(), oracle = fixture(oracleSource), expected = oracle.root();
+  const f = countedFixture(), oracle = fixture(oracleSource.replaceAll('#{1,4}', '#{1,6}').replace(originalHeading, sizeAwareHeading)), expected = oracle.root();
   const stream = f.createMessageStream(f.root);
   let text = '';
   const append = delta => {
@@ -178,7 +183,7 @@ test('an established open fence reuses its pre, code and Text for literal append
 });
 
 test('backticks rebuild ambiguous lines and preserve newline removal on a split close', () => {
-  const f = countedFixture(), oracle = fixture(oracleSource), expected = oracle.root();
+  const f = countedFixture(), oracle = fixture(oracleSource.replaceAll('#{1,4}', '#{1,6}').replace(originalHeading, sizeAwareHeading)), expected = oracle.root();
   const stream = f.createMessageStream(f.root);
   let text = '';
   const append = delta => {
@@ -209,7 +214,7 @@ test('a literal backtick line falls back until its newline, then the next line c
   stream.append(' text');
   assert.equal(f.root.lastChild, resumed);
   assert.equal(resumed.lastChild.lastChild, node);
-  const oracle = fixture(oracleSource), expected = oracle.root();
+  const oracle = fixture(oracleSource.replaceAll('#{1,4}', '#{1,6}').replace(originalHeading, sizeAwareHeading)), expected = oracle.root();
   oracle.renderMessage(expected, '```js\nliteral `tail\nnext text');
   assert.deepEqual(tree(f.root), tree(expected));
   stream.dispose();
@@ -230,7 +235,7 @@ test('opener metadata and empty code blocks cannot seed an incorrect text append
 });
 
 test('committing multiple blocks and disposal retire code node references', () => {
-  const f = countedFixture(), oracle = fixture(oracleSource), expected = oracle.root();
+  const f = countedFixture(), oracle = fixture(oracleSource.replaceAll('#{1,4}', '#{1,6}').replace(originalHeading, sizeAwareHeading)), expected = oracle.root();
   const stream = f.createMessageStream(f.root);
   let text = '';
   const append = delta => {
@@ -299,7 +304,7 @@ test('panel completion, stop, error and New Chat preserve open-fence finalizatio
     assert.equal(api.state.running, null);
     assert.equal(run.renderer, null);
     assert.equal(run.message, null);
-    const oracle = fixture(oracleSource), expected = oracle.root();
+    const oracle = fixture(oracleSource.replaceAll('#{1,4}', '#{1,6}').replace(originalHeading, sizeAwareHeading)), expected = oracle.root();
     oracle.renderMessage(expected, message.text);
     assert.deepEqual(tree(body), tree(expected), 'finish renders pending text without waiting for RAF');
     renderer.append('late');
@@ -315,7 +320,7 @@ function workload(code, chunks) {
   for (const delta of chunks) { text += delta; stream.append(delta); }
   const streaming = f.operations();
   stream.dispose(); f.renderMessage(f.root, text);
-  const oracle = fixture(oracleSource), expected = oracle.root();
+  const oracle = fixture(oracleSource.replaceAll('#{1,4}', '#{1,6}').replace(originalHeading, sizeAwareHeading)), expected = oracle.root();
   oracle.renderMessage(expected, text);
   assert.deepEqual(tree(f.root), tree(expected));
   return { chunks: chunks.length, finalCharacters: text.length, streaming, includingFinalRender: f.operations() };

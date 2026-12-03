@@ -177,8 +177,7 @@ queries. If broader results are unavailable, **Search the web** opens your
 default search engine and **Open in Bing News** opens the news query.
 You can still use an optional Brave Search API key under **Settings → Assistant**.
 
-Image search includes a Wikimedia Commons gallery. Choose **Load images** to
-contact Wikimedia's image servers, then click an image to enlarge it. Each
+Image search displays Wikimedia Commons thumbnails as the gallery comes into view. Click an image to enlarge it. Each
 result links to its file page with attribution and license details. [MediaWiki image API](https://www.mediawiki.org/wiki/API:Imageinfo).
 
 With Browser control enabled, the assistant can still search in the controlled tab.
@@ -201,3 +200,15 @@ The usual Codex and Claude logins continue to handle chat.
 - [Chromium native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)
 - [Chromium debugger API](https://developer.chrome.com/docs/extensions/reference/api/debugger)
 - [Comet quick-start guide](https://www.perplexity.ai/comet/resources/articles/comet-quick-start-guide), interaction reference for page context and visible control
+
+## Connectors and chat tools
+
+Open **Settings → Assistant → Connectors** to manage Organato or connect RecallOS. On macOS, enter the RecallOS hub address, domain ID and token for a non-admin client that can read one domain and has write policy None. Breezer checks the grant and saves the connection in Keychain.
+
+In chat, open **Profile → RecallOS profile → Preview RecallOS profile**. Review the excerpt and choose **Attach to next message**. Send shares that excerpt with the selected provider. The question and its reply stay visible in this chat and are left out of future requests. To retry or share the excerpt again, preview and attach it again. **Cancel retry** clears the draft and its files. The preview expires after ten minutes. Disconnecting invalidates outstanding previews.
+
+Ordinary Codex and Claude chats can calculate arithmetic and look up the current time in a named time zone. Both providers receive the bundled unslop writing skill with every chat.
+
+## Adaptive replies
+
+Breezer chooses how to present each answer. It can size headings and colour titles, charts and diagrams with a palette that adapts to light and dark mode. A schedule can appear as a timeline with expandable details. For quantities that scale together, such as ingredients per serving, a slider recalculates the displayed amounts inside the reply. Comparisons can use tables or charts, and simple questions can use plain text.

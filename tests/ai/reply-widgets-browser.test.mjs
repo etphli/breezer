@@ -62,6 +62,35 @@ test('map, image and search replies wait for a click and recover from failures',
   const block = data => '```breezer\n' + JSON.stringify(data) + '\n```';
   const widgets = page.locator('.reply-widget');
 
+  await t.test('schedules disclose details and quantities respond to keyboard input inside a reply', async () => {
+    const schedule = { type: 'timeline', title: 'Handoff', events: [
+      { when: 'Friday', label: 'Review draft', detail: 'Check the figures.' },
+    ] };
+    const scale = { type: 'scale', title: 'Ingredients', quantity: 'Servings', count: 4,
+      items: [{ label: 'Rice', perUnit: 75, unit: 'g' }] };
+    await render([block(schedule), block(scale)].join('\n\n'));
+    await page.getByText('Review draft').click();
+    assert.equal(await page.getByText('Check the figures.').isVisible(), true);
+    const slider = page.getByRole('slider', { name: 'Servings' });
+    await page.getByText('300 g').waitFor();
+    await slider.press('ArrowRight');
+    await page.getByText('375 g').waitFor();
+    assert.equal(external.length, 0);
+    await render(block({ ...scale, count: -1 }));
+    assert.equal(await widgets.count(), 0);
+  });
+
+  await t.test('reply headings scale by level and the model can colour graphics and titles', async () => {
+    await render(['# Main', '## Section', '### Detail', block({ type: 'heading', size: 'title', title: 'Results', color: 'purple' }),
+      block({ type: 'chart', title: 'Counts', color: 'green', items: [{ label: 'Notes', value: 3 }] })].join('\n\n'));
+    const sizes = await page.locator('#body > :is(h2,h3,h4)').evaluateAll(nodes => nodes.map(node => parseFloat(getComputedStyle(node).fontSize)));
+    assert.ok(sizes[0] > sizes[1] && sizes[1] > sizes[2]);
+    assert.equal(sizes[0], sizes[3]);
+    assert.equal(await page.getByRole('heading', { name: 'Results' }).getAttribute('data-reply-color'), 'purple');
+    assert.equal(await page.locator('.reply-chart-bar').evaluate(bar => getComputedStyle(bar).backgroundColor),
+      await page.locator('.reply-widget figcaption').evaluate(title => getComputedStyle(title).color));
+  });
+
   await t.test('maps clamp zoom, show the marker, and offer a place when coordinates are unknown', async () => {
     await render(block({ type: 'map', title: 'Harbour', lat: 69.6492, lon: 18.9553, zoom: 22.4, place: 'Tromsø harbour' }));
     assert.equal(external.length, 0);
@@ -121,7 +150,7 @@ test('map, image and search replies wait for a click and recover from failures',
     assert.equal(await page.getByRole('link', { name: 'Open source' }).count(), 1);
   });
 
-  await t.test('Commons images load on request, expand and keep their file-page links', async () => {
+  await t.test('Commons search thumbnails load inline, expand and keep their file-page links', async () => {
     external.length = 0;
     await page.evaluate(async () => {
       const { appendImageGallery } = await import('/reply-widgets.js');
@@ -133,10 +162,8 @@ test('map, image and search replies wait for a click and recover from failures',
       };
       appendImageGallery(body, [image, { ...image, image: 'https://rogue.example/tower.jpg' }]);
     });
-    assert.deepEqual(external, []);
     const fileLink = page.getByRole('link', { name: 'Tower in the sun' });
     assert.equal(await fileLink.getAttribute('href'), 'https://commons.wikimedia.org/wiki/File:Tower.jpg');
-    await page.getByRole('button', { name: 'Load 1 image' }).click();
     await page.waitForFunction(() => document.querySelector('.reply-gallery img')?.naturalWidth === 1);
     assert.deepEqual(external, [{ url: 'https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a0/Tower.jpg/960px-Tower.jpg', referer: undefined }]);
     await page.getByRole('button', { name: 'Expand image: Tower in the sun' }).click();

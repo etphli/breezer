@@ -206,6 +206,23 @@ async function worker() {
   return { ...fake, natives, background, open, saved: id => loadChat(fake.api, id) };
 }
 
+test('closing a RecallOS chat keeps its archived and restored turn restricted', async () => {
+  const { open, saved } = await worker();
+  const chat = await open(7, uuid(1));
+  chat.port.onMessage.emit({ ...ask, id: 'profile', message: 'Read my digest', recallOS: { text: 'Fixture excerpt' } });
+  await settle();
+  chat.port.onDisconnect.emit();
+  chat.native.onMessage.emit({ type: 'delta', id: 'profile', text: 'Fixture excerpt' });
+  chat.native.onMessage.emit({ type: 'complete', id: 'profile' });
+  await settle();
+  const record = await saved(uuid(1));
+  assert.deepEqual(record.messages.map(message => message.recallOSOnly), [true, true]);
+  const reopened = await open(9, uuid(1));
+  const turn = reopened.port.sent.find(message => message.type === 'turn-state');
+  assert.equal(turn.text, 'Fixture excerpt');
+  assert.equal(turn.user.recallOSOnly, true);
+});
+
 test('two questions in one tab run as separate conversations', async () => {
   const { open, saved } = await worker();
   const first = await open(7, uuid(1));

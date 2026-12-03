@@ -1,10 +1,11 @@
-import { mkdir, open, readFile, writeFile, rename, rm, stat } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, rename, rm, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { homedir } from 'node:os';
 import { randomUUID, createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { types } from 'node:util';
-import { keyPattern, windowsSecrets, withWindowsCacheLock } from './organato-windows.mjs';
+import { keyPattern, windowsSecrets } from './organato-windows.mjs';
+import { withIntegrationLock } from './integration-lock.mjs';
 const BASE = 'https://organato.etphli.workers.dev/api/v1';
 const SERVICE = 'io.github.etphli.breezer.organato';
 const WINDOWS = process.platform === 'win32';
@@ -16,32 +17,7 @@ const accountId = key => createHash('sha256').update(key).digest('hex');
 const CACHE_LIMIT = 8_000_000;
 const cacheFields = new Set(['id', 'url', 'version', 'title', 'kind', 'classification', 'dueAt', 'dueDateLocal', 'workingStatus', 'subjectId']);
 const cacheItem = item => Object.fromEntries(Object.entries(item).filter(([name, value]) => cacheFields.has(name) && (value === null || ['string', 'number', 'boolean'].includes(typeof value))));
-// Use an OS advisory lock for the write/invalidate transaction across helpers.
-// The lock holder releases it when the parent closes its pipe or exits.
-async function withCacheLock(directory, action) {
-  await mkdir(directory, { recursive: true, mode: 0o700 });
-  const path = join(directory, 'organato-cache.lock');
-  if (WINDOWS) return withWindowsCacheLock(path, action);
-  await (await open(path, 'a', 0o600)).close();
-  const mac = process.platform === 'darwin';
-  const child = spawn(mac ? '/usr/bin/lockf' : '/usr/bin/flock', [
-    ...(mac ? ['-k', '-t', '3'] : ['-w', '3']), path,
-    '/bin/sh', '-c', 'printf 1; read -r reply || :',
-  ], { stdio: ['pipe', 'pipe', 'ignore'] });
-  const closed = new Promise(resolve => child.once('close', resolve));
-  child.stdin.on('error', () => {});
-  try {
-    await new Promise((resolve, reject) => {
-      child.once('error', reject);
-      child.once('close', () => reject(new Error('Organato cache lock unavailable.')));
-      child.stdout.once('data', data => data.toString() === '1' ? resolve() : reject(new Error('Invalid Organato cache lock response.')));
-    });
-    return await action();
-  } finally {
-    child.stdin.end();
-    await closed;
-  }
-}
+const withCacheLock = (directory, action) => withIntegrationLock(directory, 'organato-cache.lock', 3, action);
 async function responseText(response) {
   if (!response.body) return '';
   const reader = response.body.getReader(), decoder = new TextDecoder('utf-8', { ignoreBOM: true });

@@ -9,7 +9,7 @@ test('native protocol dispatches old and bound calls and forwards known errors',
   const dir=await mkdtemp(join(tmpdir(),'host-protocol-'));
   let child;
   try {
-    for (const file of ['main.mjs','protocol.mjs','attachments.mjs']) await copyFile(new URL('../../features/ai/host/'+file,import.meta.url),join(dir,file));
+    for (const file of ['main.mjs','protocol.mjs','attachments.mjs', 'unslop.mjs','utility-tools.mjs']) await copyFile(new URL('../../features/ai/host/'+file,import.meta.url),join(dir,file));
     await writeFile(join(dir,'updater.mjs'), 'export class UpdateController { receive() {} }');
     await writeFile(join(dir,'organato.mjs'), `export class Organato {
       async view(){return {which:'view'}} async dashboardView(){return {which:'dashboardView',cacheCapability:1,fingerprint:'abc'}}

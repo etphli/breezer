@@ -13,7 +13,7 @@ import { mountOnboarding } from './settings-onboarding.js';
 import { mountSettingsNav } from './settings-nav.js';
 import { mountBrowserControls } from './browser-settings.js';
 import { mountSearchSettings } from './assistant-search.js';
-import { HAS_APP_UPDATER, HAS_NATIVE_HELPER, NATIVE_HOST } from './platform.js';
+import { HAS_APP_UPDATER, HAS_NATIVE_HELPER, NATIVE_HOST, PLATFORM } from './platform.js';
 import { MODEL_KEY, connectedModel, modelProviders, preferredModel, providerLabel, selectModel } from './model-catalog.js';
 import { DASHBOARD_ENABLED_KEY, readDashboardPreference } from './dashboard-preference.js';
 import { THEME_LOOKS } from './panel-theme.js';
@@ -308,6 +308,7 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
     if (HAS_APP_UPDATER) mountUpdates(api);
     else $('update-settings').remove();
     mountOrganato(api);
+    if (PLATFORM === 'mac' && !api.extension?.inIncognitoContext) mountRecallOS(api);
     const contextSettings = mountContextSettings({ container: $('context-settings'), api });
     groupSection($('context-settings'));
     window.addEventListener('pagehide', () => contextSettings.dispose(), { once: true });
@@ -779,6 +780,43 @@ async function mountDashboardPreference(api) {
   const events = localStorageChanges(api);
   events?.addListener(onChanged);
   window.addEventListener('pagehide', () => events?.removeListener(onChanged), { once: true });
+}
+
+function mountRecallOS(api) {
+  const details = $('recallos-settings');
+  const form = $('recallos-form');
+  const status = $('recallos-connection-status');
+  const disconnect = $('recallos-disconnect');
+  details.hidden = false;
+  let busy = false;
+  async function request(action) {
+    if (busy) return;
+    busy = true;
+    const fields = action === 'connect' ? {
+      origin: $('recallos-origin').value.trim(), domain: $('recallos-domain').value.trim(),
+      token: $('recallos-token').value.trim(),
+    } : {};
+    $('recallos-token').value = '';
+    for (const control of form.elements) control.disabled = true;
+    status.textContent = action === 'connect' ? 'Checking client access…' : 'Checking connection…';
+    try {
+      const result = await api.runtime.sendNativeMessage(NATIVE_HOST, { type: 'recallos-settings', action, ...fields });
+      if (result?.type !== 'recallos-settings-result') throw new Error('The native helper does not support RecallOS settings.');
+      if (!result.ok) throw new Error(result.error || 'Could not read the connection.');
+      const saved = result.connection;
+      disconnect.hidden = !saved;
+      $('recallos-origin').value = saved?.origin || '';
+      $('recallos-domain').value = saved?.domain || '';
+      status.textContent = saved ? `Connected to ${saved.domain} at ${saved.origin}.` : 'Disconnected';
+    } catch (error) { status.textContent = error.message; }
+    finally {
+      busy = false;
+      for (const control of form.elements) control.disabled = false;
+    }
+  }
+  details.addEventListener('toggle', () => { if (details.open) void request('status'); });
+  form.addEventListener('submit', event => { event.preventDefault(); void request('connect'); });
+  disconnect.addEventListener('click', () => { void request('disconnect'); });
 }
 
 export function mountOrganato(api, { timeoutMs = 85000, retryMs = 5000 } = {}) {

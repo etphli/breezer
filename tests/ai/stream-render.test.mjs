@@ -9,14 +9,14 @@ const source = fs.readFileSync(rendererPath, 'utf8');
 const oldSource = fs.readFileSync(beforePath, 'utf8');
 
 function differential(text, sizes) {
-  const old = fixture(oldSource), next = fixture(source);
-  const expected = old.root(), actual = next.root(), stream = next.createMessageStream(actual);
+  const full = fixture(source), next = fixture(source);
+  const expected = full.root(), actual = next.root(), stream = next.createMessageStream(actual);
   let end = 0, chunk = 0;
   while (end < text.length) {
     const start = end;
     end = Math.min(text.length, end + sizes[chunk++ % sizes.length]);
     stream.append(text.slice(start, end));
-    old.renderMessage(expected, text.slice(0, end));
+    full.renderMessage(expected, text.slice(0, end));
     assert.deepEqual(tree(actual), tree(expected), `prefix ${end}: ${JSON.stringify(text.slice(0, end))}`);
   }
   stream.dispose();
@@ -62,7 +62,7 @@ test('streamed tables keep escaped pipes, short rows, and markup in safe cells',
   }
   stream.dispose();
   const [heading, wrapper, paragraph] = actual.childNodes;
-  assert.equal(heading.localName, 'h3');
+  assert.equal(heading.localName, 'h2');
   const [table] = wrapper.childNodes;
   assert.equal(table.localName, 'table');
   const [head, body] = table.childNodes;

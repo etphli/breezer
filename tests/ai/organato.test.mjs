@@ -34,7 +34,7 @@ test('invalid paths, fields and dates cannot become API mutations', () => {
   for (const input of [{ kind: 'todo', displayName: 'X', url: 'http://evil' }, { kind: 'todo', displayName: 'X', dueDateLocal: '2026-02-30' }, { id: '../secret', version: 1 }, { id: 'abc', version: 0 }]) assert.throws(() => validateItem(input, 'id' in input));
   assert.ok(!allowedTools({}).some(tool => tool.name.startsWith('organato_')));
   const tools = allowedTools({ organato: true });
-  assert.equal(tools.length, 3);
+  assert.equal(tools.filter(tool => tool.name.startsWith('organato_')).length, 3);
   assert.throws(() => validateTool('organato_update_item', { id: 'a', version: 1, password: key }, tools));
 });
 

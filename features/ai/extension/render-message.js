@@ -39,10 +39,11 @@ export function renderMessage(container, text, renderWidget) {
       flush();
       widgets++;
       container.append(media);
-    } else if (/^#{1,4}\s/.test(line)) {
+    } else if (/^#{1,6}\s/.test(line)) {
       flush();
-      const heading = document.createElement('h3');
-      inline(heading, line.replace(/^#{1,4}\s+/, ''));
+      const level = line.match(/^#+/)[0].length;
+      const heading = document.createElement('h' + Math.min(level + 1, 6));
+      inline(heading, line.replace(/^#{1,6}\s+/, ''));
       container.append(heading);
     } else if (/^\s*(?:[-*]|\d+\.)\s/.test(line)) {
       if (paragraph.length) flush();
@@ -117,7 +118,7 @@ function appendTable(container, lines, index, columns) {
   index += 2;
   while (index < lines.length) {
     const line = lines[index];
-    if (/^\s*```|^#{1,4}\s|^\s*(?:[-*]|\d+\.)\s|^>/.test(line)) break;
+    if (/^\s*```|^#{1,6}\s|^\s*(?:[-*]|\d+\.)\s|^>/.test(line)) break;
     const values = tableCells(line);
     if (!values.length) break;
     const row = document.createElement('tr');

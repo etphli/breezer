@@ -62,6 +62,7 @@
         <span id="context-hint" class="context-hint" data-state="shared">Page + screenshot</span>
         <span id="control-tip" class="control-tip" role="tooltip">Click, type, scroll, and navigate in this tab.</span>
       </div>
+      <button type="button" id="recallos-draft" class="context-chip" aria-label="Remove RecallOS profile" hidden>RecallOS profile ×</button>
       <form id="composer" class="composer">
         <div id="attachment-list" class="attachment-list" aria-label="Attached files"></div>
         <input id="file-input" type="file" multiple hidden>
@@ -136,6 +137,14 @@
       <p class="privacy-note">Saved in this browser. Included with your messages to the provider you choose.</p>
       <button type="submit" class="save-button">Save context</button>
     </form>
+    <details id="recallos-profile" hidden>
+      <summary>RecallOS profile</summary>
+      <a href="workspace.html#/settings/assistant" target="_blank" rel="noopener">Connector settings</a>
+      <button type="button" id="recallos-preview" class="save-button">Preview RecallOS profile</button>
+      <p id="recallos-status" role="status"></p>
+      <textarea id="recallos-excerpt" rows="6" readonly aria-label="RecallOS profile preview" hidden></textarea>
+      <button type="button" id="recallos-attach" class="save-button" hidden>Attach to next message</button>
+    </details>
   </dialog>
   <dialog id="research-dialog" aria-labelledby="research-title">
     <div class="dialog-heading"><h2 id="research-title">Source tabs</h2><button type="button" id="research-clear" class="text-button" aria-label="Clear sources" hidden>Clear all</button><button type="button" id="research-close" class="save-button">Done</button></div>

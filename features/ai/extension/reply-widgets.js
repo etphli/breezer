@@ -414,31 +414,22 @@ export function appendImageGallery(body, previews) {
   if (!images.length) return;
   const card = element('figure', undefined, 'reply-widget reply-gallery');
   card.append(element('figcaption', 'Images from Wikimedia Commons'));
-  const view = widgetButton(`Load ${images.length} ${images.length === 1 ? 'image' : 'images'}`);
   const grid = element('ul', undefined, 'reply-photo-grid');
-  const slots = [];
   for (const { title, url, page } of images) {
     const row = element('li');
-    slots.push({ row, title, url });
-    row.append(webLink(title, page.href));
+    const art = element('img');
+    art.alt = title;
+    art.decoding = 'async';
+    art.loading = 'lazy';
+    art.referrerPolicy = 'no-referrer';
+    const button = imagePreviewButton(card, art, title);
+    art.addEventListener('load', () => { art.classList.add('loaded'); }, { once: true });
+    art.addEventListener('error', () => button.replaceWith(element('p', 'Image unavailable.')), { once: true });
+    row.append(button, webLink(title, page.href));
     grid.append(row);
+    art.src = url.href;
   }
-  view.addEventListener('click', () => {
-    for (const { row, url, title } of slots) {
-      const art = element('img');
-      art.alt = title;
-      art.decoding = 'async';
-      art.loading = 'lazy';
-      art.referrerPolicy = 'no-referrer';
-      const button = imagePreviewButton(card, art, title);
-      art.addEventListener('error', () => button.replaceWith(element('p', 'Image unavailable.')), { once: true });
-      row.prepend(button);
-      art.src = url.href;
-    }
-    grid.querySelector('button')?.focus();
-    view.hidden = true;
-  }, { once: true });
-  card.append(view, grid);
+  card.append(grid);
   body.append(card);
 }
 
@@ -488,16 +479,73 @@ function cards(card, data) {
   return true;
 }
 
+function timeline(card, data) {
+  if (!list(data.events, 1, 12) || !data.events.every(event => record(event)
+      && text(event.when, 60) && text(event.label, 120)
+      && (event.detail === undefined || text(event.detail, 600)))) return false;
+  const events = element('ol', undefined, 'reply-timeline');
+  for (const event of data.events) {
+    const row = element('li');
+    row.append(element('span', event.when, 'reply-timeline-time'));
+    row.append(event.detail ? disclosure(event.label, element('p', event.detail)) : element('strong', event.label));
+    events.append(row);
+  }
+  card.append(events);
+  return true;
+}
+
+function scaleQuantities(card, data) {
+  if (!text(data.quantity, 60) || !Number.isInteger(data.count) || !range(data.count, 1, 100)
+      || !list(data.items, 1, 12) || !data.items.every(item => record(item)
+        && text(item.label, 100) && range(item.perUnit, 0, 1e9) && text(item.unit, 32))) return false;
+  const label = element('label', data.quantity, 'reply-scale-control');
+  const slider = element('input');
+  slider.type = 'range';
+  slider.min = '1';
+  slider.max = String(Math.min(200, Math.max(10, data.count * 2)));
+  slider.value = String(data.count);
+  const count = element('span');
+  count.setAttribute('aria-hidden', 'true');
+  label.append(slider, count);
+  const totals = element('dl', undefined, 'reply-scale-totals');
+  const format = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 6 });
+  const values = data.items.map(item => {
+    const value = element('dd');
+    totals.append(element('dt', item.label), value);
+    return value;
+  });
+  const update = () => {
+    count.textContent = slider.value;
+    data.items.forEach((item, index) => {
+      values[index].textContent = format.format(item.perUnit * slider.valueAsNumber) + ' ' + item.unit;
+    });
+  };
+  slider.addEventListener('input', update);
+  update();
+  card.append(label, totals);
+  return true;
+}
+
 const renderers = new Map([['flow', diagram], ['sequence', sequence], ['chart', chart], ['map', map], ['cards', cards],
-  ['image', existingImage], ['search', webSearch]]);
+  ['timeline', timeline], ['scale', scaleQuantities], ['image', existingImage], ['search', webSearch]]);
 
 export function renderReplyWidget(source) {
   if (source.length > 12_000) return null;
   let data;
   try { data = JSON.parse(source); } catch { return null; }
-  if (!record(data) || !text(data.title, 100) || typeof data.type !== 'string' || !renderers.has(data.type)) return null;
+  if (!record(data) || !text(data.title, 100) || typeof data.type !== 'string') return null;
+  const color = ['blue', 'green', 'purple', 'amber', 'red'].includes(data.color) ? data.color : null;
+  if (data.type === 'heading') {
+    const tag = new Map([['title', 'h2'], ['section', 'h3'], ['subheading', 'h4']]).get(data.size);
+    if (!tag) return null;
+    const heading = element(tag, data.title);
+    if (color) heading.dataset.replyColor = color;
+    return heading;
+  }
+  if (!renderers.has(data.type)) return null;
   const card = element('figure', undefined, 'reply-widget');
   card.append(element('figcaption', data.title));
+  if (color) card.dataset.replyColor = color;
   return renderers.get(data.type)(card, data) ? card : null;
 }
 

@@ -116,8 +116,8 @@ test('only the exact bundled extension origin is accepted', () => {
 });
 
 test('context and action permissions are opt-in and tools reject arbitrary execution', () => {
-  assert.deepEqual(allowedTools({}), []);
-  assert.deepEqual(allowedTools({ includeContext: true }), browserTools.slice(0, 1));
+  assert.deepEqual(allowedTools({}).map(tool => tool.name), ['calculate', 'current_time']);
+  assert.deepEqual(allowedTools({ includeContext: true }), [browserTools[0], ...allowedTools({})]);
   assert.equal(allowedTools({ control: true }).length, 7);
   assert.throws(() => validateTool('exec_command', { cmd: 'id' }, browserTools), /not permitted/);
   assert.throws(() => validateTool('browser_click', { elementId: '1', script: 'alert(1)' }, browserTools), /Invalid/);
