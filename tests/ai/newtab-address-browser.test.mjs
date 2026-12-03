@@ -334,10 +334,13 @@ test('Tab turns on Ask with the draft kept, and never traps the keyboard', { ski
 });
 
 test('a fresh compact New Tab can add its first shortcut', { skip }, () => open({
+  viewport: { width: 375, height: 820 },
   view: { ...CONNECTED, topSites: [] },
   run: async ({ page }) => {
     const add = page.getByRole('button', { name: 'Add shortcut', exact: true });
     await add.click();
+    const dialog = await page.locator('#shortcut-add').boundingBox();
+    assert.ok(dialog.x >= 0 && dialog.x + dialog.width <= 375, 'The entire shortcut dialog fits the viewport');
     const address = page.getByRole('combobox');
     await address.fill('first.example');
     await address.press('Enter');

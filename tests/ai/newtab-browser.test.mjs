@@ -89,6 +89,31 @@ test('a fresh New Tab shows cached icons while Organato and favicon requests are
   }
 });
 
+test('a fresh New Tab paints the compact layout before settings load', { skip }, async () => {
+  const server = await startServer();
+  const browser = await chromium.launch({ executablePath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.addInitScript(installFixture, { view: CONNECTED });
+    let resume;
+    const moduleReady = new Promise(resolve => { resume = resolve; });
+    await page.route('**/newtab.js', async route => { await moduleReady; await route.continue(); });
+    await page.goto(`http://127.0.0.1:${server.address().port}/newtab.html`, { waitUntil: 'commit' });
+    const composer = page.locator('#composer-form');
+    let first;
+    try {
+      await composer.waitFor();
+      assert.equal(await page.locator('html').getAttribute('data-composer'), 'on');
+      first = await composer.boundingBox();
+    } finally { resume(); }
+    await page.waitForSelector('html[data-loaded="true"]');
+    assert.equal((await composer.boundingBox()).y, first.y);
+  } finally {
+    await browser.close();
+    server.close();
+  }
+});
+
 test('the Organato box stays in place while a burst of New Tabs loads', { skip }, async () => {
   const server = await startServer();
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -112,6 +137,7 @@ test('the Organato box stays in place while a burst of New Tabs loads', { skip }
         await context.route('**/newtab.js', async route => { await moduleReady; await route.continue(); });
         await context.addInitScript(installFixture, { experiments: { newTabComposer: false }, view: CONNECTED, siteCases });
         await context.addInitScript(() => {
+          localStorage.setItem('breezer.newtab.experiments', JSON.stringify({ composer: false }));
           window.sheetTops = {};
           new MutationObserver(() => {
             const sheet = document.querySelector('.sheet');
