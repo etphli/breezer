@@ -24,7 +24,7 @@ export class Organato extends Actual {
 
 async function host(t) {
   const directory = await mkdtemp(join(tmpdir(), 'organato-size-'));
-  for (const [from, to] of [['main.mjs', 'main.mjs'], ['protocol.mjs', 'protocol.mjs'], ['attachments.mjs', 'attachments.mjs'], ['updater.mjs', 'updater.mjs'], ['organato.mjs', 'actual-organato.mjs'], ['organato-windows.mjs', 'organato-windows.mjs']]) {
+  for (const [from, to] of [['main.mjs', 'main.mjs'], ['protocol.mjs', 'protocol.mjs'], ['attachments.mjs', 'attachments.mjs'], ['unslop.mjs', 'unslop.mjs'], ['utility-tools.mjs', 'utility-tools.mjs'], ['updater.mjs', 'updater.mjs'], ['organato.mjs', 'actual-organato.mjs'], ['organato-windows.mjs', 'organato-windows.mjs']]) {
     await copyFile(new URL(`../../features/ai/host/${from}`, import.meta.url), join(directory, to));
   }
   await writeFile(join(directory, 'organato.mjs'), fake);
