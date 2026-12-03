@@ -1130,9 +1130,10 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
 
   const apply = (next) => {
     experiments = next;
-    mirror = { composer: next.newTabComposer, glass: next.glass, glassOpacity: next.glassOpacity, personality: next.personality };
+    mirror = { version: 2, composer: next.newTabComposer, glass: next.glass, glassOpacity: next.glassOpacity, personality: next.personality };
     storageSet(EXPERIMENT_MIRROR_KEY, JSON.stringify(mirror));
     layout();
+    delete root.documentElement.dataset.layoutPending;
     modes.hidden = !canAsk || !next.newTabComposer;
     composer.setAttribute('aria-label', modes.hidden ? 'Web search' : 'Search or ask');
     setMode(mode);

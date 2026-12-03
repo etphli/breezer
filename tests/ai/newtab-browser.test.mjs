@@ -89,28 +89,42 @@ test('a fresh New Tab shows cached icons while Organato and favicon requests are
   }
 });
 
-test('a fresh New Tab paints the compact layout before settings load', { skip }, async () => {
+test('first paint uses the compact default and resolves ambiguous legacy layouts before showing them', { skip }, async () => {
   const server = await startServer();
-  const browser = await chromium.launch({ executablePath, headless: true });
+  let browser;
   try {
-    const page = await browser.newPage();
-    await page.addInitScript(installFixture, { view: CONNECTED });
-    let resume;
-    const moduleReady = new Promise(resolve => { resume = resolve; });
-    await page.route('**/newtab.js', async route => { await moduleReady; await route.continue(); });
-    await page.goto(`http://127.0.0.1:${server.address().port}/newtab.html`, { waitUntil: 'commit' });
-    const composer = page.locator('#composer-form');
-    let first;
-    try {
-      await composer.waitFor();
-      assert.equal(await page.locator('html').getAttribute('data-composer'), 'on');
-      first = await composer.boundingBox();
-    } finally { resume(); }
-    await page.waitForSelector('html[data-loaded="true"]');
-    assert.equal((await composer.boundingBox()).y, first.y);
+    browser = await chromium.launch({ executablePath, headless: true });
+    for (const scenario of ['fresh', 'legacy-default', 'legacy-opt-out']) {
+      const page = await browser.newPage();
+      await page.addInitScript(installFixture, {
+        view: CONNECTED, experiments: scenario === 'legacy-opt-out' ? { newTabComposer: false } : {},
+      });
+      if (scenario !== 'fresh') await page.addInitScript(() => {
+        localStorage.setItem('breezer.newtab.experiments', JSON.stringify({ composer: false }));
+      });
+      let resume;
+      const moduleReady = new Promise(resolve => { resume = resolve; });
+      await page.route('**/newtab.js', async route => { await moduleReady; await route.continue(); });
+      const composer = page.locator('#composer-form');
+      let first;
+      try {
+        await page.goto(`http://127.0.0.1:${server.address().port}/newtab.html`, { waitUntil: 'commit' });
+        await composer.waitFor({ state: 'attached' });
+        if (scenario === 'fresh') {
+          assert.equal(await page.locator('html').getAttribute('data-composer'), 'on');
+          first = await composer.boundingBox();
+        } else {
+          assert.equal(await composer.isVisible(), false, 'No stale layout is painted on upgrade');
+        }
+      } finally { resume(); }
+      await page.waitForSelector('html[data-loaded="true"]');
+      assert.equal(await composer.isVisible(), true);
+      assert.equal(await page.locator('html').getAttribute('data-composer'), scenario === 'legacy-opt-out' ? null : 'on');
+      if (first) assert.equal((await composer.boundingBox()).y, first.y);
+      await page.close();
+    }
   } finally {
-    await browser.close();
-    server.close();
+    try { await browser?.close(); } finally { await new Promise(done => server.close(done)); }
   }
 });
 
@@ -137,7 +151,7 @@ test('the Organato box stays in place while a burst of New Tabs loads', { skip }
         await context.route('**/newtab.js', async route => { await moduleReady; await route.continue(); });
         await context.addInitScript(installFixture, { experiments: { newTabComposer: false }, view: CONNECTED, siteCases });
         await context.addInitScript(() => {
-          localStorage.setItem('breezer.newtab.experiments', JSON.stringify({ composer: false }));
+          localStorage.setItem('breezer.newtab.experiments', JSON.stringify({ version: 2, composer: false }));
           window.sheetTops = {};
           new MutationObserver(() => {
             const sheet = document.querySelector('.sheet');

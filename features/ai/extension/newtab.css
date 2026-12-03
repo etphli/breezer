@@ -528,6 +528,8 @@ a.item-title:hover { text-decoration-color: currentColor; }
 :root[data-composer="on"] .sky:has(+ .sheet:not([hidden])) { min-height: 0; }
 :root[data-composer="on"] .sites-nav { display: none; }
 
+:root[data-layout-pending] :is(.sky, .sheet) { visibility: hidden; }
+
 /* The date stays the page's heading for assistive tech but leaves the view. */
 :root[data-composer="on"] .today {
   position: absolute;
