@@ -205,7 +205,7 @@ The usual Codex and Claude logins continue to handle chat.
 
 Open **Settings → Assistant → Connectors** to manage Organato or connect RecallOS. On macOS, enter the RecallOS hub address, domain ID and token for a non-admin client that can read one domain and has write policy None. Breezer checks the grant and saves the connection in Keychain.
 
-In chat, open **Profile → RecallOS profile → Preview RecallOS profile**. Review the excerpt and choose **Attach to next message**. Send shares that excerpt with the selected provider. The preview expires after ten minutes. Disconnecting invalidates outstanding previews.
+In chat, open **Profile → RecallOS profile → Preview RecallOS profile**. Review the excerpt and choose **Attach to next message**. Send shares that excerpt with the selected provider. The question and its reply stay visible in this chat and are left out of future requests. To retry or share the excerpt again, preview and attach it again. The preview expires after ten minutes. Disconnecting invalidates outstanding previews.
 
 Ordinary Codex and Claude chats can calculate arithmetic and look up the current time in a named time zone. Both providers receive the bundled unslop writing skill with every chat.
 

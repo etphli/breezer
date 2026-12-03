@@ -4,6 +4,9 @@ import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { userInfo } from 'node:os';
 
+import { join } from 'node:path';
+import { withIntegrationLock } from './integration-lock.mjs';
+
 const domainPattern = /^[a-z0-9_-]{1,64}$/;
 const tokenPattern = /^rcl_[a-f0-9]{64}$/;
 const item = ['-s', 'io.github.etphli.breezer.recallos', '-a', 'breezer'];
@@ -139,18 +142,22 @@ export async function recallOSSettings({ action, origin, domain, token }) {
     const config = await readConnection();
     return config ? { origin: config.origin, domain: config.domain } : null;
   }
-  if (action === 'disconnect') {
-    await security(['delete-generic-password', ...item]);
-    return null;
-  }
-  if (action !== 'connect') throw new Error('Unknown RecallOS connection action.');
-  const config = connection(origin, domain, token, randomUUID());
-  await checkScope(config, AbortSignal.timeout(10_000));
-  const password = Buffer.from(JSON.stringify(config)).toString('base64url');
-  // Pass the credential on stdin so it stays out of the process list.
-  await security(['-i'], 'add-generic-password -U ' + item.join(' ') + ' -w ' + password + '\n');
-  if ((await readConnection())?.revision !== config.revision) throw new Error('Could not save the RecallOS connection.');
-  return { origin: config.origin, domain: config.domain };
+  if (process.platform !== 'darwin') throw new Error('RecallOS setup requires macOS Keychain.');
+  const directory = join(userInfo().homedir, 'Library', 'Application Support', 'io.github.etphli.breezer-integrations');
+  return withIntegrationLock(directory, 'recallos-connection.lock', 60, async () => {
+    if (action === 'disconnect') {
+      await security(['delete-generic-password', ...item]);
+      return null;
+    }
+    if (action !== 'connect') throw new Error('Unknown RecallOS connection action.');
+    const config = connection(origin, domain, token, randomUUID());
+    await checkScope(config, AbortSignal.timeout(10_000));
+    const password = Buffer.from(JSON.stringify(config)).toString('base64url');
+    // Pass the credential on stdin so it stays out of the process list.
+    await security(['-i'], 'add-generic-password -U ' + item.join(' ') + ' -w ' + password + '\n');
+    if ((await readConnection())?.revision !== config.revision) throw new Error('Could not save the RecallOS connection.');
+    return { origin: config.origin, domain: config.domain };
+  });
 }
 
 async function configure([action, origin, domain, ...extra]) {

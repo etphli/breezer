@@ -1139,7 +1139,58 @@ try {
   assert.equal(reviewed.control, false);
   assert.equal(reviewed.includeContext, false);
   assert.equal(await full.locator('#recallos-draft').isHidden(), true);
+  await full.evaluate(id => {
+    emit({ type: 'delta', id, text: 'Friday planning notes' });
+    emit({ type: 'complete', id });
+  }, reviewed.id);
+  await full.locator('.assistant').getByText('Friday planning notes', { exact: true }).waitFor();
+  await full.locator('#model-button').click();
+  await full.locator('[data-model-key="codex:gpt-6.1-sol"]').click();
+  await full.locator('#prompt').fill('What is an arch?');
+  await full.locator('#send').click();
+  const followup = await full.evaluate(() => sent.findLast(message => message.type === 'chat'));
+  assert.equal(followup.provider, 'codex');
+  assert.ok(followup.history.some(turn => turn.content === 'Compare the options'));
+  assert.doesNotMatch(JSON.stringify(followup), /Friday planning notes|Summarize this digest/);
   await full.close();
+
+  const retry = await browser.newPage();
+  await retry.addInitScript({ content: `(${installPanelFixture})(); (${installPanelAreaEvents})();` });
+  await retry.goto(fixtureOrigin + '/panel.html');
+  await retry.locator('#context-hint').getByText('Page + screenshot').waitFor();
+  await retry.locator('#open-profile').click();
+  await retry.locator('#recallos-profile summary').click();
+  async function attachPreview(text) {
+    await retry.locator('#recallos-preview').click();
+    await retry.evaluate(text => {
+      const { id } = sent.findLast(message => message.type === 'recallos-preview');
+      emit({ type: 'recallos-preview-result', id, ok: true, preview: {
+        origin: 'http://127.0.0.1:8765', domain: 'projects', text,
+        truncated: false, expires: Date.now() + 60_000, proof: 'fixture',
+      } });
+    }, text);
+    await retry.locator('#recallos-attach').click();
+  }
+  await attachPreview('Original digest');
+  await retry.locator('#prompt').fill('Summarize this digest');
+  await retry.locator('#send').click();
+  const failed = await retry.evaluate(() => sent.findLast(message => message.type === 'chat'));
+  assert.equal(failed.includeContext, false);
+  await retry.evaluate(id => emit({ type: 'error', id, error: 'Fixture failure' }), failed.id);
+  await retry.getByRole('button', { name: 'Edit and resend' }).click();
+  await retry.locator('#recallos-status').getByText(/Preview and attach/).waitFor();
+  await retry.locator('#close-profile').click();
+  await retry.locator('#send').click();
+  assert.equal(await retry.evaluate(() => sent.filter(message => message.type === 'chat').length), 1);
+  await attachPreview('Newly reviewed digest');
+  await retry.locator('#send').click();
+  const resent = await retry.evaluate(() => sent.findLast(message => message.type === 'chat'));
+  assert.notEqual(resent.id, failed.id);
+  assert.equal(resent.recallOS.text, 'Newly reviewed digest');
+  assert.equal(resent.includeContext, false);
+  assert.equal(resent.control, false);
+  assert.equal(resent.browserTask, undefined);
+  await retry.close();
 
   console.log('PASS: file picker, drop, removal, unsupported/oversize errors, image decoding, attachment-only send, retry restoration and follow-up history; real-browser sidebar rendering, profile, model/reasoning/speed selection and persistence, provider capability changes, chat settings/context, streaming Markdown, Enter/Shift+Enter, keyboard model menu, per-tab control consent across replies, control/cancel, Edit and resend without automatic retry, page and control status, signed-out and no-page empty states, injection safety, narrow, dark and reduced-motion layouts.');
   console.log(`Screenshots: ${evidence}`);

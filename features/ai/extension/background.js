@@ -543,6 +543,7 @@ export function installBackground(api) {
     const citations = terminal.citations ?? run.tabSources?.map(({ sourceId, title, url, status }) => ({ sourceId, title, url, status }));
     const reply = {
       id: `${run.id}-reply`, role: 'assistant', unread: true,
+      ...(run.user.recallOSOnly ? { recallOSOnly: true } : {}),
       text: run.text || (terminal.type === 'error' ? 'The reply ended before it finished.' : terminal.cancelled ? 'Stopped.'
         : terminal.themeProposal ? 'Theme ready to preview.' : terminal.generatedImage ? 'Image created.'
           : run.statsSummary ? 'Browser stats measured.' : terminal.previews ? 'Source previews' : 'The provider returned no response.'),
@@ -807,7 +808,8 @@ export function installBackground(api) {
       id: message.id, key: runKey(panel), panel, reader: panel, browserTask, control: message.control === true,
       conversation: panel.conversation, epoch: panel.chatEpoch, archive: panel.fullChat,
       includeContext: message.includeContext === true || message.control === true, session: null, tab: null, text: '',
-      user: { id: message.id, role: 'user', text: message.message, attachments: message.attachments, contextTitle: message.contextTitle },
+      user: { id: message.id, role: 'user', text: message.message, attachments: message.attachments, contextTitle: message.contextTitle,
+        ...(message.recallOS !== undefined ? { recallOSOnly: true } : {}) },
     };
     const history = Array.isArray(message.history) ? message.history.slice(-40).map(capHistoryEntry) : [];
     if (browserTask === 'theme') run.themeImages = themeReferenceImages(message.attachments, history);

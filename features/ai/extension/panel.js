@@ -219,7 +219,7 @@ function supportsImageGeneration(selected = selectedModel()) {
 }
 
 function draftBrowserTask() {
-  if (state.recallOS || research.size) return '';
+  if (recallOSDraft() || research.size) return '';
   if (state.browserTask === 'image' && !supportsImageGeneration()) return '';
   return state.browserTask ?? detectBrowserTask($('prompt').value, {
     allowSearch: !state.control && !state.attachments.length,
@@ -229,9 +229,14 @@ function draftBrowserTask() {
   });
 }
 
+function recallOSDraft() {
+  return Boolean(state.recallOS || state.retryMessage?.recallOSOnly);
+}
+
 function updateControls() {
   const running = Boolean(state.running);
   const task = BROWSER_TASKS[state.running?.browserTask || draftBrowserTask()];
+  const restricted = recallOSDraft();
   document.querySelector('.panel').dataset.running = String(running);
   document.querySelector('.panel').dataset.pageState = state.pageKnown ? 'ready' : 'loading';
   $('send').disabled = state.restoringLook || (!running && ((task !== BROWSER_TASKS.restore && !selectedModel()) || (!$('prompt').value.trim() && !state.attachments.length) || state.readingFiles));
@@ -247,11 +252,11 @@ function updateControls() {
   $('recallos-draft').hidden = !state.recallOS;
   $('recallos-preview').disabled = running || Boolean(state.recallOSRequest);
   $('recallos-attach').disabled = running;
-  $('control-toggle').disabled = running || Boolean(state.recallOS) || !state.page || state.page.pdf || research.size > 0;
-  $('context-toggle').hidden = Boolean(state.recallOS || task) || research.size > 0 || !state.page;
-  $('context-toggle').disabled = running || Boolean(state.recallOS) || !state.page || research.size > 0;
-  $('browser-task-open').disabled = running || Boolean(state.recallOS);
-  $('research-open').disabled = running || Boolean(state.recallOS);
+  $('control-toggle').disabled = running || restricted || !state.page || state.page.pdf || research.size > 0;
+  $('context-toggle').hidden = restricted || Boolean(task) || research.size > 0 || !state.page;
+  $('context-toggle').disabled = running || restricted || !state.page || research.size > 0;
+  $('browser-task-open').disabled = running || restricted;
+  $('research-open').disabled = running || restricted;
   $('open-chat-tab').hidden = fullChat || !chrome.tabs?.create;
   $('browser-task-image').hidden = !supportsImageGeneration();
   $('browser-task-clear').hidden = !task;
@@ -263,11 +268,11 @@ function updateControls() {
   $('sharing-label').textContent = state.page?.pdf ? 'PDF view' : state.control ? 'Page' : 'Page + screenshot';
   const share = !state.page ? 'unavailable' : state.control ? 'control' : state.includeContext ? 'shared' : 'off';
   $('context-hint').dataset.state = share;
-  $('context-hint').textContent = state.recallOS ? 'Page sharing and tools are off for this message.' : task ? task.sharing : !state.pageKnown ? 'Loading current page…' : research.size ? 'Text only · screenshots and control off' : ({ unavailable: 'Chat without sharing this tab', control: 'Page + browser control', shared: state.page?.pdf ? 'Visible PDF only' : 'Page + screenshot', off: 'Page not shared' })[share];
+  $('context-hint').textContent = restricted ? 'Page sharing and tools are off for this message.' : task ? task.sharing : !state.pageKnown ? 'Loading current page…' : research.size ? 'Text only · screenshots and control off' : ({ unavailable: 'Chat without sharing this tab', control: 'Page + browser control', shared: state.page?.pdf ? 'Visible PDF only' : 'Page + screenshot', off: 'Page not shared' })[share];
   $('research-label').textContent = research.size ? `${research.size} ${research.size === 1 ? 'source' : 'sources'}` : 'Sources';
   $('research-open').dataset.active = String(research.size > 0);
   $('control-tip').textContent = state.page ? 'Click, type, scroll, and navigate in this tab.' : 'Available on ordinary web pages.';
-  $('prompt').placeholder = state.recallOS ? 'Ask about your RecallOS profile…' : task?.placeholder ?? (research.size ? 'Compare, summarize, or ask about your sources…' : state.control ? 'Tell Breezer what to do in this tab…' : state.includeContext ? 'Ask about this page…' : 'Ask anything…');
+  $('prompt').placeholder = restricted ? 'Ask about your RecallOS profile…' : task?.placeholder ?? (research.size ? 'Compare, summarize, or ask about your sources…' : state.control ? 'Tell Breezer what to do in this tab…' : state.includeContext ? 'Ask about this page…' : 'Ask anything…');
   const selected = selectedModel();
   if (!selected && !state.discoveryPending) $('prompt').placeholder = 'Draft a message…';
   renderWelcomeStatus(selected);
@@ -526,7 +531,7 @@ function setPage(page) {
 // Consent belongs to one tab. It lasts across replies until the user turns it off,
 // stops a reply, switches tabs, starts a new conversation, or control fails.
 function setControl(on) {
-  if (on && (state.recallOS || research.size)) return;
+  if (on && (recallOSDraft() || research.size)) return;
   state.control = on && Boolean(state.page) && !state.page.pdf;
   state.controlTabId = state.control ? state.page.tabId : null;
   if (state.control) state.includeContext = true;
@@ -780,7 +785,7 @@ function recentMessages(limit) {
 }
 
 function recentRequestMessages() {
-  return recentMessages(30).filter(message => !message.localOnly && !message.superseded && message !== state.retryMessage);
+  return recentMessages(30).filter(message => !message.localOnly && !message.recallOSOnly && !message.superseded && message !== state.retryMessage);
 }
 
 // Retried files are included once, with their most recent message.
@@ -903,7 +908,12 @@ function offerRetry(run, failed = true) {
     }
     if (state.attachments.length || state.readingFiles) return notify('Send or remove your attached draft files first.');
     state.retryMessage = original;
-    if (run.browserTask) research.clear();
+    if (original.recallOSOnly) {
+      state.recallOS = null;
+      state.includeContext = false;
+      setControl(false);
+    }
+    if (run.browserTask || original.recallOSOnly) research.clear();
     state.browserTask = run.browserTask || '';
     state.attachments = [...(original.attachments || [])];
     renderAttachments();
@@ -911,6 +921,7 @@ function offerRetry(run, failed = true) {
     resizePrompt();
     prompt.focus();
     prompt.setSelectionRange(prompt.value.length, prompt.value.length);
+    if (original.recallOSOnly) reviewRecallOSRetry();
     if (run.control && !state.control) notify('Browser control is off. Turn it on again before sending if Breezer should act in this tab.');
   });
   article.append(button);
@@ -1032,6 +1043,10 @@ async function send(automatic = false) {
   if (state.running) return stop();
   if (state.readingFiles || state.restoringLook || (automatic && state.recallOS)) return;
   const recallOS = state.recallOS;
+  if (!recallOS && state.retryMessage?.recallOSOnly) {
+    if (!automatic) reviewRecallOSRetry();
+    return;
+  }
   if (state.browserTask && research.size) {
     notify('Clear source tabs before sending a browser tools request.');
     return;
@@ -1089,6 +1104,7 @@ async function send(automatic = false) {
   }
   const userMessage = { id, role: 'user', text, attachments: state.attachments, contextTitle: recallOS ? `RecallOS profile (${recallOS.domain})` : BROWSER_TASKS[browserTask]?.label ?? (research.size ? [...research.selected.values()].map((tab, index) => `[S${index + 1}] ${maskSecrets(tab.title)}`).join(' · ') : includeContext ? state.page?.title || 'Current page' : '') };
   const assistantMessage = { id: assistantId, role: 'assistant', text: '' };
+  if (recallOS) userMessage.recallOSOnly = assistantMessage.recallOSOnly = true;
   appendMessage(userMessage);
   appendMessage(assistantMessage);
   state.running = {
@@ -1196,6 +1212,7 @@ function restoreTurn({ id, user, text, browserTask, terminal, themeImage, stats 
       }
     }
     const message = { id: assistantId, role: 'assistant', text: '', citations: user.sourceMetadata, stats };
+    if (user.recallOSOnly) message.recallOSOnly = true;
     if (!state.messages.some(item => item.id === id)) appendMessage(user);
     appendMessage(message);
     message.text = text;
@@ -1372,7 +1389,10 @@ $('composer').addEventListener('drop', event => {
 $('composer').addEventListener('submit', (event) => { event.preventDefault(); send(); });
 $('prompt').addEventListener('input', () => {
   keepNewTabDraft();
-  if (!$('prompt').value.trim() && state.browserTask === '') state.browserTask = null;
+  if (!$('prompt').value.trim()) {
+    if (state.browserTask === '') state.browserTask = null;
+    state.retryMessage = null;
+  }
   resizePrompt();
 });
 $('prompt').addEventListener('paste', event => {
@@ -1626,11 +1646,20 @@ document.addEventListener('visibilitychange', () => {
     else post({ type: 'context' });
   }
 });
-$('open-profile').addEventListener('click', () => {
+function openProfile() {
   $('profile-name').value = state.profile.name;
   $('profile-context').value = state.profile.context;
   $('profile-dialog').showModal();
-});
+}
+$('open-profile').addEventListener('click', openProfile);
+
+function reviewRecallOSRetry() {
+  clearRecallOSPreview();
+  openProfile();
+  $('recallos-profile').open = true;
+  $('recallos-status').textContent = 'Preview and attach the excerpt again to resend this message.';
+  $('recallos-preview').focus();
+}
 $('close-profile').addEventListener('click', () => $('profile-dialog').close());
 $('profile-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -1862,6 +1891,13 @@ async function initialize() {
     state.chatEpoch = state.seenEpoch ?? epoch;
     if (cleared && messages.length) setChatId(crypto.randomUUID());
     else {
+      // Earlier saved chats identified RecallOS only in the question's context label.
+      const profileTurns = new Set(messages.filter(message => message.role === 'user'
+        && /^RecallOS profile \([a-z0-9_-]+\)$/.test(message.contextTitle)).map(message => message.id));
+      for (const message of messages) {
+        if (profileTurns.has(message.id) || (message.role === 'assistant'
+            && profileTurns.has(message.id?.replace(/-reply$/, '')))) message.recallOSOnly = true;
+      }
       state.messages = messages;
       if (messages.length) prependSavedMessages(messages.length);
       // Keep a short recent batch at the bottom so older messages can fill the space above it.
