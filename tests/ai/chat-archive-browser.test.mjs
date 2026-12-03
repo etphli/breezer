@@ -497,7 +497,7 @@ test('only choosing Ask warms the helper, and the long list opens every saved ch
     await page.getByRole('radio', { name: 'Search' }).click();
     assert.deepEqual(await ports(), [false, false]);
     await page.getByRole('radio', { name: 'Ask Breezer' }).click();
-    await page.evaluate(() => chrome.storage.local.set({ breezerExperiments: {} }));
+    await page.evaluate(() => chrome.storage.local.set({ breezerExperiments: { newTabComposer: false } }));
     await page.waitForFunction(() => !document.documentElement.dataset.composer);
     assert.deepEqual(await ports(), [false, false, false], 'turning Ask off lets go');
     await page.evaluate(() => chrome.storage.local.set({ breezerExperiments: { newTabComposer: true, newTabRecentChats: true } }));
