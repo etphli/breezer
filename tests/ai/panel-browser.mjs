@@ -1154,6 +1154,32 @@ try {
   assert.doesNotMatch(JSON.stringify(followup), /Friday planning notes|Summarize this digest/);
   await full.close();
 
+  const legacy = await browser.newPage();
+  await legacy.addInitScript({ content: `(${installPanelFixture})(); (${installPanelAreaEvents})();
+    chrome.tabs = { getCurrent: async () => ({ id: 21, windowId: 7 }) };` });
+  await legacy.goto(fixtureOrigin + '/panel.html?view=chat');
+  await legacy.locator('#model-button').getByText('GPT-6.1 Sol').waitFor();
+  await legacy.evaluate(async () => {
+    const { saveChat, loadChat, openChatKey, MAX_CHAT_BYTES } = await import('./experiments.js');
+    const id = crypto.randomUUID();
+    await saveChat(chrome, { id, epoch: '', messages: [
+      { id: 'old', role: 'user', contextTitle: 'RecallOS profile (projects)', text: 'x'.repeat(MAX_CHAT_BYTES) },
+      { id: 'old-reply', role: 'assistant', text: 'Old private digest' },
+      { id: 'ordinary', role: 'user', text: 'Name a fruit.' },
+      { id: 'ordinary-reply', role: 'assistant', text: 'Apple.' },
+    ] });
+    if ((await loadChat(chrome, id)).messages[0].id !== 'old-reply') throw new Error('Expected the archive to drop just the first question');
+    sessionStorage.setItem(openChatKey(21), id);
+    history.replaceState(null, '');
+  });
+  await legacy.reload();
+  await legacy.locator('.assistant').getByText('Old private digest').waitFor();
+  await legacy.locator('#prompt').fill('Name another.');
+  await legacy.locator('#send').click();
+  const legacyHistory = await legacy.evaluate(() => sent.findLast(message => message.type === 'chat').history);
+  assert.deepEqual(legacyHistory.map(message => message.content), ['Name a fruit.', 'Apple.']);
+  await legacy.close();
+
   const retry = await browser.newPage();
   await retry.addInitScript({ content: `(${installPanelFixture})(); (${installPanelAreaEvents})();` });
   await retry.goto(fixtureOrigin + '/panel.html');
@@ -1172,6 +1198,8 @@ try {
     await retry.locator('#recallos-attach').click();
   }
   await attachPreview('Original digest');
+  await retry.locator('#file-input').setInputFiles({ name: 'project.txt', mimeType: 'text/plain', buffer: Buffer.from('Private project attachment') });
+  await retry.getByRole('button', { name: 'Remove project.txt' }).waitFor();
   await retry.locator('#prompt').fill('Summarize this digest');
   await retry.locator('#send').click();
   const failed = await retry.evaluate(() => sent.findLast(message => message.type === 'chat'));
@@ -1180,6 +1208,10 @@ try {
   await retry.getByRole('button', { name: 'Edit and resend' }).click();
   await retry.locator('#recallos-status').getByText(/Preview and attach/).waitFor();
   await retry.locator('#close-profile').click();
+  await retry.locator('#prompt').fill('');
+  await retry.locator('#prompt').fill('Rewrite the summary');
+  assert.equal(await retry.locator('#context-toggle').isDisabled(), true);
+  assert.equal(await retry.locator('.attachment-chip').count(), 1);
   await retry.locator('#send').click();
   assert.equal(await retry.evaluate(() => sent.filter(message => message.type === 'chat').length), 1);
   await attachPreview('Newly reviewed digest');
@@ -1190,6 +1222,19 @@ try {
   assert.equal(resent.includeContext, false);
   assert.equal(resent.control, false);
   assert.equal(resent.browserTask, undefined);
+  assert.equal(resent.attachments[0].text, 'Private project attachment');
+  await retry.evaluate(id => emit({ type: 'error', id, error: 'Fixture failure' }), resent.id);
+  await retry.getByRole('button', { name: 'Edit and resend' }).last().click();
+  await retry.locator('#close-profile').click();
+  await retry.getByRole('button', { name: 'Cancel RecallOS retry' }).click();
+  assert.equal(await retry.locator('#prompt').inputValue(), '');
+  assert.equal(await retry.locator('.attachment-chip').count(), 0);
+  assert.equal(await retry.locator('#context-toggle').isEnabled(), true);
+  await retry.locator('#prompt').fill('Start a fresh question');
+  await retry.locator('#send').click();
+  const fresh = await retry.evaluate(() => sent.findLast(message => message.type === 'chat'));
+  assert.equal(fresh.recallOS, undefined);
+  assert.doesNotMatch(JSON.stringify(fresh), /Private project attachment|Original digest|Rewrite the summary/);
   await retry.close();
 
   console.log('PASS: file picker, drop, removal, unsupported/oversize errors, image decoding, attachment-only send, retry restoration and follow-up history; real-browser sidebar rendering, profile, model/reasoning/speed selection and persistence, provider capability changes, chat settings/context, streaming Markdown, Enter/Shift+Enter, keyboard model menu, per-tab control consent across replies, control/cancel, Edit and resend without automatic retry, page and control status, signed-out and no-page empty states, injection safety, narrow, dark and reduced-motion layouts.');

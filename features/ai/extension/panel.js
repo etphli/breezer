@@ -249,7 +249,11 @@ function updateControls() {
   $('file-input').disabled = running || state.readingFiles;
   document.querySelectorAll('.attachment-remove').forEach(button => { button.disabled = running || state.readingFiles; });
   research.setBusy(running);
-  $('recallos-draft').hidden = !state.recallOS;
+  const retryingProfile = state.retryMessage?.recallOSOnly === true;
+  const profileChip = $('recallos-draft');
+  profileChip.hidden = !restricted;
+  profileChip.textContent = retryingProfile ? 'Cancel retry ×' : 'RecallOS profile ×';
+  profileChip.setAttribute('aria-label', retryingProfile ? 'Cancel RecallOS retry' : 'Remove RecallOS profile');
   $('recallos-preview').disabled = running || Boolean(state.recallOSRequest);
   $('recallos-attach').disabled = running;
   $('control-toggle').disabled = running || restricted || !state.page || state.page.pdf || research.size > 0;
@@ -900,6 +904,7 @@ function offerRetry(run, failed = true) {
   button.textContent = 'Edit and resend';
   button.addEventListener('click', () => {
     if (state.running) return;
+    if (state.retryMessage?.recallOSOnly) return notify('Cancel the current RecallOS retry before editing another message.');
     const prompt = $('prompt');
     if (prompt.value.trim() && prompt.value.trim() !== original.text) {
       notify('Your draft is still in the message box. Send or clear it first, then choose Edit and resend.');
@@ -1391,7 +1396,7 @@ $('prompt').addEventListener('input', () => {
   keepNewTabDraft();
   if (!$('prompt').value.trim()) {
     if (state.browserTask === '') state.browserTask = null;
-    state.retryMessage = null;
+    if (!state.retryMessage?.recallOSOnly) state.retryMessage = null;
   }
   resizePrompt();
 });
@@ -1496,6 +1501,7 @@ $('new-chat').addEventListener('click', () => {
   $('prompt').focus();
 });
 function startOver() {
+  if (state.retryMessage?.recallOSOnly) $('prompt').value = '';
   research.clear();
   state.retryMessage = null;
   state.browserTask = null;
@@ -1728,7 +1734,15 @@ $('profile-dialog').addEventListener('close', () => {
 });
 $('recallos-draft').addEventListener('click', () => {
   state.recallOS = null;
-  updateControls();
+  if (state.retryMessage?.recallOSOnly) {
+    state.retryMessage = null;
+    state.browserTask = null;
+    state.fileGeneration++;
+    state.attachments = [];
+    $('prompt').value = '';
+    renderAttachments();
+  }
+  resizePrompt();
   $('prompt').focus();
 });
 
@@ -1891,12 +1905,16 @@ async function initialize() {
     state.chatEpoch = state.seenEpoch ?? epoch;
     if (cleared && messages.length) setChatId(crypto.randomUUID());
     else {
-      // Earlier saved chats identified RecallOS only in the question's context label.
-      const profileTurns = new Set(messages.filter(message => message.role === 'user'
-        && /^RecallOS profile \([a-z0-9_-]+\)$/.test(message.contextTitle)).map(message => message.id));
+      // Legacy replies carried no sharing marker. A compacted archive may have
+      // dropped the question that identified a reply as coming from RecallOS.
+      const questions = new Map(messages.filter(message => message.role === 'user').map(message => [message.id, message]));
+      for (const question of questions.values()) {
+        if (/^RecallOS profile \([a-z0-9_-]+\)$/.test(question.contextTitle)) question.recallOSOnly = true;
+      }
       for (const message of messages) {
-        if (profileTurns.has(message.id) || (message.role === 'assistant'
-            && profileTurns.has(message.id?.replace(/-reply$/, '')))) message.recallOSOnly = true;
+        if (message.role !== 'assistant' || typeof message.id !== 'string' || !message.id.endsWith('-reply')) continue;
+        const question = questions.get(message.id.slice(0, -6));
+        if (!question || question.recallOSOnly) message.recallOSOnly = true;
       }
       state.messages = messages;
       if (messages.length) prependSavedMessages(messages.length);
