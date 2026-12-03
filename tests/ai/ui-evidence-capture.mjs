@@ -11,9 +11,13 @@ async function surfacePaintMatches(page, png, surface) {
     context.fillStyle = surface.color; context.fillRect(0, 0, 1, 1);
     const expected = context.getImageData(0, 0, 1, 1).data;
     context.drawImage(image, 0, 0);
-    const { left, right, bottom } = surface.rect;
-    return [left + 12, (left + right) / 2, right - 12].every(x => {
-      const pixel = context.getImageData(Math.floor(x * image.width / innerWidth), Math.floor((bottom - 12) * image.height / innerHeight), 1, 1).data;
+    const { left, right, top, bottom } = surface.rect;
+    const points = [left + 12, (left + right) / 2, right - 12].map(x => [x, bottom - 12]);
+    // A repeated tile can paint the entire footer correctly while the side
+    // padding halfway down the dialog shows the backdrop instead.
+    if (surface.dialog) points.push([left + 6, (top + bottom) / 2], [right - 6, (top + bottom) / 2]);
+    return points.every(([x, y]) => {
+      const pixel = context.getImageData(Math.floor(x * image.width / innerWidth), Math.floor(y * image.height / innerHeight), 1, 1).data;
       return [0, 1, 2].every(channel => Math.abs(pixel[channel] - expected[channel]) <= 8);
     });
   }, { png: png.toString('base64'), surface });
@@ -21,7 +25,7 @@ async function surfacePaintMatches(page, png, surface) {
 
 export async function captureStablePanel(page, path, { surfaceSelector, corruptFixture } = {}) {
   await page.mouse.move(page.viewportSize().width - 2, 2);
-  const surface = surfaceSelector ? await page.locator(surfaceSelector).evaluate(node => ({ rect: node.getBoundingClientRect().toJSON(), color: getComputedStyle(node).backgroundColor })) : null;
+  const surface = surfaceSelector ? await page.locator(surfaceSelector).evaluate(node => ({ dialog: node.matches('dialog'), rect: node.getBoundingClientRect().toJSON(), color: getComputedStyle(node).backgroundColor })) : null;
   if (surface) {
     assert.ok(surface.rect.left >= 0 && surface.rect.right <= page.viewportSize().width && surface.rect.top >= 0 && surface.rect.bottom <= page.viewportSize().height, 'Captured surface fits the viewport');
     if (corruptFixture) assert.equal(await surfacePaintMatches(page, await readFile(corruptFixture), surface), false, 'Surface guard rejects the recorded corrupt screenshot');
