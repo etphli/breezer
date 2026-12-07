@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { installBackground, ORGANATO_SWITCHES_KEY as BACKGROUND_KEY } from '../../features/ai/extension/background.js';
+import { installBackground, ORGANATO_SWITCHES_KEY as BACKGROUND_KEY, NEWTAB_VIEW_KEY as BACKGROUND_VIEW_KEY, NEWTAB_VIEW_MAX_AGE_MS as BACKGROUND_VIEW_MAX_AGE_MS, readNewTabView } from '../../features/ai/extension/background.js';
 import { requestView, normalizeView, organatoState, ORGANATO_SWITCHES_KEY } from '../../features/ai/extension/newtab.js';
 import { fakeChrome, event, tick } from './browser-api-fixture.mjs';
 import { validateChat } from '../../features/ai/host/protocol.mjs';
@@ -494,4 +494,163 @@ test('cache-enabled background preserves PR18 attachments and panel sender check
     assert.throws(() => validateChat({ ...forwarded, attachments: [{ ...attachments[0], path: '/private/file' }] }),
       'the integrated protocol still calls the real attachment validator');
   } finally { trusted.onDisconnect.emit(); }
+});
+
+// Session storage as Chrome provides it: in memory only, cleared when the browser quits.
+function addSession(fake) {
+  const data = {};
+  fake.api.storage.session = {
+    data,
+    async get(key) { return { [key]: structuredClone(data[key]) }; },
+    async set(values) { Object.assign(data, structuredClone(values)); },
+    async remove(key) { delete data[key]; },
+  };
+  return data;
+}
+
+test('a New Tab paints the last confirmed panel before the helper answers, then saves the new answer', async () => {
+  const { fake } = bridge(() => ({}));
+  const session = addSession(fake);
+  const saved = { ...ON, exams: [], assignments: [], todos: [{ id: 'old', title: 'Saved to-do', kind: 'todo' }] };
+  session[BACKGROUND_VIEW_KEY] = { organato: saved, dashboardEnabled: true, savedAt: Date.now() - 1000 };
+  fake.native.postMessage = message => fake.native.sent.push(message);
+  const updates = [];
+  const view = requestView(fake.api, { timeoutMs: 1000, onUpdate: update => { updates.push(update); } });
+  for (let i = 0; i < 5 && !updates.length; i++) await tick();
+  // The saved panel arrives while the helper has not answered anything.
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].pending, true);
+  assert.deepEqual(updates[0].organato.todos.map(item => item.id), ['old']);
+  assert.equal(updates[0].topSites[0].title, 'Canvas');
+  const config = fake.native.sent.find(message => message.type === 'organato-view');
+  fake.native.onMessage.emit({ id: config.id, ok: true, value: { ...ON, cacheCapability: 0 } });
+  await tick();
+  const list = fake.native.sent.find(message => message.type === 'organato-list');
+  fake.native.onMessage.emit({ id: list.id, ok: true, value: ITEMS });
+  const result = await view;
+  assert.deepEqual(result.organato.exams.map(item => item.id), ['x']);
+  await tick();
+  assert.deepEqual(session[BACKGROUND_VIEW_KEY].organato.exams.map(item => item.id), ['x']);
+});
+
+test('the saved panel is dropped after failures, Settings changes and an hour for an account', async () => {
+  const { fake, open } = bridge(message => message.type === 'organato-view' ? { ok: false, error: 'Helper failed' } : { ok: true, value: {} });
+  const session = addSession(fake);
+  const fresh = () => ({ organato: { ...ON, exams: [], assignments: [], todos: [] }, dashboardEnabled: true, savedAt: Date.now() });
+  session[BACKGROUND_VIEW_KEY] = fresh();
+  const failed = await requestView(fake.api, { timeoutMs: 1000, onUpdate: () => {} });
+  assert.equal(failed.organato.error, 'Helper failed');
+  await tick();
+  assert.equal(session[BACKGROUND_VIEW_KEY], undefined);
+
+  session[BACKGROUND_VIEW_KEY] = fresh();
+  const settings = open('breezer-organato-settings', 'workspace.html');
+  settings.postMessage({ id: 'change', type: 'configure', settings: { allowAI: false } });
+  await tick();
+  assert.equal(session[BACKGROUND_VIEW_KEY], undefined);
+  settings.disconnect();
+
+  session[BACKGROUND_VIEW_KEY] = { ...fresh(), savedAt: Date.now() - BACKGROUND_VIEW_MAX_AGE_MS };
+  assert.equal(await readNewTabView(fake.api), null);
+  // Without an account the panel holds no items, so its age does not matter.
+  session[BACKGROUND_VIEW_KEY] = { organato: { ...ON, connected: false }, dashboardEnabled: true, savedAt: Date.now() - 10 * BACKGROUND_VIEW_MAX_AGE_MS };
+  assert.equal((await readNewTabView(fake.api)).organato.connected, false);
+  // A clock that went backwards cannot keep a panel forever.
+  session[BACKGROUND_VIEW_KEY] = { ...fresh(), savedAt: Date.now() + 60_000 };
+  assert.equal(await readNewTabView(fake.api), null);
+});
+
+test('a refresh and a switched-off dashboard never show the saved panel', async () => {
+  const { fake } = bridge(message => ({ ok: true, value: message.type === 'organato-view' ? { ...ON, connected: false } : {} }));
+  const session = addSession(fake);
+  session[BACKGROUND_VIEW_KEY] = { organato: { ...ON, exams: [], assignments: [], todos: [] }, dashboardEnabled: true, savedAt: Date.now() };
+  const updates = [];
+  await requestView(fake.api, { timeoutMs: 1000, refresh: true, onUpdate: update => updates.push(update) });
+  assert.deepEqual(updates, []);
+  await fake.api.storage.local.set({ [ORGANATO_SWITCHES_KEY]: { enabled: false, dashboardEnabled: true } });
+  session[BACKGROUND_VIEW_KEY] = { organato: { ...ON, exams: [], assignments: [], todos: [] }, dashboardEnabled: true, savedAt: Date.now() };
+  const off = await requestView(fake.api, { timeoutMs: 1000, onUpdate: update => updates.push(update) });
+  assert.deepEqual(updates, []);
+  assert.equal(off.organato.enabled, false);
+});
+
+test('browser startup fills the saved panel once, and not when Organato is off', async () => {
+  const fake = fakeChrome();
+  fake.api.runtime.id = 'test';
+  fake.api.runtime.getURL = path => `chrome-extension://test/${path}`;
+  fake.api.runtime.onStartup = event();
+  fake.api.topSites = { get: async () => [] };
+  const session = addSession(fake);
+  fake.native.postMessage = message => { fake.native.sent.push(message); queueMicrotask(() => fake.native.onMessage.emit({ id: message.id, ok: true, value: { ...ON, connected: false } })); };
+  installBackground(fake.api);
+  assert.equal(fake.native.sent.length, 0, 'starting the worker alone does not start the helper');
+  fake.api.runtime.onStartup.emit();
+  for (let i = 0; i < 10 && !session[BACKGROUND_VIEW_KEY]; i++) await tick();
+  assert.equal(session[BACKGROUND_VIEW_KEY].organato.connected, false);
+  assert.deepEqual(fake.native.sent.map(message => message.type), ['organato-view']);
+  // Already filled: a second start asks nothing.
+  fake.api.runtime.onStartup.emit();
+  for (let i = 0; i < 5; i++) await tick();
+  assert.equal(fake.native.sent.length, 1);
+  // Off: nothing is asked or saved.
+  delete session[BACKGROUND_VIEW_KEY];
+  await fake.api.storage.local.set({ [BACKGROUND_KEY]: { enabled: false, dashboardEnabled: true } });
+  fake.api.runtime.onStartup.emit();
+  for (let i = 0; i < 5; i++) await tick();
+  assert.equal(fake.native.sent.length, 1);
+  assert.equal(session[BACKGROUND_VIEW_KEY], undefined);
+});
+
+test('a panel from the worker cache keeps its age, and an answer started before Settings changes is not saved', async () => {
+  const fingerprint = 'a'.repeat(64);
+  const { fake, open } = bridge(message => ({ ok: true, value: message.type === 'organato-view'
+    ? { ...ON, cacheCapability: 1, fingerprint } : { ...ITEMS, truncated: false, fingerprint } }));
+  const session = addSession(fake);
+  await requestView(fake.api, { timeoutMs: 1000 });
+  await tick();
+  const listedAt = session[BACKGROUND_VIEW_KEY].savedAt;
+  delete session[BACKGROUND_VIEW_KEY];
+  const realNow = Date.now;
+  Date.now = () => realNow() + 30 * 60 * 1000;
+  try {
+    await requestView(fake.api, { timeoutMs: 1000 });
+    await tick();
+  } finally { Date.now = realNow; }
+  assert.equal(fake.native.sent.filter(message => message.type === 'organato-list').length, 1, 'served from the worker cache');
+  assert.equal(session[BACKGROUND_VIEW_KEY].savedAt, listedAt);
+
+  delete session[BACKGROUND_VIEW_KEY];
+  const answer = fake.native.postMessage;
+  const held = [];
+  fake.native.postMessage = message => { if (message.type === 'organato-view' && !held.length) held.push(message); else answer(message); };
+  const view = requestView(fake.api, { timeoutMs: 1000 });
+  for (let i = 0; i < 5 && !held.length; i++) await tick();
+  const settings = open('breezer-organato-settings', 'workspace.html');
+  settings.postMessage({ id: 'change', type: 'configure', settings: { allowAI: false } });
+  await tick();
+  fake.native.sent.push(held[0]);
+  fake.native.onMessage.emit({ id: held[0].id, ok: true, value: { ...ON, cacheCapability: 1, fingerprint } });
+  await view;
+  await tick();
+  settings.disconnect();
+  assert.equal(session[BACKGROUND_VIEW_KEY], undefined);
+});
+
+test('a saved panel read before Settings changes is not painted after them', async () => {
+  const { fake, open } = bridge(message => ({ ok: true, value: message.type === 'organato-view' ? { ...ON, connected: false } : {} }));
+  const session = addSession(fake);
+  session[BACKGROUND_VIEW_KEY] = { organato: { ...ON, exams: [], assignments: [], todos: [{ id: 'old', title: 'Old account', kind: 'todo' }] }, dashboardEnabled: true, savedAt: Date.now() };
+  let releaseSites;
+  fake.api.topSites.get = () => new Promise(resolve => { releaseSites = () => resolve([]); });
+  const updates = [];
+  const view = requestView(fake.api, { timeoutMs: 1000, onUpdate: update => updates.push(update) });
+  for (let i = 0; i < 5; i++) await tick();
+  const settings = open('breezer-organato-settings', 'workspace.html');
+  settings.postMessage({ id: 'change', type: 'configure', settings: { allowAI: false } });
+  await tick();
+  releaseSites();
+  const result = await view;
+  settings.disconnect();
+  assert.deepEqual(updates.filter(update => update.organato?.todos?.some(item => item.id === 'old')), []);
+  assert.equal(result.organato.connected, false);
 });

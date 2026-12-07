@@ -313,14 +313,22 @@ async function pageInventory(cdp) {
   }
   return accountPageTargets(targetInfos, evidence);
 }
-export function summarize(values) {
+function percentiles(values) {
   const sorted = [...values].sort((a, b) => a - b);
   assert.ok(sorted.length && sorted.every(Number.isFinite), 'Expected finite measurements');
-  const percentile = p => {
+  return { sorted, at: p => {
     const i = (sorted.length - 1) * p;
     return sorted[Math.floor(i)] + (sorted[Math.ceil(i)] - sorted[Math.floor(i)]) * (i % 1);
-  };
-  return { count: sorted.length, median: percentile(0.5), min: sorted[0], max: sorted.at(-1), p25: percentile(0.25), p75: percentile(0.75) };
+  } };
+}
+export function summarize(values) {
+  const { sorted, at } = percentiles(values);
+  return { count: sorted.length, median: at(0.5), min: sorted[0], max: sorted.at(-1), p25: at(0.25), p75: at(0.75) };
+}
+// Linear interpolation between closest ranks, as in summarize().
+export function summarizeTail(values) {
+  const { sorted, at } = percentiles(values);
+  return { count: sorted.length, p50: at(0.5), p95: at(0.95), p99: at(0.99), max: sorted.at(-1) };
 }
 const ps = () => parseProcesses(execFileSync('/bin/ps', ['-axo', 'pid=,ppid=,rss=,command='], { encoding: 'utf8', timeout: 2000 }));
 const processLoad = pid => processTree(parseProcessLoad(execFileSync('/bin/ps', ['-axo', 'pid=,ppid=,rss=,%cpu=,time=,lstart=,command='], { encoding: 'utf8', timeout: 2000, env: { ...process.env, LC_ALL: 'C' } })), pid);
@@ -337,13 +345,21 @@ async function until(label, probe, timeout = 30000, interval = 25) {
   }
   throw new Error(`${label} timed out: ${last?.message || 'condition never became true'}`);
 }
+// Target.closeTarget can return before the tab is gone; under load a later
+// page count could otherwise still include it.
+export async function closeTargetAndWait(cdp, targetId) {
+  await cdp.send('Target.closeTarget', { targetId });
+  await until(`close ${targetId}`, async () => !(await cdp.send('Target.getTargets')).targetInfos.some(target => target.targetId === targetId), 10000);
+}
 export class CDP {
   constructor(socket) {
     this.socket = socket;
     this.next = 0;
     this.pending = new Map();
+    this.listeners = new Set();
     socket.addEventListener('message', event => {
       const result = JSON.parse(String(event.data));
+      if (result.id === undefined) { for (const listener of this.listeners) listener(result); return; }
       const pending = this.pending.get(result.id);
       if (!pending) return;
       this.pending.delete(result.id);
@@ -369,6 +385,8 @@ export class CDP {
       this.socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
     });
   }
+  // Protocol events (messages without an id). Returns an unsubscribe function.
+  on(listener) { this.listeners.add(listener); return () => this.listeners.delete(listener); }
   async attach(targetId) { return (await this.send('Target.attachToTarget', { targetId, flatten: true })).sessionId; }
   async evaluate(session, expression, timeoutMs = 30000) {
     const response = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, session, timeoutMs);
@@ -441,7 +459,150 @@ export async function pageReady(cdp, session, expectedUrl, productNewTab = false
     throw error;
   }
 }
-const pageStateExpression = `({url:location.href,visibilityState:document.visibilityState,hidden:document.hidden,hasFocus:document.hasFocus(),readyState:document.readyState,bodyWidth:document.body?.getBoundingClientRect().width,viewport:{width:innerWidth,height:innerHeight},navigationTiming:performance.getEntriesByType('navigation')[0]?.toJSON()})`;
+// "Fully loaded" applies the same browser-neutral rules to every product's new
+// tab: in the page and each embedded frame, the document has loaded, fonts are
+// ready, every image a visitor could see has loaded or failed, and nothing
+// visible is still marked aria-busy (Breezer's shortcuts and Organato panel use
+// it while waiting). Open shadow roots are searched, because Chrome's new tab is
+// built from web components. Separately, no network request may be in flight.
+export const fullLoadQuietMs = 500;
+export const fullLoadTimeoutMs = 20000;
+export const frameLoadExpression = `(() => {
+  const roots = [document], pending = [];
+  const onScreen = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth; };
+  for (let i = 0; i < roots.length; i++) for (const el of roots[i].querySelectorAll('*')) {
+    if (el.shadowRoot) roots.push(el.shadowRoot);
+    if (el.localName === 'img' && !el.complete && (el.loading !== 'lazy' || onScreen(el))) pending.push('image ' + String(el.currentSrc || el.src).slice(0, 120));
+    if (el.getAttribute('aria-busy') === 'true' && el.getClientRects().length) pending.push('busy ' + (el.id || el.localName));
+  }
+  if (document.readyState !== 'complete') pending.push('document ' + document.readyState);
+  if (document.fonts && document.fonts.status !== 'loaded') pending.push('fonts');
+  return { url: location.href, bodyWidth: document.body ? document.body.getBoundingClientRect().width : 0, readyState: document.readyState, pending };
+})()`;
+// Records the wall-clock start of every animation frame in the page, so the
+// endpoint can be the first frame that renders the settled page. Re-run on each
+// poll: it is a no-op once installed and reinstalls after a redirect.
+export const frameRecorderExpression = `(() => {
+  if (!window.__benchmarkFrames) {
+    const frames = window.__benchmarkFrames = [];
+    const tick = time => { frames.push(performance.timeOrigin + time); if (frames.length < 5000) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  }
+  return true;
+})()`;
+// The first recorded frame at or after a host time (both are wall-clock epochs).
+export function firstFrameAfter(frames, atEpochMs) {
+  return (frames || []).find(frame => frame >= atEpochMs);
+}
+// Tracks requests across the tab and any frames or workers it starts. Frames
+// start paused so their first request is seen before they run.
+export function networkTracker(cdp, now = () => performance.now()) {
+  const sessions = new Map(); // sessionId -> type
+  const inflight = new Map();
+  const tracker = { sessions, inflight, events: 0, lastActivityAt: undefined, requests: 0, errors: [] };
+  const touch = () => { tracker.events++; tracker.lastActivityAt = now(); };
+  tracker.watch = async (sessionId, type) => {
+    sessions.set(sessionId, type);
+    const steps = [cdp.send('Network.enable', {}, sessionId)];
+    if (type !== 'worker') steps.push(cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, sessionId));
+    await Promise.all(steps);
+  };
+  const adopt = async ({ sessionId, targetInfo, waitingForDebugger }) => {
+    try {
+      if (['iframe', 'worker'].includes(targetInfo.type)) await tracker.watch(sessionId, targetInfo.type);
+    } catch (error) { tracker.errors.push(`${targetInfo.type} ${targetInfo.url}: ${error.message}`); }
+    if (waitingForDebugger) await cdp.send('Runtime.runIfWaitingForDebugger', {}, sessionId).catch(() => {});
+  };
+  tracker.stop = cdp.on(({ method, params, sessionId }) => {
+    if (!sessionId || !sessions.has(sessionId)) return;
+    // A frame in another process reports its document request starting in the
+    // parent and finishing in its own session, so requests are keyed by id alone.
+    const key = params?.requestId;
+    if (method === 'Target.attachedToTarget') void adopt(params);
+    else if (method === 'Target.detachedFromTarget') {
+      sessions.delete(params.sessionId);
+      for (const [pendingKey, request] of inflight) if (request.sessionId === params.sessionId) inflight.delete(pendingKey);
+      touch();
+    } else if (method === 'Network.requestWillBeSent' && params.type !== 'EventSource') {
+      if (!inflight.has(key)) tracker.requests++;
+      inflight.set(key, { sessionId, url: params.request.url });
+      touch();
+    } else if ((method === 'Network.loadingFinished' || method === 'Network.loadingFailed') && inflight.delete(key)) touch();
+  });
+  return tracker;
+}
+// Opens one new tab and times both the existing "usable" endpoint and full
+// load. The page settles when every check first held and the network had gone
+// quiet; that is accepted only after everything stays settled for the quiet
+// window. Full load is the first animation frame at or after settling, so the
+// finished page has been rendered, not only built.
+export async function openFullyLoadedTab(cdp, url, { quietMs = fullLoadQuietMs, timeoutMs = fullLoadTimeoutMs, pollMs = 10 } = {}) {
+  const tracker = networkTracker(cdp);
+  // New pages start paused, so tracking is on before the tab's first request.
+  // Turning this off detaches those sessions, so it stays on until the tab closes.
+  const attached = new Map();
+  const stopAttached = cdp.on(({ method, params, sessionId }) => {
+    if (!sessionId && method === 'Target.attachedToTarget' && params.waitingForDebugger) attached.set(params.targetInfo.targetId, params.sessionId);
+  });
+  await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'page' }] });
+  const started = performance.now();
+  let targetId;
+  try {
+    ({ targetId } = await cdp.send('Target.createTarget', { url }));
+    while (!attached.has(targetId)) {
+      assert.ok(performance.now() - started < 10000, 'New tab was not attached');
+      await sleep(1);
+    }
+    const session = attached.get(targetId);
+    await tracker.watch(session, 'page');
+    await cdp.send('Runtime.runIfWaitingForDebugger', {}, session);
+    await cdp.send('Target.activateTarget', { targetId });
+    let usableMs, settledAt, settledEvents, pending = [], lastKey;
+    // Each change in what is still pending, so a slow open shows what it waited on.
+    const timeline = [];
+    for (;;) {
+      const frames = [...tracker.sessions].filter(([, type]) => type !== 'worker').map(([id]) => id);
+      const states = await Promise.all(frames.map(id => cdp.evaluate(id, frameLoadExpression, 5000)
+        .catch(error => (tracker.sessions.has(id) ? { pending: [`frame ${error.message.slice(0, 80)}`] } : { pending: [] }))));
+      // After the checks return, so the page is never counted ready before it was.
+      const polledAt = performance.now();
+      const main = states[frames.indexOf(session)] || { pending: ['page not evaluated'] };
+      const opened = main.url && main.url !== 'about:blank';
+      if (opened) await cdp.evaluate(session, frameRecorderExpression, 5000).catch(() => {});
+      if (usableMs === undefined && opened && main.readyState === 'complete' && main.bodyWidth > 0) usableMs = polledAt - started;
+      pending = [...states.flatMap(state => state.pending), ...(opened ? [] : ['page still about:blank']),
+        ...[...tracker.inflight.values()].map(request => `request ${request.url.slice(0, 120)}`)];
+      const key = pending.map(item => item.replace(/[?#].*$/, '')).sort().join('\n');
+      if (key !== lastKey) { timeline.push({ atMs: Math.round(polledAt - started), pending: key ? key.split('\n').slice(0, 12) : [] }); lastKey = key; }
+      const now = performance.now();
+      if (pending.length || (settledAt !== undefined && tracker.events !== settledEvents)) settledAt = undefined;
+      if (!pending.length && settledAt === undefined) { settledAt = Math.max(polledAt, tracker.lastActivityAt ?? 0); settledEvents = tracker.events; }
+      if (settledAt !== undefined && now - settledAt >= quietMs) {
+        // The page's own clock, to separate document loading from later work.
+        const pageTiming = await cdp.evaluate(session, `(() => { const n = performance.getEntriesByType('navigation')[0]; const paint = Object.fromEntries(performance.getEntriesByType('paint').map(entry => [entry.name, Math.round(entry.startTime)]));
+          return n && { responseEnd: Math.round(n.responseEnd), domInteractive: Math.round(n.domInteractive), domContentLoaded: Math.round(n.domContentLoadedEventEnd), loadEnd: Math.round(n.loadEventEnd), ...paint,
+            resources: performance.getEntriesByType('resource').map(r => [r.name.split('/').pop().replace(/[?#].*/, ''), Math.round(r.startTime), Math.round(r.responseEnd)]) }; })()`, 5000).catch(() => null);
+        const frames = await cdp.evaluate(session, 'window.__benchmarkFrames || []', 5000).catch(() => []);
+        const frame = firstFrameAfter(frames, performance.timeOrigin + settledAt);
+        const sample = { pageTiming, requestedUrl: url, resolvedUrl: main.url, usableMs, settledMs: settledAt - started,
+          fullyLoadedMs: (frame === undefined ? performance.timeOrigin + settledAt : frame) - performance.timeOrigin - started, painted: frame !== undefined, timedOut: false,
+          requests: tracker.requests, frames: frames.length, attachErrors: tracker.errors, timeline };
+        return sample;
+      }
+      if (now - started > timeoutMs) {
+        return { requestedUrl: url, resolvedUrl: main.url, usableMs, fullyLoadedMs: timeoutMs, timedOut: true,
+          pending: pending.slice(0, 20), requests: tracker.requests, frames: frames.length, attachErrors: tracker.errors, timeline };
+      }
+      await sleep(pollMs);
+    }
+  } finally {
+    tracker.stop();
+    stopAttached();
+    if (targetId) await closeTargetAndWait(cdp, targetId);
+    await cdp.send('Target.setAutoAttach', { autoAttach: false, waitForDebuggerOnStart: false, flatten: true }).catch(() => {});
+  }
+}
+const pageStateExpression =`({url:location.href,visibilityState:document.visibilityState,hidden:document.hidden,hasFocus:document.hasFocus(),readyState:document.readyState,bodyWidth:document.body?.getBoundingClientRect().width,viewport:{width:innerWidth,height:innerHeight},navigationTiming:performance.getEntriesByType('navigation')[0]?.toJSON()})`;
 export async function captureFailureState(instance, error) {
   const operation = { ...instance.operation, benchmarkStage: instance.operation.stage, ...error.readiness };
   const state = { at: new Date().toISOString(), error: error.stack || error.message, operation };
@@ -608,6 +769,15 @@ async function memorySample(instance, seconds, samples, footprintProbeExecutable
 }
 async function exercise(instance, fixtureUrl, options) {
   const { cdp, session, targetId, result } = instance;
+  // Full-load samples run first so sample 0 is the launch's first new tab.
+  if (options.newTabSamples) {
+    result.newTabFullLoads = [];
+    for (let index = 0; index < options.newTabSamples; index++) {
+      instance.operation = { stage: 'new-tab-full-load', requestedUrl: 'chrome://newtab/', index };
+      result.newTabFullLoads.push({ index, ...await openFullyLoadedTab(cdp, 'chrome://newtab/') });
+      await sleep(300);
+    }
+  }
   result.newTabs = [];
   for (const tabUrl of ['about:blank', 'chrome://newtab/']) {
     for (let repeat = 0; repeat < options.repetitions; repeat++) {
@@ -656,7 +826,7 @@ async function exercise(instance, fixtureUrl, options) {
   result.memoryMultiTab = await memorySample(instance, options.settleSeconds, options.memorySamples, options.footprintProbeExecutable);
   // Both products quit with the same single fixture tab, so relaunches do not
   // compare a restored multi-tab session against a single-tab session.
-  for (const id of result.multiTabs) await cdp.send('Target.closeTarget', { targetId: id });
+  for (const id of result.multiTabs) await closeTargetAndWait(cdp, id);
   instance.operation = { stage: 'pre-relaunch', targetId, session, expectedUrl: fixtureUrl };
   await cdp.send('Target.activateTarget', { targetId });
   await cdp.send('Page.navigate', { url: fixtureUrl }, session);
@@ -680,6 +850,21 @@ export function aggregateTrials(trials, names = ['breezer', 'chrome']) {
       oneTabRssMiB: summarize(first.map(item => item.memoryOneTab.rssMiB.median)),
       multiTabRssMiB: summarize(first.map(item => item.memoryMultiTab.rssMiB.median)),
     };
+    const loads = first.flatMap(item => item.newTabFullLoads || []);
+    if (loads.length) {
+      // Timed-out opens count at the timeout, so the tail is never flattered.
+      const usable = loads.filter(load => load.usableMs !== undefined);
+      result[name].productNewTabFullLoad = {
+        fullyLoadedMs: summarizeTail(loads.map(load => load.fullyLoadedMs)),
+        usableMs: usable.length ? summarizeTail(usable.map(load => load.usableMs)) : null,
+        firstOpenPerLaunchFullyLoadedMs: summarizeTail(first.filter(item => item.newTabFullLoads?.length).map(item => item.newTabFullLoads[0].fullyLoadedMs)),
+        timedOut: loads.filter(load => load.timedOut).length,
+        // Settled pages with no later frame fall back to the settle time; count them.
+        unpainted: loads.filter(load => load.painted === false).length,
+        timeoutMs: fullLoadTimeoutMs,
+        quietMs: fullLoadQuietMs,
+      };
+    }
     for (const [metric, stage] of [['oneTabPhysicalFootprintMiB', 'memoryOneTab'], ['multiTabPhysicalFootprintMiB', 'memoryMultiTab']]) {
       if (first.some(item => item[stage]?.physicalFootprint)) result[name][metric] = summarizeFootprints(first.map(item => ({
         status: item[stage]?.physicalFootprint?.status, miB: item[stage]?.physicalFootprint?.median,
@@ -689,10 +874,10 @@ export function aggregateTrials(trials, names = ['breezer', 'chrome']) {
   return result;
 }
 export async function main(argv = process.argv.slice(2)) {
-  const help = `Usage: node script/benchmark_browsers.mjs --prepare|--run --breezer /absolute/Breezer.app --chrome '/Applications/Google Chrome.app' --output NEW_DIRECTORY [--trials 6 --repetitions 3 --tabs 10 --settle-seconds 5 --memory-samples 5] [--initialized-profiles] [--baseline-breezer /absolute/Previous/Breezer.app] [--physical-footprint]\n--initialized-profiles uses an untimed onboarding pass for each app and verifies each launched PID is active and frontmost at startup readiness. This is credential-isolated protocol v9, not fresh-profile startup.\n--baseline-breezer adds a previous Breezer under protocol v9 three-way. Requires initialized profiles and a multiple of six rounds; every app occupies each order position equally.\n--physical-footprint adds identity-checked macOS footprint and CPU probes under protocol v10. Requires initialized profiles and rerunning every comparison participant.\n--prepare verifies bundles, records environment, and compiles the native probes. It never launches a browser.\n--run performs measurements. Run only after builds and competing work have stopped. See docs/browser-benchmark.md.`;
+  const help = `Usage: node script/benchmark_browsers.mjs --prepare|--run --breezer /absolute/Breezer.app --chrome '/Applications/Google Chrome.app' --output NEW_DIRECTORY [--trials 6 --repetitions 3 --tabs 10 --settle-seconds 5 --memory-samples 5] [--initialized-profiles] [--baseline-breezer /absolute/Previous/Breezer.app] [--physical-footprint] [--new-tab-samples 60]\n--initialized-profiles uses an untimed onboarding pass for each app and verifies each launched PID is active and frontmost at startup readiness. This is credential-isolated protocol v9, not fresh-profile startup.\n--baseline-breezer adds a previous Breezer under protocol v9 three-way. Requires initialized profiles and a multiple of six rounds; every app occupies each order position equally.\n--physical-footprint adds identity-checked macOS footprint and CPU probes under protocol v10. Requires initialized profiles and rerunning every comparison participant.\n--new-tab-samples opens the product new tab that many times per initialized launch, before the other checks, and records when everything on it has loaded (document, fonts, visible images, aria-busy sections, embedded frames and network quiet for 500 ms). The summary adds p50/p95/p99/max. See docs/browser-benchmark.md.\n--prepare verifies bundles, records environment, and compiles the native probes. It never launches a browser.\n--run performs measurements. Run only after builds and competing work have stopped. See docs/browser-benchmark.md.`;
   if (argv.includes('--help') || !argv.length) { console.log(help); return; }
-  const options = { trials: 6, repetitions: 3, tabs: 10, settleSeconds: 5, memorySamples: 5 };
-  const valueKeys = { '--breezer': 'breezer', '--baseline-breezer': 'baselineBreezer', '--chrome': 'chrome', '--output': 'output', '--trials': 'trials', '--repetitions': 'repetitions', '--tabs': 'tabs', '--settle-seconds': 'settleSeconds', '--memory-samples': 'memorySamples' };
+  const options = { trials: 6, repetitions: 3, tabs: 10, settleSeconds: 5, memorySamples: 5, newTabSamples: 0 };
+  const valueKeys = { '--breezer': 'breezer', '--baseline-breezer': 'baselineBreezer', '--chrome': 'chrome', '--output': 'output', '--trials': 'trials', '--repetitions': 'repetitions', '--tabs': 'tabs', '--settle-seconds': 'settleSeconds', '--memory-samples': 'memorySamples', '--new-tab-samples': 'newTabSamples' };
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
     if (arg === '--initialized-profiles') options.initializedProfiles = true;
@@ -707,6 +892,7 @@ export async function main(argv = process.argv.slice(2)) {
   assert.equal(process.platform, 'darwin', 'This benchmark requires macOS native windows');
   assert.ok(options.mode && options.breezer && options.chrome && options.output, help);
   for (const key of ['trials', 'repetitions', 'tabs', 'settleSeconds', 'memorySamples']) assert.ok(Number.isSafeInteger(options[key]) && options[key] >= 1, `Invalid ${key}`);
+  assert.ok(Number.isSafeInteger(options.newTabSamples) && options.newTabSamples >= 0, 'Invalid newTabSamples');
   assert.ok(options.tabs >= 2);
   const plan = comparisonPlan(options);
   options.output = resolve(options.output);
@@ -724,7 +910,7 @@ export async function main(argv = process.argv.slice(2)) {
   const probeExecutable = join(options.output, 'native-window-probe');
   await writeFile(probeSource, windowProbeSource);
   execFileSync('/usr/bin/xcrun', ['swiftc', probeSource, '-o', probeExecutable], { stdio: 'pipe', timeout: 120000 });
-  const report = { protocol: plan.protocol, status: options.mode === 'prepare' ? 'prepared' : 'running', options, browsers, roundOrders: plan.roundOrders, flags: commonFlags, environmentBefore: environment(), setups: [], trials: [] };
+  const report = { protocol: options.newTabSamples ? `${plan.protocol}-newtab-full-load` : plan.protocol, status: options.mode === 'prepare' ? 'prepared' : 'running', options, browsers, roundOrders: plan.roundOrders, flags: commonFlags, environmentBefore: environment(), setups: [], trials: [] };
   if (options.physicalFootprint) {
     const source = await readFile(join(root, 'script/macos_process_usage.c'));
     const sourcePath = join(options.output, 'macos-process-usage.c');

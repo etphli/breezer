@@ -172,6 +172,28 @@ All timing values use the same host monotonic clock. Startup begins immediately 
 
 New-tab timing starts before `Target.createTarget` and ends after the new foreground document is ready and two animation frames have passed. It separately measures `about:blank` and each browser's `chrome://newtab/` document. It waits for the product new tab to leave `about:blank`, and records the actual resolved URL. This measures programmatic tab creation and document readiness. It excludes a user's click or shortcut and does not establish that every asynchronous native new-tab control is ready.
 
+### New tab fully loaded (p50/p95/p99/max)
+
+Add `--new-tab-samples N` to an initialized-profile run to open each browser's `chrome://newtab/` N times per initialized launch and record when **everything on it has loaded**. The protocol label gains `-newtab-full-load`. These opens run before the other checks, so sample 0 is the launch's first new tab; the ordinary new-tab samples then run on a warmer browser than in runs without this option, so do not pool them with older runs.
+
+```sh
+node script/benchmark_browsers.mjs --run --initialized-profiles \
+  --breezer /path/to/Breezer.app --chrome '/Applications/Google Chrome.app' \
+  --output build/newtab-full-load-run --trials 6 --new-tab-samples 60
+```
+
+Timing starts before `Target.createTarget`. The same rules apply to every browser. In the page and in each embedded frame (including frames in other processes):
+
+- the document is `complete`, and fonts have loaded;
+- every image a visitor could see has loaded or failed (lazy images off screen are ignored);
+- nothing visible is marked `aria-busy="true"`. Breezer's shortcuts and Organato panel use this while they wait.
+
+Open shadow roots are searched, because Chrome's new tab is built from web components. No network request may be in flight in the tab, its frames or its workers. The tab and its frames are attached paused, so their first request is seen. A frame's document request starts in its parent and finishes in the frame itself, so requests are matched by request id.
+
+The page *settles* at the later of the poll that first saw every check pass (timed when the checks return) and the last network event (`settledMs`). Settling is accepted only after nothing changes for 500 ms. `fullyLoadedMs` is the first animation frame in the page at or after settling, so the finished page has been rendered, not only built. The tool records every frame's wall-clock start during the open; host and page share the system clock. `painted: false` (counted as `unpainted`) means no later frame was seen and the settle time was used. Resolution is the polling interval plus one CDP round trip, about 10–20 ms.
+
+Each sample also keeps a `timeline` of what was still pending whenever that changed, and `pageTiming`, the page's own navigation, paint and resource timings. Use them to see what a slow open waited on. The same open also records `usableMs`, the first poll that saw the page document ready. Breezer paints the last Organato panel the helper confirmed in this browser session (at most an hour old for an account) without `aria-busy`, so it counts as loaded. The helper's answer then redraws the panel's rows (with the same content when nothing changed) and shows the Refresh button, which stays hidden until then. A tab that never settles within 20 s is recorded as `timedOut` with what it was still waiting for. It counts at 20 s in the summary, so the tail never looks better than it is. Requests the browser makes outside the tab (Chrome's own services, extension service workers) are not seen. Visible results they produce are covered by the image, frame and `aria-busy` checks. The summary is `productNewTabFullLoad`, with p50, p95, p99 and max for `fullyLoadedMs`, `usableMs` and the first open of each launch. It uses linear interpolation between closest ranks. With fewer than about 100 samples per browser, p99 is effectively the maximum.
+
 Local navigation timing starts before `Page.navigate` and uses the same document readiness endpoint. It also records the full `PerformanceNavigationTiming` entry, including `domContentLoadedEventEnd`, `loadEventEnd`, and response timings. These page clock values are separate from host elapsed time. Both browsers receive exactly the same deterministic HTML, CSS, inline SVG, and script from one localhost server. Responses use `Cache-Control: no-store`; there are no external page resources. The HTML SHA-256 appears in the result.
 
 Memory is the sum of resident set sizes reported by macOS `ps` for the launched browser and every descendant. It is sampled five times, one second apart, after five seconds settling with one fixture tab and again with ten fixture tabs. Component extensions and native browser features remain enabled. Breezer's native workspace sidebar appears as a CDP `page` target, but it is excluded from content-tab counts only when the exact component URL is also verified by `chrome.runtime.getContexts` as `SIDE_PANEL` with `tabId: -1` and is absent from `chrome.tabs.query`. Its renderer and all other component memory remain included in RSS. Unverified or actual extension tabs still count. RSS can count shared pages more than once across processes, so this is **process-tree RSS**, not unique physical footprint or Activity Monitor's Memory value. Each sample includes the exact owned PIDs, sizes, and executable names. Per-trial medians feed the overall memory summary.
