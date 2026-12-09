@@ -484,3 +484,57 @@ test('native CPU rejects reuse, churn, missing counters and mismatched windows',
     assert.equal(nativeCpuWindow(fixtures, 200).status, 'unavailable', String(change));
   }
 });
+test('tail summary reports p50, p95, p99 and max by closest-rank interpolation', () => {
+  const values = Array.from({ length: 101 }, (_, index) => index);
+  assert.deepEqual(benchmark.summarizeTail(values), { count: 101, p50: 50, p95: 95, p99: 99, max: 100 });
+  assert.deepEqual(benchmark.summarizeTail([7]), { count: 1, p50: 7, p95: 7, p99: 7, max: 7 });
+  assert.throws(() => benchmark.summarizeTail([]));
+});
+test('network tracker matches a frame request that finishes in another session', async () => {
+  let emit;
+  const sent = [];
+  const cdp = { on: listener => { emit = listener; return () => { emit = undefined; }; },
+    send: async (method, params, sessionId) => { sent.push([method, sessionId]); return {}; } };
+  let clock = 0;
+  const tracker = benchmark.networkTracker(cdp, () => clock);
+  await tracker.watch('page', 'page');
+  emit({ sessionId: 'unrelated', method: 'Network.requestWillBeSent', params: { requestId: 'x', request: { url: 'https://other.test/' } } });
+  assert.equal(tracker.inflight.size, 0);
+  clock = 5;
+  emit({ sessionId: 'page', method: 'Network.requestWillBeSent', params: { requestId: 'frame-doc', type: 'Document', request: { url: 'chrome-untrusted://frame/' } } });
+  emit({ sessionId: 'page', method: 'Target.attachedToTarget', params: { sessionId: 'frame', targetInfo: { type: 'iframe', url: 'chrome-untrusted://frame/' }, waitingForDebugger: true } });
+  await new Promise(done => setImmediate(done));
+  assert.deepEqual(sent.filter(([, session]) => session === 'frame').map(([method]) => method), ['Network.enable', 'Target.setAutoAttach', 'Runtime.runIfWaitingForDebugger']);
+  clock = 9;
+  emit({ sessionId: 'frame', method: 'Network.loadingFinished', params: { requestId: 'frame-doc' } });
+  assert.equal(tracker.inflight.size, 0);
+  assert.equal(tracker.requests, 1);
+  assert.equal(tracker.lastActivityAt, 9);
+  emit({ sessionId: 'frame', method: 'Network.requestWillBeSent', params: { requestId: 'img', request: { url: 'https://img.test/a.png' } } });
+  emit({ sessionId: 'page', method: 'Target.detachedFromTarget', params: { sessionId: 'frame' } });
+  assert.equal(tracker.inflight.size, 0, 'requests of a removed frame no longer block');
+  tracker.stop();
+  assert.equal(emit, undefined);
+});
+test('aggregation adds tail summaries and counts timed-out opens at the timeout', () => {
+  const trial = (browser, loads) => ({ browser, profileState: 'initialized', startupUsableMs: 1,
+    newTabs: [{ requestedUrl: 'about:blank', usableMs: 1 }, { requestedUrl: 'chrome://newtab/', usableMs: 1 }],
+    navigations: [{ usableMs: 1, navigationTiming: { loadEventEnd: 1 } }], memoryOneTab: { rssMiB: { median: 1 } }, memoryMultiTab: { rssMiB: { median: 1 } },
+    newTabFullLoads: loads });
+  const reused = browser => ({ browser, profileState: 'reused', startupUsableMs: 1 });
+  const summary = aggregateTrials([
+    trial('breezer', [{ fullyLoadedMs: 300, usableMs: 50, timedOut: false }, { fullyLoadedMs: 100, usableMs: 40, timedOut: false }]), reused('breezer'),
+    trial('chrome', [{ fullyLoadedMs: benchmark.fullLoadTimeoutMs, timedOut: true }, { fullyLoadedMs: 200, usableMs: 90, timedOut: false }]), reused('chrome'),
+  ]);
+  assert.deepEqual(summary.breezer.productNewTabFullLoad.fullyLoadedMs, { count: 2, p50: 200, p95: 290, p99: 298, max: 300 });
+  assert.equal(summary.breezer.productNewTabFullLoad.firstOpenPerLaunchFullyLoadedMs.max, 300);
+  assert.equal(summary.chrome.productNewTabFullLoad.timedOut, 1);
+  assert.equal(summary.chrome.productNewTabFullLoad.fullyLoadedMs.max, benchmark.fullLoadTimeoutMs);
+  assert.equal(summary.chrome.productNewTabFullLoad.usableMs.count, 1);
+});
+test('full load ends at the first frame that can render the settled page', () => {
+  assert.equal(benchmark.firstFrameAfter([100, 116.6, 133.3], 120), 133.3);
+  assert.equal(benchmark.firstFrameAfter([100, 116.6], 116.6), 116.6);
+  assert.equal(benchmark.firstFrameAfter([100], 150), undefined);
+  assert.equal(benchmark.firstFrameAfter(undefined, 150), undefined);
+});

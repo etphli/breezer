@@ -126,6 +126,36 @@ export async function saveOrganatoSwitches(api, { enabled, dashboardEnabled }) {
   try { await api.storage.local.set({ [ORGANATO_SWITCHES_KEY]: { enabled, dashboardEnabled } }); } catch { /* the helper still answers */ }
 }
 
+// The last Organato panel the helper confirmed for a New Tab. A New Tab paints it
+// at once as a pending view while the helper confirms it again, so the panel no
+// longer waits for a helper process to start. It lives in session storage: kept
+// in memory, never written to disk, and cleared when the browser quits. Settings
+// changes and failed answers remove it. A connected panel follows the dashboard
+// cache's one-hour freshness; a panel without an account holds no items.
+export const NEWTAB_VIEW_KEY = 'newtab.organato.view.v1';
+export const NEWTAB_VIEW_MAX_AGE_MS = 60 * 60 * 1000;
+export async function readNewTabView(api, now = Date.now()) {
+  try {
+    const saved = (await api.storage.session.get(NEWTAB_VIEW_KEY))?.[NEWTAB_VIEW_KEY];
+    if (!saved || typeof saved.savedAt !== 'number' || !saved.organato || typeof saved.organato !== 'object') return null;
+    if (saved.savedAt > now || (saved.organato.connected && now - saved.savedAt >= NEWTAB_VIEW_MAX_AGE_MS)) return null;
+    return saved;
+  } catch { return null; }
+}
+async function rememberNewTabView(api, { organato, dashboardEnabled }, savedAt = Date.now()) {
+  if (!api.storage?.session) return;
+  try {
+    if (!organato || organato.error || organato.stale || organato.cached || organato.enabled === false || dashboardEnabled === false) await api.storage.session.remove(NEWTAB_VIEW_KEY);
+    else await api.storage.session.set({ [NEWTAB_VIEW_KEY]: { organato, dashboardEnabled, savedAt } });
+  } catch { /* The next New Tab asks the helper as before. */ }
+}
+const forgetNewTabView = api => api.storage?.session?.remove(NEWTAB_VIEW_KEY).catch(() => {});
+// A minimal port event for the background's own startup request.
+function event() {
+  const listeners = [];
+  return { addListener: listener => listeners.push(listener), emit: (...args) => listeners.forEach(listener => listener(...args)) };
+}
+
 function createOrganatoTransport(api) {
   const pending = new Map();
   let serial = 0, native = null, idleTimer;
@@ -370,7 +400,9 @@ export function installBackground(api) {
     });
     port.onDisconnect.addListener(() => { closed = true; pending.clear(); release(); });
   });
-  api.runtime.onConnect.addListener(port => {
+  // Settings changes bump this, so an answer started before them is never saved.
+  let newTabViewGeneration = 0;
+  const serveOrganato = port => {
     if (!['breezer-newtab', 'breezer-organato-settings'].includes(port.name)) return;
     if (port.sender?.id !== api.runtime.id || port.sender?.tab?.incognito) return;
     let url; try { url = new URL(port.sender.url); url.hash = ''; url.search = ''; } catch { return; }
@@ -392,6 +424,8 @@ export function installBackground(api) {
         if (settings) {
           if (!['view', 'configure'].includes(message.type)) throw new Error('Unknown settings action.');
           const release = message.type === 'configure' ? dashboardCache.hold() : null;
+          // Storage calls run in order, so a New Tab opened after this cannot read the old panel.
+          if (message.type === 'configure') { newTabViewGeneration++; void forgetNewTabView(api); }
           try { value = remember(await ask(message.type === 'view' ? 'organato-view' : 'organato-configure', { settings: message.settings }, stage => { if (!closed) port.postMessage({ type: 'progress', id: message.id, stage }); })); } finally { release?.(); }
         } else {
           if (!['view', 'refresh'].includes(message.type)) throw new Error('Unknown new-tab action.');
@@ -420,12 +454,23 @@ export function installBackground(api) {
               if (!closed && revision === requestRevision) port.postMessage({ type: 'sites', id: message.id, topSites });
             }).catch(() => {});
           }
-          let config;
+          let config, answered = false, provisional = false, listAt;
+          const generation = newTabViewGeneration;
           const refresh = message.refresh === true || message.type === 'refresh';
+          // Paint the last confirmed panel while the helper starts and confirms it.
+          if (HAS_NATIVE_HELPER && api.storage?.session && !refresh && saved?.enabled !== false && saved?.dashboardEnabled !== false) {
+            void readNewTabView(api).then(last => last && last.dashboardEnabled !== false && sites.then(topSites => {
+              if (closed || answered || revision !== requestRevision || generation !== newTabViewGeneration) return;
+              provisional = true;
+              port.postMessage({ type: 'view', id: message.id, pending: true, topSites, organato: last.organato, dashboardEnabled: last.dashboardEnabled });
+            })).catch(() => {});
+          }
           const getConfig = () => saved?.enabled === false || (!refresh && saved?.dashboardEnabled === false)
             ? Promise.resolve(saved) : ask('organato-view', { dashboardCache: 1 }, undefined, remaining());
           try { config = await getConfig(); } catch (error) {
             dashboardCache.invalidate();
+            answered = true;
+            void forgetNewTabView(api);
             const topSites = await byDeadline(sites.catch(() => []), () => []);
             if (!closed) port.postMessage({ type: 'view', id: message.id, topSites, organato: { error: error.message } });
             return;
@@ -447,7 +492,8 @@ export function installBackground(api) {
             savedResult = result;
             const currentFence = valid;
             void sites.then(topSites => {
-              if (!currentFence() || !active() || savedResult !== result || result.fingerprint !== config.fingerprint) return;
+              // A confirmed panel already shown is newer than the helper's saved copy.
+              if (provisional || answered || !currentFence() || !active() || savedResult !== result || result.fingerprint !== config.fingerprint) return;
               const dashboard = { ...config, exams: [], assignments: [], todos: [] };
               applyList(dashboard, result, true);
               port.postMessage({ type: 'view', id: message.id, pending: true, topSites, organato: dashboard, dashboardEnabled: config.dashboardEnabled });
@@ -487,6 +533,7 @@ export function installBackground(api) {
             try {
               const loaded = await byDeadline(list, () => { throw new Error('Organato timed out. Try again.'); });
               const result = loaded.value;
+              listAt = loaded.updatedAt;
               if (loaded.stale) { dashboard.stale = true; dashboard.updatedAt = loaded.updatedAt; dashboard.error = loaded.error; }
               if (!active()) throw Object.assign(new Error('Organato dashboard context changed.'), { code: 'DASHBOARD_CHANGED' });
               applyList(dashboard, result, loaded.saved === true);
@@ -494,12 +541,42 @@ export function installBackground(api) {
           }
           savedResult = null;
           value = { topSites, organato: config.enabled === false ? { enabled: false } : dashboard, dashboardEnabled: config.dashboardEnabled };
+          answered = true;
+          // A list from the worker's cache keeps its own age.
+          if (HAS_NATIVE_HELPER && revision === requestRevision && generation === newTabViewGeneration) await rememberNewTabView(api, value, listAt);
         }
         if (!closed && revision === requestRevision) port.postMessage(settings ? { id: message.id, ok: true, value } : { type: 'view', id: message.id, ...value });
-      })().catch(error => { if (!closed) { try { port.postMessage(settings ? { id: message.id, ok: false, error: error.message } : { type: 'view', id: message.id, topSites: [], organato: { error: error.message } }); } catch {} } });
+      })().catch(error => {
+        if (!settings) void forgetNewTabView(api);
+        if (!closed) { try { port.postMessage(settings ? { id: message.id, ok: false, error: error.message } : { type: 'view', id: message.id, topSites: [], organato: { error: error.message } }); } catch {} }
+      });
     });
     port.onDisconnect.addListener(() => { closed = true; readerController?.abort(); organato.close(port); });
-  });
+  };
+  api.runtime.onConnect.addListener(serveOrganato);
+  // Fill the saved panel when the browser starts, so the first New Tab need not
+  // wait for the helper either. It runs the same request a New Tab makes.
+  let warming = null;
+  const warmNewTabView = () => warming ||= (async () => {
+    if (!HAS_NATIVE_HELPER || !api.storage?.session || await readNewTabView(api)) return;
+    const saved = await loadOrganatoSwitches(api);
+    if (saved?.enabled === false || saved?.dashboardEnabled === false) return;
+    await new Promise(resolve => {
+      const messages = event(), disconnects = event();
+      const port = { name: 'breezer-newtab', sender: { id: api.runtime.id, url: api.runtime.getURL('newtab.html') },
+        onMessage: messages, onDisconnect: disconnects,
+        postMessage: message => { if (message?.type === 'view' && !message.pending) { disconnects.emit(); resolve(); } } };
+      serveOrganato(port);
+      messages.emit({ type: 'view', id: 'startup' });
+    });
+  })().catch(() => {}).finally(() => { warming = null; });
+  // New Tab formats today's date as soon as it opens. The first date formatter
+  // in the extension process loads the locale data (about 20 ms on an M1), and
+  // pages share that process, so doing it here keeps it off the first New Tab.
+  const warmDateFormatting = () => {
+    try { new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(Date.now()); } catch { /* New Tab formats it itself. */ }
+  };
+  api.runtime.onStartup?.addListener(() => { void warmNewTabView(); warmDateFormatting(); });
   if (!HAS_NATIVE_HELPER) {
     installCommands(api);
     return;
