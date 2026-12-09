@@ -544,6 +544,10 @@ export async function openFullyLoadedTab(cdp, url, { quietMs = fullLoadQuietMs, 
   const stopAttached = cdp.on(({ method, params, sessionId }) => {
     if (!sessionId && method === 'Target.attachedToTarget' && params.waitingForDebugger) attached.set(params.targetInfo.targetId, params.sessionId);
   });
+  // Pages the browser opens by itself during the sample are resumed at once and
+  // closed afterwards, so they neither stall nor outlive the sample.
+  const pagesBefore = new Set((await cdp.send('Target.getTargets')).targetInfos.filter(info => info.type === 'page').map(info => info.targetId));
+  const strays = [];
   await cdp.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: 'page' }] });
   const started = performance.now();
   let targetId;
@@ -554,6 +558,7 @@ export async function openFullyLoadedTab(cdp, url, { quietMs = fullLoadQuietMs, 
       await sleep(1);
     }
     const session = attached.get(targetId);
+    for (const [id, other] of attached) if (id !== targetId) void cdp.send('Runtime.runIfWaitingForDebugger', {}, other).catch(() => {});
     await tracker.watch(session, 'page');
     await cdp.send('Runtime.runIfWaitingForDebugger', {}, session);
     await cdp.send('Target.activateTarget', { targetId });
@@ -586,12 +591,12 @@ export async function openFullyLoadedTab(cdp, url, { quietMs = fullLoadQuietMs, 
         const frame = firstFrameAfter(frames, performance.timeOrigin + settledAt);
         const sample = { pageTiming, requestedUrl: url, resolvedUrl: main.url, usableMs, settledMs: settledAt - started,
           fullyLoadedMs: (frame === undefined ? performance.timeOrigin + settledAt : frame) - performance.timeOrigin - started, painted: frame !== undefined, timedOut: false,
-          requests: tracker.requests, frames: frames.length, attachErrors: tracker.errors, timeline };
+          requests: tracker.requests, frames: frames.length, attachErrors: tracker.errors, strays, timeline };
         return sample;
       }
       if (now - started > timeoutMs) {
         return { requestedUrl: url, resolvedUrl: main.url, usableMs, fullyLoadedMs: timeoutMs, timedOut: true,
-          pending: pending.slice(0, 20), requests: tracker.requests, frames: frames.length, attachErrors: tracker.errors, timeline };
+          pending: pending.slice(0, 20), requests: tracker.requests, frames: frames.length, attachErrors: tracker.errors, strays, timeline };
       }
       await sleep(pollMs);
     }
@@ -600,6 +605,12 @@ export async function openFullyLoadedTab(cdp, url, { quietMs = fullLoadQuietMs, 
     stopAttached();
     if (targetId) await closeTargetAndWait(cdp, targetId);
     await cdp.send('Target.setAutoAttach', { autoAttach: false, waitForDebuggerOnStart: false, flatten: true }).catch(() => {});
+    for (const info of (await cdp.send('Target.getTargets')).targetInfos) {
+      if (info.type === 'page' && info.targetId !== targetId && !pagesBefore.has(info.targetId)) {
+        strays.push(info.url);
+        await closeTargetAndWait(cdp, info.targetId);
+      }
+    }
   }
 }
 const pageStateExpression =`({url:location.href,visibilityState:document.visibilityState,hidden:document.hidden,hasFocus:document.hasFocus(),readyState:document.readyState,bodyWidth:document.body?.getBoundingClientRect().width,viewport:{width:innerWidth,height:innerHeight},navigationTiming:performance.getEntriesByType('navigation')[0]?.toJSON()})`;
@@ -861,6 +872,7 @@ export function aggregateTrials(trials, names = ['breezer', 'chrome']) {
         timedOut: loads.filter(load => load.timedOut).length,
         // Settled pages with no later frame fall back to the settle time; count them.
         unpainted: loads.filter(load => load.painted === false).length,
+        strayTabs: loads.reduce((count, load) => count + (load.strays?.length || 0), 0),
         timeoutMs: fullLoadTimeoutMs,
         quietMs: fullLoadQuietMs,
       };
