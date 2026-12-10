@@ -414,7 +414,7 @@ def check_omnibox(added, idl):
     session = source.split("OmniboxSession* GetSession(", 1)[1].split("\n}", 1)[0]
     require("IsInPrimaryMainFrame()" in session and "kNewTabPath" in session and
             "IsSidebarFrame(browser, frame)" in session and "GetIndexOfWebContents(" in source and
-            'url.ref_piece().starts_with("/sidebar?w=")' in source,
+            'url.ref().starts_with("/sidebar?w=")' in source,
             "Suggestions must be limited to the New Tab or the window-owned sidebar")
     opened = source.split("BreezerPrivateOpenOmniboxFunction::RunFunction()", 1)[1]
     require("params.source_contents = contents;" in opened and
