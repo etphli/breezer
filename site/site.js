@@ -420,23 +420,54 @@ function verifiedDownload(release, name) {
   return { name, sha, url: `${RELEASES_URL}/download/${release.tag_name}/${name}` };
 }
 
-async function latestRelease() {
-  const key = 'breezer.latest-release';
-  const valid = release => /^v\d+\.\d+\.\d+$/.test(release?.tag_name) &&
-    Array.isArray(release.assets) && release.assets.every(asset => typeof asset?.name === 'string');
+const validRelease = release => /^v\d+\.\d+\.\d+$/.test(release?.tag_name) &&
+  Array.isArray(release.assets) && release.assets.every(asset => typeof asset?.name === 'string');
+const releaseSummary = ({ tag_name, assets }) =>
+  ({ tag_name, assets: assets.map(({ name, digest, state, size }) => ({ name, digest, state, size })) });
+
+// Cache each GitHub answer for the session; `null` records that no release qualified.
+async function cachedRelease(key, load) {
   try {
     const cached = JSON.parse(sessionStorage.getItem(key));
-    if (cached && Date.now() - cached.at < 10 * 60_000 && valid(cached.release)) return cached.release;
+    if (cached && Date.now() - cached.at < 10 * 60_000 && (cached.release === null || validRelease(cached.release))) {
+      return cached.release;
+    }
   } catch {}
-  const response = await fetch('https://api.github.com/repos/etphli/breezer/releases/latest', {
+  const release = await load();
+  try { sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), release })); } catch {}
+  return release;
+}
+
+async function github(path) {
+  const response = await fetch(`https://api.github.com/repos/etphli/breezer/${path}`, {
     credentials: 'omit', signal: AbortSignal.timeout(5000),
   });
   if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
-  const { tag_name, assets } = await response.json();
-  if (!valid({ tag_name, assets })) throw new Error('GitHub returned invalid release metadata');
-  const release = { tag_name, assets: assets.map(({ name, digest, state, size }) => ({ name, digest, state, size })) };
-  try { sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), release })); } catch {}
-  return release;
+  return response.json();
+}
+
+function latestRelease() {
+  return cachedRelease('breezer.latest-release', async () => {
+    const release = await github('releases/latest');
+    if (!validRelease(release)) throw new Error('GitHub returned invalid release metadata');
+    return releaseSummary(release);
+  });
+}
+
+// A Mac-only release keeps offering the newest published Windows build.
+function windowsDownloads(release) {
+  return WINDOWS_FILES.map(name => verifiedDownload(release, name)).filter(Boolean);
+}
+
+async function windowsRelease(latest) {
+  if (windowsDownloads(latest).length) return latest;
+  return cachedRelease('breezer.windows-release', async () => {
+    const releases = await github('releases?per_page=20');
+    if (!Array.isArray(releases)) return null;
+    const found = releases.find(release => !release?.draft && !release?.prerelease && validRelease(release) &&
+      windowsDownloads(releaseSummary(release)).length);
+    return found ? releaseSummary(found) : null;
+  });
 }
 
 const windowsPanel = document.getElementById('windows');
@@ -462,8 +493,12 @@ if (windowsPanel || homeDownload) {
         document.getElementById('sha').textContent = macDownload.sha;
       }
     }
-    const files = WINDOWS_FILES.map(name => verifiedDownload(release, name)).filter(Boolean);
-    if (!files.length) { showUnavailable(true); return; }
+    return windowsRelease(release);
+  }).then((release) => {
+    if (!release) { showUnavailable(true); return; }
+    const version = release.tag_name.slice(1);
+    const notesURL = `${RELEASES_URL}/tag/${release.tag_name}`;
+    const files = windowsDownloads(release);
     if (homeDownload) {
       document.getElementById('home-platforms').textContent = 'Free for Apple Silicon Macs and Windows x64. Built on Chromium 156.';
       document.getElementById('home-download-platforms').textContent = 'Available for Apple Silicon Macs and Windows x64.';
