@@ -258,8 +258,10 @@ export async function initializeBreezerProfile(cdp, targets, state) {
     try {
       clicked = await cdp.evaluate(welcomeSession, `(() => {
         if (location.href !== ${JSON.stringify(welcomeUrl)} || chrome.runtime.id !== ${JSON.stringify(breezerExtensionId)}) return false;
-        const button = document.getElementById('wl-skip');
-        if (!button || button.disabled || !button.getClientRects().length) return false;
+        // 1.3.7 opens on a one-click "Start browsing" step; earlier releases show Skip setup.
+        const button = ['wl-skip', 'wl-start'].map(id => document.getElementById(id))
+          .find(candidate => candidate && !candidate.disabled && candidate.getClientRects().length);
+        if (!button) return false;
         button.click();
         return true;
       })()`);
