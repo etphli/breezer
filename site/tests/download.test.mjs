@@ -47,14 +47,15 @@ test('download page offers Windows only when a verified Windows build is publish
   const executablePath = process.env.BREEZER_TEST_BROWSER || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : undefined);
   const browser = await chromium.launch({ executablePath, headless: true });
 
-  const open = async ({ userAgent, release, path = '/download', status = 200, viewport = { width: 1440, height: 1050 } }) => {
+  const open = async ({ userAgent, release, list = [release], path = '/download', status = 200, viewport = { width: 1440, height: 1050 } }) => {
     const context = await browser.newContext({ userAgent, viewport, reducedMotion: 'reduce' });
     const page = await context.newPage();
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     let calls = 0;
     await page.route('https://api.github.com/**', route => {
       calls++;
-      route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status === 200 ? release : { message: 'API rate limit exceeded' }) });
+      const body = route.request().url().includes('/releases?') ? list : release;
+      route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status === 200 ? body : { message: 'API rate limit exceeded' }) });
     });
     const done = page.waitForResponse(r => r.url().startsWith('https://api.github.com/'));
     await page.goto(`${origin}${path}`);
@@ -74,7 +75,9 @@ test('download page offers Windows only when a verified Windows build is publish
 
     // Today's releases: Mac visitors see the unchanged Mac page.
     let s = await open({ userAgent: MAC_UA, release: macOnly });
-    assert.equal(s.calls(), 1);
+    // The latest release has no Windows files, so the page also checks older releases.
+    await s.page.waitForFunction(() => sessionStorage.getItem('breezer.windows-release') !== null);
+    assert.equal(s.calls(), 2);
     assert.equal(await visible(s.page, '#windows'), false);
     assert.equal(await visible(s.page, '#windows-unavailable'), false);
     assert.equal(await macHref(s.page), originalMacHref);
@@ -99,6 +102,22 @@ test('download page offers Windows only when a verified Windows build is publish
       assert.equal(await s.page.locator('a[href*="Windows"]').count(), 0);
       await s.context.close();
     }
+
+    // A Mac-only release keeps offering the newest published Windows build and its notes.
+    const macOnlyLatest = { tag_name: 'v1.3.7', assets: [asset('Breezer-v1.3.7-arm64.dmg', `sha256:${'d'.repeat(64)}`), asset('Breezer-v1.3.7-arm64.dmg.sha256')] };
+    const draftWindows = { ...withWindows, tag_name: 'v1.3.6', draft: true };
+    s = await open({ userAgent: WINDOWS_UA, release: macOnlyLatest, list: [macOnlyLatest, draftWindows, withWindows] });
+    await s.page.locator('#windows').waitFor();
+    assert.equal(await s.page.locator('#windows-version').innerText(), 'Version 1.3.5');
+    assert.equal(await s.page.getByRole('link', { name: 'Windows release notes' }).getAttribute('href'), 'https://github.com/etphli/breezer/releases/tag/v1.3.5');
+    assert.equal(await s.page.getByRole('link', { name: 'Download for Windows' }).getAttribute('href'), 'https://github.com/etphli/breezer/releases/download/v1.3.5/Breezer-Windows-x64-Setup.exe');
+    assert.equal(await macHref(s.page), 'https://github.com/etphli/breezer/releases/download/v1.3.7/Breezer-v1.3.7-arm64.dmg');
+    assert.equal(await s.page.locator('#sha').textContent(), 'd'.repeat(64));
+    assert.equal(await visible(s.page, '#windows-unavailable'), false);
+    await s.page.reload(); await s.page.locator('#windows').waitFor();
+    assert.equal(s.calls(), 2, 'both release lookups are cached for the session');
+    assert.deepEqual(s.errors, []);
+    await s.context.close();
 
     // If GitHub can't answer, the page doesn't claim anything about Windows.
     s = await open({ userAgent: WINDOWS_UA, status: 403 });
