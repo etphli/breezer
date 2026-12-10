@@ -299,7 +299,7 @@ bool IsSidebarFrame(BrowserWindowInterface* browser,
   // tab strip. A workspace page opened in a browser tab cannot act as it.
   const GURL& url = frame->GetLastCommittedURL();
   return url.GetPath() == "/workspace.html" &&
-         url.ref_piece().starts_with("/sidebar?w=") &&
+         url.ref().starts_with("/sidebar?w=") &&
          browser->GetTabStripModel()->GetIndexOfWebContents(
              content::WebContents::FromRenderFrameHost(frame)) ==
              TabStripModel::kNoTab;
