@@ -35,7 +35,7 @@ In a separate 30-load run per version, Chromium reported the following medians. 
 ## Size and scope
 
 - The sidebar requested 533,100 versus 259,633 unique resource bytes. New Tab transferred 273,463 versus 262,005 bytes and built 269 versus 251 elements.
-- Extension JS, HTML and CSS went from 26,661 to 25,207 lines (5.5% fewer) and 1,350,439 to 1,281,447 bytes. The six optional WebP landscapes add 1.77 MB separately. This includes new modules and shorter CSS formatting. The 60% reduction goal remains unmet. Tests and [design concepts](design/breezer-coast.html) are separate.
+- Extension JS, HTML and CSS went from 26,661 to 25,210 lines (5.5% fewer) and 1,350,439 to 1,281,612 bytes. The six optional WebP landscapes add 1.77 MB separately. This includes new modules and shorter CSS formatting. The 60% reduction goal remains unmet. Tests and [design concepts](design/breezer-coast.html) are separate.
 - The branch started at e5ca6b78d, which already skipped hidden shortcut hashing when the exclusion list was empty. The comparison includes intervening changes since v1.3.7.
 
 ## Reproduce from the repository root

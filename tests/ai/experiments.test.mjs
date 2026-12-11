@@ -83,7 +83,7 @@ test('writes merge with the stored record and reach watchers', async () => {
   assert.equal((await readExperiments({})).spaceDock, true);
 });
 
-test('address experiments reconcile saved profiles and rapid changes without rewriting the pin', async () => {
+test('address experiments reconcile saved profiles and rapid changes without rewriting the pin', { timeout: 5000 }, async () => {
   const { api } = storage({ [EXPERIMENTS_KEY]: { sidebarSearch: true, newTabComposer: true } });
   const appearance = { alwaysShowTopBar: true, sidebarAddressSearch: false, newTabComposer: false };
   const writes = [];

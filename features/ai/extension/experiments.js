@@ -23,7 +23,7 @@ export function installNativeAddressExperiments(api) {
   if (typeof api?.breezerPrivate?.setAppearance !== 'function') return;
   let pending = Promise.resolve();
   const update = (startup = false) => {
-    pending = pending.then(() => withExperimentLock(async () => {
+    pending = pending.then(async () => {
       const values = await api.storage.local.get(EXPERIMENTS_KEY);
       const { sidebarSearch, newTabComposer } = normalizeExperiments(values[EXPERIMENTS_KEY]);
       const appearance = await readAppearance(api);
@@ -32,13 +32,16 @@ export function installNativeAddressExperiments(api) {
           appearance.sidebarAddressSearch !== sidebarSearch) patch.sidebarAddressSearch = sidebarSearch;
       if (typeof appearance?.newTabComposer === 'boolean' &&
           appearance.newTabComposer !== newTabComposer) patch.newTabComposer = newTabComposer;
-      // Native policies can reject the entire patch. Keep glass independent
-      // and hold the same lock as Settings until the profile write finishes.
+      // Address writes are queued above. Leave Settings free to save while
+      // the bridge is busy, then check for a newer glass choice under its lock.
       if (Object.keys(patch).length) await setNativeExperiment(api, patch).catch(() => {});
       if (startup && appearance?.nativeGlass === false && typeof values[EXPERIMENTS_KEY]?.glass !== 'boolean') {
-        await setNativeExperiment(api, { nativeGlass: true });
+        await withExperimentLock(async () => {
+          const latest = await api.storage.local.get(EXPERIMENTS_KEY);
+          if (typeof latest[EXPERIMENTS_KEY]?.glass !== 'boolean') await setNativeExperiment(api, { nativeGlass: true });
+        });
       }
-    })).catch(() => {});
+    }).catch(() => {});
     return pending;
   };
   watchExperiments(api, (next, previous) => {
