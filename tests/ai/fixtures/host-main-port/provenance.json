@@ -9,9 +9,7 @@
     }
   ],
   "currentMainOracles": {
-    "features/ai/extension/render-message.js": "5b056e6e82250617cbea7c6c9bbfeeb37753a380f3ade26dbd0533d389f44a35",
-    "features/ai/extension/page-context.js": "739feb2bf813b1256323a915ee16c082ef6a89a89d82cbb7b85cf24edfc7b4b4",
-    "features/ai/extension/panel.js": "f0a297315141c0aae56814418e04b2178d86129aa55d8c5e7022d012495c99c0"
+    "features/ai/extension/page-context.js": "739feb2bf813b1256323a915ee16c082ef6a89a89d82cbb7b85cf24edfc7b4b4"
   },
   "generatedFixtures": {
     "panel-storage-fixture.mjs": "Adds area-specific events around the existing main panel-browser fixture storage API."

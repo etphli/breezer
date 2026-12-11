@@ -165,15 +165,26 @@ test('panel keeps RAF coalescing, immediate prefix output and both scroll decisi
 });
 
 test('complete, stop, error and New Chat dispose streams and retain final full output', () => {
+  for (const [prefix, tail] of [['first\n\n**tail', '**'], ['```js\nseed', '\n```suffix\ntextafter']])
   for (const ending of ['complete', 'stop', 'error', 'new-chat']) {
     const h = panelHarness(), msg = h.start('one');
-    h.receive({ type: 'delta', id: 'one', text: 'first\n\n**tail' }); h.flush();
+    h.receive({ type: 'delta', id: 'one', text: prefix }); h.flush();
     const run = h.state.running, renderer = run.renderer, body = h.messageNodes.get(msg.id);
-    h.receive({ type: 'delta', id: 'one', text: '**' });
+    if (prefix.startsWith('`')) {
+      const pre = body.lastChild;
+      h.get('conversation').scrollTop = 290;
+      h.receive({ type: 'delta', id: 'one', text: '\nmore' });
+      h.flush();
+      assert.equal(body.lastChild, pre);
+      assert.equal(h.get('conversation').scrollTop, 500);
+    }
+    h.receive({ type: 'delta', id: 'one', text: tail });
+    assert.equal(h.frames.length, 1);
     if (ending === 'stop') h.stop();
     else if (ending === 'new-chat') h.get('new-chat').click();
     else h.receive({ type: ending, id: 'one', error: 'fixture error' });
     assert.equal(run.renderer, null);
+    assert.equal(run.message, null);
     assert.equal(h.state.running, null);
     const expected = h.f.root(); h.f.renderMessage(expected, msg.text);
     assert.deepEqual(tree(body), tree(expected));

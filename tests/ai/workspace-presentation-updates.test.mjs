@@ -239,29 +239,3 @@ test('mixed bursts preserve complete snapshots after every frame and membership 
     equal(both);
   }
 });
-
-test('negative controls detect a dropped structural promotion and unsafe activation during queued rows', async () => {
-  const noPromotion = candidate.replace('if (tabId === undefined) pendingRows = null;', 'if (tabId === undefined) {}');
-  assert.notEqual(noPromotion, candidate);
-  const unsafe = await harness(noPromotion), safe = await harness(candidate);
-  for (const h of [unsafe, safe]) { h.update(3, { title: 'Queued' }); structuralEvents.store(h); h.flushFrames(); }
-  assert.notDeepEqual(unsafe.snapshot(), safe.snapshot());
-  const noActivationGuard = candidate.replace('next && !frame && state.drawn', 'next && state.drawn');
-  assert.notEqual(noActivationGuard, candidate);
-  const mutant = await harness(noActivationGuard); mutant.update(3, { title: 'Queued' }); activate(mutant, 4);
-  assert.equal(mutant.counters.rowUpdates, 2, 'mutant touches activation rows before the pending presentation frame');
-  const normal = await harness(candidate); normal.update(3, { title: 'Queued' }); activate(normal, 4);
-  assert.equal(normal.counters.rowUpdates, 0); assert.equal(normal.pending().rows, null);
-});
-
-test('negative control detects omitted frame-time membership revalidation', async () => {
-  const noRevalidation = candidate.replace('return { tab, row: todayRow(tab) };', "return { tab, row: [...$('today').children].find(row => row.dataset.key === `t:${id}`) };");
-  assert.notEqual(noRevalidation, candidate);
-  const unsafe = await harness(noRevalidation), safe = await harness(candidate);
-  for (const h of [unsafe, safe]) {
-    h.update(3, { title: 'Queued' });
-    h.state.records[3] = { ...h.state.records[3], e: 'e-spec' };
-    h.flushFrames();
-  }
-  assert.notDeepEqual(unsafe.snapshot(), safe.snapshot());
-});

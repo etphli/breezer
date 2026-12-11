@@ -72,10 +72,10 @@ Verified independently:
   picker fixture, not Chromium's saved-password popup.
 - `node --test tests/passwords.test.mjs tests/passkeys.test.mjs`: four tests passed.
 
-[The captured baseline](evidence/login-enter-baseline/login-enter.png) shows the
+[The captured baseline](https://raw.githubusercontent.com/etphli/breezer/v1.3.6/docs/evidence/login-enter-baseline/login-enter.png) shows the
 dummy password focused and the status still Ready after Enter. It is evidence of
 the missing behavior, not of a rebuilt Breezer working. Source and browser output
-are recorded in [verification.txt](evidence/login-enter-baseline/verification.txt).
+are recorded in [verification.txt](https://github.com/etphli/breezer/blob/v1.3.6/docs/evidence/login-enter-baseline/verification.txt).
 
 Four `HTMLFormElementTest.BreezerLoginEnter*` native tests are included in the
 overlay. They cover advance/submit, synthetic/composition/modifier/repeat guards,

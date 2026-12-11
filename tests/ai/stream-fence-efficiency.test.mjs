@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import vm from 'node:vm';
 import { fixture, tree, rendererPath, beforePath } from '../../script/verify_stream_render_efficiency.mjs';
 
 const source = fs.readFileSync(rendererPath, 'utf8');
@@ -205,58 +204,6 @@ test('committing multiple blocks and disposal retire code node references', () =
   assert.deepEqual(tree(f.root), final, 'full final render is authoritative');
   // Disposal must clear the extra Text reference as well as the existing tail.
   assert.match(source.slice(source.indexOf('dispose()')), /codeText = null;/);
-});
-
-test('panel completion, stop, error and New Chat preserve open-fence finalization with a queued RAF', () => {
-  // Same offline panel setup as stream-render.test.mjs. Only fake DOM and APIs.
-  const panel = fs.readFileSync('features/ai/extension/panel.js', 'utf8').replace(/^import .*;\n/gm, '');
-  for (const ending of ['complete', 'stop', 'error', 'new-chat']) {
-    const f = fixture(source), elements = new Map(), frames = [];
-    const get = id => {
-      if (!elements.has(id)) {
-        const node = f.root();
-        Object.assign(node, { scrollTop: 25, scrollHeight: 500, clientHeight: 200, classList: { remove() {} }, focus() {}, addEventListener(type, fn) { this[type] = fn; } });
-        elements.set(id, node);
-      }
-      return elements.get(id);
-    };
-    f.document.getElementById = get;
-    f.document.body = f.root();
-    const context = vm.createContext({ document: f.document, ...f, requestAnimationFrame: fn => frames.push(fn), chrome: {}, renderReplyWidget: () => null, ResearchSources: class { clear() {} }, console });
-    const newChat = panel.slice(panel.indexOf("$('new-chat').addEventListener"), panel.indexOf("$('model-button').addEventListener"));
-    vm.runInContext(panel.slice(0, panel.indexOf("$('composer').addEventListener")) + `
-      updateControls = () => {}; saveConversation = () => {}; setControl = () => {};
-      post = () => {}; offerRetry = () => {};
-      globalThis.api = {state, messageNodes, receive, stop};\n` + newChat, context);
-    const api = context.api, message = { id: 'reply', role: 'assistant', text: '' }, body = f.root();
-    api.state.messages.push(message); api.messageNodes.set(message.id, body);
-    // Main appends each message body inside an article. Error details use it.
-    const article = f.root(); article.append(body); body.parentElement = article;
-    const run = api.state.running = { id: 'run', assistantId: message.id, message };
-    api.receive({ type: 'delta', id: 'run', text: '```js\nseed' });
-    frames.shift()();
-    const renderer = run.renderer, pre = body.lastChild;
-    get('conversation').scrollTop = 290;
-    api.receive({ type: 'delta', id: 'run', text: '\nmore' });
-    frames.shift()();
-    assert.equal(body.lastChild, pre, 'active panel uses the fence append path');
-    assert.equal(get('conversation').scrollTop, 500, 'bottom-following still applies');
-    api.receive({ type: 'delta', id: 'run', text: '\n```suffix\ntextafter' });
-    assert.equal(frames.length, 1);
-    if (ending === 'stop') api.stop();
-    else if (ending === 'new-chat') get('new-chat').click();
-    else api.receive({ type: ending, id: 'run', error: 'fixture error' });
-    assert.equal(api.state.running, null);
-    assert.equal(run.renderer, null);
-    assert.equal(run.message, null);
-    const oracle = fixture(reference), expected = oracle.root();
-    oracle.renderMessage(expected, message.text);
-    assert.deepEqual(tree(body), tree(expected), 'finish renders pending text without waiting for RAF');
-    renderer.append('late');
-    while (frames.length) frames.shift()();
-    assert.deepEqual(tree(body), tree(expected));
-    if (ending === 'new-chat') { assert.equal(api.state.messages.length, 0); assert.equal(api.messageNodes.size, 0); }
-  }
 });
 
 function workload(code, chunks) {

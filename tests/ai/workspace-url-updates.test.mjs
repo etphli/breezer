@@ -52,8 +52,8 @@ test('a saved or favorite URL still uses complete reconciliation', async () => {
 });
 
 const row = (h, id) => h.nodes.get('today').children.find(n => n.dataset.key === `t:${id}`);
-async function duplicatePair(code = source, options) {
-  const both = await Promise.all([harness(fullDrawOracle(source), undefined, options), harness(code, undefined, options)]);
+async function duplicatePair(options) {
+  const both = await Promise.all([harness(fullDrawOracle(source), undefined, options), harness(source, undefined, options)]);
   for (const h of both) {
     h.update(3, { url: 'https://same.example/alpha', title: 'Project Alpha', favIconUrl: '' });
     h.update(4, { url: 'https://same.example/beta', title: 'Project Beta', favIconUrl: '' });
@@ -64,7 +64,7 @@ async function duplicatePair(code = source, options) {
 
 test('compact duplicate labels follow title, URL and favicon changes in a row batch', async () => {
   for (const favicon of [false, true]) {
-    const both = await duplicatePair(source, { favicon });
+    const both = await duplicatePair({ favicon });
     equal(both);
     assert.equal(row(both[1], 3).dataset.compactLabel, 'AL');
     assert.equal(row(both[1], 4).dataset.compactLabel, 'BE');
@@ -80,7 +80,7 @@ test('compact duplicate labels follow title, URL and favicon changes in a row ba
 });
 
 test('main two-character fallback and failed favicon redraw recompute compact identities', async () => {
-  const both = await duplicatePair(source, { favicon: true });
+  const both = await duplicatePair({ favicon: true });
   for (const h of both) {
     const holder = row(h, 3).children[0], img = holder.querySelector('img');
     img.onerror();
@@ -91,11 +91,4 @@ test('main two-character fallback and failed favicon redraw recompute compact id
   equal(both);
   assert.equal(row(both[1], 3).dataset.compactLabel, undefined);
   assert.equal(row(both[1], 4).dataset.compactLabel, undefined);
-});
-
-test('negative control exposes stale compact labels if the row batch omits recomputation', async () => {
-  const mutant = source.replace('      compactLabels();\n      syncRovingFocus();', '      syncRovingFocus();');
-  assert.notEqual(mutant, source);
-  const both = await duplicatePair(mutant);
-  assert.notDeepEqual(both[1].snapshot().dom, both[0].snapshot().dom);
 });

@@ -11,7 +11,7 @@ const [command, ...args] = process.argv.slice(2);
 if (command === 'capture' && args.length === 1) {
   const evidence = resolve(args[0]);
   await mkdir(evidence, { recursive: true });
-  const env = { ...process.env, BREEZER_AI_EVIDENCE: evidence };
+  const env = { ...process.env, BREEZER_TEST_EVIDENCE: '1', BREEZER_AI_EVIDENCE: evidence };
   const testFiles = [];
   for (const folder of ['tests', 'tests/ai']) {
     for (const file of (await readdir(resolve(root, folder))).sort()) {

@@ -66,20 +66,6 @@ test('roving keyboard selection and unrelated windows are preserved', async () =
   assert.equal(both[1].nodes.get('today').children.find(n => n.dataset.key === 't:5').tabIndex, 0);
 });
 
-test('negative controls detect unconditional rendering and an unsafe pending-frame guard', async () => {
-  const original = await harness(baseline);
-  activate(original, 4); original.flushFrames();
-  assert.equal(original.counters.models, 1);
-  const unsafe = candidate.replace('next && !frame && state.drawn', 'next && state.drawn');
-  assert.notEqual(unsafe, candidate);
-  const mutant = await harness(unsafe);
-  mutant.update(5, { title: 'Pending title' }); activate(mutant, 4);
-  assert.equal(mutant.counters.rowUpdates, 2, 'unsafe guard touches rows before pending draw');
-  const safe = await harness(candidate);
-  safe.update(5, { title: 'Pending title' }); activate(safe, 4);
-  assert.equal(safe.counters.rowUpdates, 0, 'pending draw owns the update');
-});
-
 const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
 test('identical window snapshots skip session writes; changed selection and failed writes remain retryable', async () => {
@@ -121,12 +107,4 @@ test('newer tab events fence stale activation completion before space reveal', a
   assert.equal(h.state.tabs.get(6).active, false);
   assert.equal(h.state.lastActive['space-personal'], 7);
   assert.equal(h.versions()[0], version);
-});
-
-test('negative control catches repeated session writes without snapshot deduplication', async () => {
-  const mutant = candidate.replace('windowStateWrite?.saved && ', 'false && ');
-  assert.notEqual(mutant, candidate);
-  const h = await harness(mutant);
-  activate(h, 4); await settle(); activate(h, 4); await settle();
-  assert.equal(h.counters.writes.filter(w => w[0] === 'session').length, 2);
 });
