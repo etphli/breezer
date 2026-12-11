@@ -16,6 +16,16 @@ export function normalizeText(text) {
     .replace(/[’']/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 }
 
+const normalizedEntries = new WeakMap();
+function fieldsFor(entry) {
+  const values = [entry.title, entry.terms, entry.categoryLabel, entry.description];
+  const cached = normalizedEntries.get(entry);
+  if (cached && values.every((value, index) => value === cached.values[index])) return cached.fields;
+  const fields = Object.fromEntries(['title', 'terms', 'category', 'description'].map((key, index) => [key, ` ${normalizeText(values[index])}`]));
+  normalizedEntries.set(entry, { values, fields });
+  return fields;
+}
+
 // Every query word must match somewhere. Title matches outrank keywords, the category name
 // and descriptions; word starts outrank matches inside a word.
 export function rankEntries(entries, query, limit = RESULT_LIMIT) {
@@ -24,12 +34,7 @@ export function rankEntries(entries, query, limit = RESULT_LIMIT) {
   const whole = words.join(' ');
   const ranked = [];
   entries.forEach((entry, order) => {
-    const fields = {
-      title: ` ${normalizeText(entry.title)}`,
-      terms: ` ${normalizeText(entry.terms)}`,
-      category: ` ${normalizeText(entry.categoryLabel)}`,
-      description: ` ${normalizeText(entry.description)}`,
-    };
+    const fields = fieldsFor(entry);
     let score = 0;
     for (const word of words) {
       const start = (field) => fields[field].includes(` ${word}`);
@@ -157,7 +162,26 @@ export function mountSettingsNav({ api, document: doc = globalThis.document, loc
   let active = -1;
   let flash = null;
 
+  // Observe only page contents, so search results and category visibility do not
+  // invalidate the index on every keystroke. Drain queued records before reuse.
+  let entries = null;
+  const invalidates = records => records.some(record => record.type !== 'attributes'
+    || record.attributeName !== 'hidden' || !pages.has(record.target.dataset.page));
+  const indexObserver = typeof MutationObserver === 'function' ? new MutationObserver(records => {
+    if (invalidates(records)) entries = null;
+  }) : null;
+  for (const page of pages.values()) indexObserver?.observe(page, { subtree: true, childList: true, characterData: true, attributes: true });
+  const invalidate = event => { if (event.target !== search) entries = null; };
+  root.addEventListener('change', invalidate);
+  root.addEventListener('input', invalidate);
+  globalThis.addEventListener?.('pagehide', () => indexObserver?.disconnect(), { once: true });
+  function searchEntries() {
+    if (!indexObserver || invalidates(indexObserver.takeRecords())) entries = null;
+    return entries ||= collectEntries(root, categories);
+  }
+
   function refreshAvailability() {
+    entries = null;
     for (const { link, available } of categories.values()) link.closest('li').hidden = !available();
     for (const option of categorySelect.options) if (categories.has(option.value)) option.hidden = !categories.get(option.value).available();
     for (const group of categorySelect.querySelectorAll('optgroup')) group.hidden = [...group.children].every(option => option.hidden);
@@ -281,7 +305,7 @@ export function mountSettingsNav({ api, document: doc = globalThis.document, loc
     active = -1;
     if (!open) { results.replaceChildren(); status.textContent = ''; search.removeAttribute('aria-activedescendant'); return; }
 
-    const found = rankEntries(collectEntries(root, categories), query);
+    const found = rankEntries(searchEntries(), query);
     const fragment = [];
     let index = 0;
     const option = (entry, title, description, meta) => {
