@@ -19,9 +19,8 @@ export async function shortcutKey(value) {
 export class ShortcutPreferences {
   constructor(api) { this.storage = api?.storage?.local; this.hidden = new Set(); this.custom = []; this.queue = Promise.resolve(); }
   async load() {
-    const values = await this.storage?.get(HIDDEN_SITES_KEY);
+    const [values, saved] = await Promise.all([this.storage?.get(HIDDEN_SITES_KEY), this.storage?.get(CUSTOM_SITES_KEY)]);
     this.hidden = new Set(Array.isArray(values?.[HIDDEN_SITES_KEY]) ? values[HIDDEN_SITES_KEY].filter(validKey).slice(-500) : []);
-    const saved = await this.storage?.get(CUSTOM_SITES_KEY);
     const seen = new Set();
     this.custom = (Array.isArray(saved?.[CUSTOM_SITES_KEY]) ? saved[CUSTOM_SITES_KEY] : []).flatMap(site => {
       try {
@@ -65,7 +64,10 @@ export class ShortcutPreferences {
     const customUrls = new Set(this.custom.map(site => site.url));
     const combined = [...(Array.isArray(sites) ? sites : []).filter(site => !customUrls.has(site.url)), ...this.custom];
     const checked = await Promise.all(combined.map(async site => {
-      try { return this.hidden.has(await shortcutKey(site.url)) ? null : site; } catch { return null; }
+      try {
+        if (!['http:', 'https:'].includes(new URL(site.url).protocol)) return null;
+        return this.hidden.size && this.hidden.has(await shortcutKey(site.url)) ? null : site;
+      } catch { return null; }
     }));
     const visible = checked.filter(Boolean);
     const saved = visible.filter(site => customUrls.has(site.url)).slice(-limit);

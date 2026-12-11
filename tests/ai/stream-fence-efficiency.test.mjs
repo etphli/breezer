@@ -47,6 +47,11 @@ const sourceWithoutTables = sourceWithoutImages
 // Undo only this port's code Text reuse to reconstruct the real main stream.
 const provenance = JSON.parse(fs.readFileSync(new URL('./fixtures/host-main-port/provenance.json', import.meta.url)));
 const mainStreamSource = sourceWithoutTables
+  .replace('  let listTail = null;\n', '')
+  .replaceAll('      listTail = null;\n', '')
+  .replace(/      \/\/ Whole list lines[\s\S]*?(?=      \/\/ The opener is complete)/, '')
+  .replace("      if (!fenced && mutableNodes.length === 1 && completeList(tail, mutableNodes[0].localName)) listTail = mutableNodes[0];\n", '')
+  .replace(/\nfunction completeList\(text, tag\) \{[\s\S]*$/, '')
   .replace('  let codeText = null;\n', '')
   .replaceAll('      codeText = null;\n', '')
   .replace(`      // The opener is complete and the current code line has no backticks.

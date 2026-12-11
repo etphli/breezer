@@ -762,12 +762,14 @@ function rowNode() {
 }
 
 const rowPresentation = new WeakMap();
+let compactLabelsDirty = true;
 function updateRow(row, { title, tab, url, active, asleep, actionLabel, actionIcon, selected }) {
   const presentation = [title, faviconFor(tab, url), urlOf(tab) || url, Boolean(active), Boolean(asleep),
     tab?.status, Boolean(tab?.discarded), Boolean(tab?.audible), Boolean(tab?.mutedInfo?.muted),
     actionLabel, actionIcon, Boolean(selected), state.renaming?.key === row.dataset.key];
   const previous = rowPresentation.get(row);
   if (previous && presentation.every((value, index) => value === previous[index])) return;
+  if (!previous || presentation.slice(0, 3).some((value, index) => value !== previous[index])) compactLabelsDirty = true;
   rowPresentation.set(row, presentation);
   const [favicon, label, sound, action] = row.children;
   if (state.renaming?.key !== row.dataset.key && label.textContent !== title) label.textContent = title;
@@ -856,6 +858,7 @@ function drawTree(container, items) {
 }
 
 function compactLabels() {
+  if (!compactLabelsDirty) return;
   const rows = ['pinned', 'today'].flatMap(id => [...$(id).querySelectorAll('.row')])
     .filter(row => !row.classList.contains('folder-row') && !row.closest('.leaving') && !row.closest('.folder-children[hidden]'));
   const groups = new Map();
@@ -887,6 +890,7 @@ function compactLabels() {
     if (label && row.dataset.compactLabel !== label) row.dataset.compactLabel = label;
     else if (!label && row.dataset.compactLabel) delete row.dataset.compactLabel;
   }
+  compactLabelsDirty = false;
 }
 
 function draw() {
@@ -901,6 +905,7 @@ function draw() {
 }
 
 function paintSidebar() {
+  compactLabelsDirty = true;
   pendingRows = null;
   if (!state.store) return;
   const model = buildSidebarModel({ store: state.store, records: state.records, tabs: [...state.tabs.values()], activeSpaceId: state.activeSpaceId });

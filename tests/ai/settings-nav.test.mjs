@@ -71,3 +71,14 @@ test('Enter during IME composition stays with the input method and does not open
   assert.equal(enter.defaultPrevented, true);
   assert.equal(opened, 1, 'a plain Enter still opens the active result');
 });
+
+test('reused search entries reflect changed title, keywords, category and description', () => {
+  const entry = { title: 'Original', terms: 'before', categoryLabel: 'General', description: 'Old description' };
+  assert.deepEqual(rankEntries([entry], 'original'), [entry]);
+  entry.title = 'Renamed';
+  entry.terms = 'after';
+  entry.categoryLabel = 'Appearance';
+  entry.description = 'Fresh description';
+  assert.deepEqual(rankEntries([entry], 'original'), []);
+  for (const query of ['renamed', 'after', 'appearance', 'fresh']) assert.deepEqual(rankEntries([entry], query), [entry]);
+});

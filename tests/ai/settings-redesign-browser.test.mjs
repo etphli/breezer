@@ -1,3 +1,4 @@
+import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -72,7 +73,7 @@ test('settings categories, search, Other and narrow layout work in a real browse
     await preferences.waitForFunction(() => fx.nativePrefs['download.prompt_for_download'].value === true);
     await preferences.evaluate(() => fx.setNativePref('download.prompt_for_download', false));
     await preferences.waitForFunction(() => !document.querySelector('#download-prompt_for_download').checked);
-    await preferences.screenshot({ path: join(evidence, 'settings-browser-preferences.png') });
+    await captureScreenshot(preferences, { path: join(evidence, 'settings-browser-preferences.png') });
     await preferences.evaluate(() => { fx.failPreference = 'download.prompt_for_download'; });
     await download.click();
     await preferences.getByText('Couldn’t save this setting.', { exact: true }).waitFor();
@@ -120,7 +121,7 @@ test('settings categories, search, Other and narrow layout work in a real browse
     const group = await page.locator('[data-page="general"] .setting-group').first().boundingBox();
     assert.ok(Math.abs(column.x + column.width / 2 - (pane.x + pane.width / 2)) < 1, 'settings column is centered in the main pane');
     assert.ok(Math.abs(heading.x - group.x) < 1, 'heading and content share the same left edge');
-    await page.screenshot({ path: join(evidence, 'settings-redesign-general-light.png') });
+    await captureScreenshot(page, { path: join(evidence, 'settings-redesign-general-light.png') });
 
     // The sync module is mounted, and this browser fixture deliberately lacks
     // its native bridge. Discovery must explain that limitation without success.
@@ -128,7 +129,7 @@ test('settings categories, search, Other and narrow layout work in a real browse
     await page.getByRole('link', { name: 'Sync', exact: true }).click();
     await page.getByText('Sync is not available in this version. Saved data stays on this device.', { exact: true }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Open update settings', exact: true }).isEnabled(), true);
-    await page.screenshot({ path: join(evidence, 'settings-sync-unavailable-fixture.png') });
+    await captureScreenshot(page, { path: join(evidence, 'settings-sync-unavailable-fixture.png') });
     await page.getByRole('button', { name: 'Open update settings', exact: true }).click();
     await page.waitForFunction(() => location.hash === '#/settings/general');
     await page.getByRole('button', { name: 'Check for updates', exact: true }).waitFor({ state: 'visible' });
@@ -142,14 +143,14 @@ test('settings categories, search, Other and narrow layout work in a real browse
     await defaultModel.click();
     assert.equal(await defaultModel.evaluate(node => node.matches(':open') && getComputedStyle(node, '::picker(select)').appearance === 'base-select'), true, 'the model picker uses a styleable in-page menu');
     assert.ok((await defaultModel.boundingBox()).height >= 40, 'the model control is at least 40px tall');
-    await page.screenshot({ path: join(evidence, 'settings-ai-model-picker-open.png') });
+    await captureScreenshot(page, { path: join(evidence, 'settings-ai-model-picker-open.png') });
     await page.keyboard.press('Escape');
     assert.deepEqual(await defaultModel.locator('option').allTextContents(), ['Automatic', 'GPT-6.2 Sol', 'GPT-6 Luna']);
     await defaultModel.selectOption({ label: 'GPT-6 Luna' });
     await page.waitForFunction(() => fx.local.breezerModel?.model === 'gpt-6-luna');
     await page.reload();
     await defaultModel.locator('option:checked').filter({ hasText: 'GPT-6 Luna' }).waitFor({ state: 'attached' });
-    await page.screenshot({ path: join(evidence, 'settings-ai-default-model.png') });
+    await captureScreenshot(page, { path: join(evidence, 'settings-ai-default-model.png') });
     await page.evaluate(() => chrome.storage.local.set({ breezerModel: { provider: 'codex', model: 'gpt-6.2-sol' } }));
     await defaultModel.locator('option:checked').filter({ hasText: 'GPT-6.2 Sol' }).waitFor({ state: 'attached' });
     await page.evaluate(() => { fx.failModelDiscovery = true; });
@@ -185,7 +186,7 @@ test('settings categories, search, Other and narrow layout work in a real browse
     await page.locator('#custom-theme-color').fill('#ab3456');
     await page.locator('#custom-theme-apply').click();
     await page.waitForFunction(() => window.fx.appearance.theme === '#ab3456');
-    await page.screenshot({ path: join(evidence, 'settings-redesign-appearance-light.png') });
+    await captureScreenshot(page, { path: join(evidence, 'settings-redesign-appearance-light.png') });
 
 
     // Back returns to the previous category without reloading the page.
@@ -224,7 +225,7 @@ test('settings categories, search, Other and narrow layout work in a real browse
     assert.equal(await page.locator('#settings-results [aria-selected="true"] .result-title').innerText(), 'Color mode');
     assert.equal(await page.locator('#settings-results [aria-selected="true"] .result-meta').innerText(), 'Light');
     assert.equal(await page.locator('#settings-crumb').innerText(), 'Search');
-    await page.screenshot({ path: join(evidence, 'settings-redesign-search-light.png') });
+    await captureScreenshot(page, { path: join(evidence, 'settings-redesign-search-light.png') });
     await page.keyboard.press('Enter');
     assert.equal(await current(page), 'Appearance');
     assert.equal(await page.locator('#settings-search').inputValue(), '', 'search clears after choosing');
@@ -252,7 +253,7 @@ test('settings categories, search, Other and narrow layout work in a real browse
       assert.ok(Math.abs(providerBounds.x - keyBounds.x) < 1 && Math.abs(providerBounds.width - keyBounds.width) < 1, 'related translation controls share both narrow edges');
       await savedKeyPage.locator('.setting-row:has(#translation-clear-key) .setting-label').click();
       assert.equal(await savedKeyPage.evaluate(key => window.fx.local[key].apiKey, TRANSLATION_KEY), 'fixture-provider-key', 'the row heading does not activate destructive removal');
-      await savedKeyPage.screenshot({ path: join(evidence, `settings-translation-saved-key-${colorMode}-narrow.png`), animations: 'disabled' });
+      await captureScreenshot(savedKeyPage, { path: join(evidence, `settings-translation-saved-key-${colorMode}-narrow.png`), animations: 'disabled' });
       await savedKeyPage.locator('#translation-provider').selectOption('local');
       assert.equal(await savedKeyPage.locator('#translation-clear-key').isHidden(), true, 'removal applies only to the saved provider');
       await savedKeyPage.locator('#translation-provider').selectOption('hosted');
@@ -278,7 +279,7 @@ test('settings categories, search, Other and narrow layout work in a real browse
     await page.locator('#settings-search').fill('zzqx flux');
     await page.getByText('No Breezer settings match “zzqx flux”.').waitFor();
     assert.match(await page.locator('#settings-search-status').innerText(), /No Breezer settings match/);
-    await page.screenshot({ path: join(evidence, 'settings-redesign-no-results-light.png') });
+    await captureScreenshot(page, { path: join(evidence, 'settings-redesign-no-results-light.png') });
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.fx.calls.some(([name, props]) => name === 'tabs.create' && props.url === 'chrome://settings/?search=zzqx%20flux'));
     await page.keyboard.press('Escape');
@@ -293,12 +294,12 @@ test('settings categories, search, Other and narrow layout work in a real browse
     // ---------------------------------------------------------- dark, narrow, reduced motion
     const dark = await open({ hash: '#/settings/general', colorMode: 'dark' });
     await dark.waitForTimeout(700); // let the import card finish its entrance
-    await dark.screenshot({ path: join(evidence, 'settings-redesign-general-dark.png') });
+    await captureScreenshot(dark, { path: join(evidence, 'settings-redesign-general-dark.png') });
     await dark.getByRole('link', { name: 'Layout' }).click();
-    await dark.screenshot({ path: join(evidence, 'settings-redesign-layout-dark.png') });
+    await captureScreenshot(dark, { path: join(evidence, 'settings-redesign-layout-dark.png') });
     for (const [name, file] of [['Passwords', 'passwords'], ['Translation', 'languages'], ['Browser tools', 'browser'], ['Spaces', 'spaces'], ['Assistant', 'assistant'], ['Layout', 'layout']]) {
       await dark.locator('#settings-categories').getByRole('link', { name, exact: true }).click();
-      await dark.screenshot({ path: join(evidence, `settings-redesign-${file}-dark.png`) });
+      await captureScreenshot(dark, { path: join(evidence, `settings-redesign-${file}-dark.png`) });
     }
     const contrast = await dark.evaluate(() => {
       const rgb = (value) => { const parts = value.match(/[\d.]+/g).slice(0, 3).map(Number); return value.startsWith('color(') ? parts.map((c) => c * 255) : parts; };
@@ -321,7 +322,7 @@ test('settings categories, search, Other and narrow layout work in a real browse
     assert.equal(await current(narrow), 'Privacy');
     await narrow.getByRole('combobox', { name: 'Settings category' }).selectOption('layout');
     assert.equal(await narrow.locator('#settings-search').evaluate((node) => node.getBoundingClientRect().top >= 0), true);
-    await narrow.screenshot({ path: join(evidence, 'settings-redesign-layout-narrow.png') });
+    await captureScreenshot(narrow, { path: join(evidence, 'settings-redesign-layout-narrow.png') });
     await narrow.locator('#settings-search').fill('font');
     await narrow.keyboard.press('Enter');
     assert.equal(await current(narrow), 'Appearance');
@@ -363,8 +364,48 @@ test('RecallOS connector checks status on open and clears the token on connect',
     await status.getByText('Connected to projects at http://127.0.0.1:8765.').waitFor();
     assert.equal(await page.getByLabel('Client token').inputValue(), '');
     await mkdir(evidence, { recursive: true });
-    await page.screenshot({ path: join(evidence, 'recallos-settings.png') });
+    await captureScreenshot(page, { path: join(evidence, 'recallos-settings.png') });
     await page.locator('#recallos-disconnect').click();
     await status.getByText('Disconnected', { exact: true }).waitFor();
+  } finally { await browser.close(); server.closeAllConnections(); await new Promise(done => server.close(done)); }
+});
+
+test('settings search reuses its DOM index and sees synchronous content changes', { skip }, async () => {
+  const server = await startServer();
+  const browser = await chromium.launch({ executablePath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.addInitScript(installFixture, { colorMode: 'light', theme: 'mint' });
+    await page.goto(`http://127.0.0.1:${server.address().port}/workspace.html#/settings/general`);
+    await page.locator('#theme-swatches [role="radio"]').first().waitFor({ state: 'attached' });
+    await page.waitForTimeout(500);
+    const result = await page.evaluate(() => {
+      const root = document.querySelector('#settings');
+      const query = root.querySelectorAll.bind(root);
+      let scans = 0;
+      root.querySelectorAll = selector => {
+        if (selector === '.settings-page[data-page]') scans++;
+        return query(selector);
+      };
+      const search = document.querySelector('#settings-search');
+      const run = value => { search.value = value; search.dispatchEvent(new Event('input', { bubbles: true })); };
+      for (let i = 0; i < 10; i++) run(i % 2 ? 'tab' : 'theme');
+      const cachedScans = scans;
+      const row = document.createElement('div');
+      row.className = 'setting-row';
+      row.innerHTML = '<label class="setting-label">Zebrafish setting</label>';
+      document.querySelector('.settings-page[data-page="general"]').append(row);
+      run('zebrafish');
+      const added = document.querySelector('#settings-results').textContent.includes('Zebrafish setting');
+      row.hidden = true;
+      run('zebrafish');
+      const hidden = !document.querySelector('#settings-results').textContent.includes('Zebrafish setting');
+      row.hidden = false;
+      row.querySelector('label').textContent = 'Axolotl setting';
+      run('axolotl');
+      const renamed = document.querySelector('#settings-results').textContent.includes('Axolotl setting');
+      return { cachedScans, scans, added, hidden, renamed };
+    });
+    assert.deepEqual(result, { cachedScans: 1, scans: 4, added: true, hidden: true, renamed: true });
   } finally { await browser.close(); server.closeAllConnections(); await new Promise(done => server.close(done)); }
 });

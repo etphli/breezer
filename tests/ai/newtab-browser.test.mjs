@@ -1,3 +1,4 @@
+import { captureScreenshot, sharedBrowser } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -16,6 +17,7 @@ const executablePath = process.env.BREEZER_TEST_BROWSER || (process.platform ===
 let chromium = null;
 try { ({ chromium } = await import(process.env.BREEZER_PLAYWRIGHT_MODULE || 'playwright')); } catch { /* reported by skip below */ }
 const skip = !chromium ? 'playwright is not installed' : (executablePath && !existsSync(executablePath) ? `no browser at ${executablePath}` : false);
+const launchBrowser = sharedBrowser(chromium, { executablePath, headless: true });
 
 const COLORS = ['#1a73e8', '#c2410c', '#0f766e', '#7c3aed', '#be123c', '#15803d', '#b45309', '#334155', '#0e7490'];
 function favicon(pageUrl) {
@@ -69,7 +71,7 @@ test('a fresh New Tab shows cached icons while Organato and favicon requests are
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     await withPage(browser, base, { view: CONNECTED, hang: true, experiments: {} }, async (page, context) => {
       await page.locator('#composer-sites .has-icon').first().waitFor({ timeout: 4000 });
       await page.waitForFunction(() => JSON.parse(localStorage.getItem('newtab.icons.v1'))?.length === 8);
@@ -85,7 +87,7 @@ test('a fresh New Tab shows cached icons while Organato and favicon requests are
       assert.equal(await next.getByRole('link', { name: 'Mail', exact: true }).getAttribute('href'), SITES[0].url);
     });
   } finally {
-    try { await browser?.close(); } finally { await new Promise(done => server.close(done)); }
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally { await new Promise(done => server.close(done)); }
   }
 });
 
@@ -93,7 +95,7 @@ test('first paint uses the compact default and resolves ambiguous legacy layouts
   const server = await startServer();
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     for (const scenario of ['fresh', 'legacy-default', 'legacy-opt-out']) {
       const page = await browser.newPage();
       await page.addInitScript(installFixture, {
@@ -124,7 +126,7 @@ test('first paint uses the compact default and resolves ambiguous legacy layouts
       await page.close();
     }
   } finally {
-    try { await browser?.close(); } finally { await new Promise(done => server.close(done)); }
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally { await new Promise(done => server.close(done)); }
   }
 });
 
@@ -139,7 +141,7 @@ test('the Organato box stays in place while a burst of New Tabs loads', { skip }
   };
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     await mkdir(evidence, { recursive: true });
     for (const [width, locale = 'en-US', date = NOW] of [
       [1440], [872], [871], [420], [401, 'de-DE', new Date(2026, 8, 10, 10)], [320],
@@ -185,7 +187,7 @@ test('the Organato box stays in place while a burst of New Tabs loads', { skip }
       } finally { await context.close(); }
     }
   } finally {
-    try { await browser?.close(); } finally { await new Promise(done => server.close(done)); }
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally { await new Promise(done => server.close(done)); }
   }
 });
 
@@ -194,7 +196,7 @@ test('parallel New Tabs merge icons and refresh retries a shortcut that used Chr
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     const context = await browser.newContext();
     const missing = { title: 'New site', url: 'https://new-site.example/' };
     await context.addInitScript(installFixture, {
@@ -225,7 +227,7 @@ test('parallel New Tabs merge icons and refresh retries a shortcut that used Chr
     await first.waitForFunction(url => JSON.parse(localStorage.getItem('newtab.icons.v1'))?.some(entry => entry.url === url), missing.url);
     assert.deepEqual((await cachedUrls(first)).sort(), [SITES[0].url, SITES[1].url, missing.url].sort());
   } finally {
-    try { await browser?.close(); } finally { await new Promise(done => server.close(done)); }
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally { await new Promise(done => server.close(done)); }
   }
 });
 
@@ -235,14 +237,14 @@ test('Organato leaves room for the New Tab background beside the AI sidebar', { 
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     await withPage(browser, base, {
       view: CONNECTED,
       colorScheme: 'dark',
       viewport: { width: 1056, height: 824 },
     }, async (page) => {
       await page.waitForSelector('#organato[data-state="ready"]');
-      await page.screenshot({ path: `${evidence}/newtab-organato-sidebar-width.png` });
+      await captureScreenshot(page, { path: `${evidence}/newtab-organato-sidebar-width.png` });
       for (const width of [1056, 420, 1440]) {
         await page.setViewportSize({ width, height: 824 });
         const { left, right, overflow } = await page.locator('.sheet').evaluate(sheet => {
@@ -255,7 +257,7 @@ test('Organato leaves room for the New Tab background beside the AI sidebar', { 
       }
     });
   } finally {
-    try { await browser?.close(); } finally { await new Promise(done => server.close(done)); }
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally { await new Promise(done => server.close(done)); }
   }
 });
 
@@ -265,7 +267,7 @@ test('new tab renders sites and Organato lanes across states', { skip }, async (
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     await withPage(browser, base, { view: CONNECTED, appearance: { theme: 'mint', colorMode: 'light' } }, async (page) => {
       await page.waitForSelector('html[data-loaded="true"]');
       await page.waitForFunction(() => document.querySelectorAll('.site-icon.has-icon').length === 8);
@@ -309,11 +311,11 @@ test('new tab renders sites and Organato lanes across states', { skip }, async (
       assert.equal(wide.top, narrow.top);
       assert.ok(wide.width > narrow.width * 1.4, `lanes ${wide.width} / ${narrow.width}`);
       assert.equal(await page.textContent('[data-list="todos"] .item:last-child .item-when'), 'No due date');
-      await page.screenshot({ path: `${evidence}/newtab-connected-light.png` });
+      await captureScreenshot(page, { path: `${evidence}/newtab-connected-light.png` });
 
       assert.equal(await page.getByRole('searchbox').count(), 0);
       assert.deepEqual(await tabStops(page, 2), ['composer-send', 'https://mail.example.com/']);
-      await page.screenshot({ path: `${evidence}/newtab-keyboard-focus.png`, clip: { x: 0, y: 0, width: 1440, height: 460 } });
+      await captureScreenshot(page, { path: `${evidence}/newtab-keyboard-focus.png`, clip: { x: 0, y: 0, width: 1440, height: 460 } });
       // Refresh asks exactly once more and never on its own.
       await page.click('#refresh');
       await page.waitForFunction(() => window.fx.requests.length === 2);
@@ -363,7 +365,7 @@ test('new tab renders sites and Organato lanes across states', { skip }, async (
       await page.waitForSelector('html[data-loaded="true"]');
       assert.deepEqual(await page.evaluate(() => [document.documentElement.dataset.tone, document.documentElement.dataset.scheme]), ['tide', 'dark']);
       await page.waitForFunction(() => document.querySelectorAll('.site-icon.has-icon').length === 8);
-      await page.screenshot({ path: `${evidence}/newtab-connected-dark-tide.png` });
+      await captureScreenshot(page, { path: `${evidence}/newtab-connected-dark-tide.png` });
     });
 
     // Without the bridge the OS scheme is followed.
@@ -381,12 +383,12 @@ test('new tab renders sites and Organato lanes across states', { skip }, async (
       const todos = page.getByRole('button', { name: /^To-dos/ });
       assert.equal(await page.locator('#upcoming-lane').isVisible(), true);
       assert.equal(await page.locator('#todos-lane').isVisible(), false);
-      await page.screenshot({ path: `${evidence}/newtab-narrow.png`, fullPage: true });
+      await captureScreenshot(page, { path: `${evidence}/newtab-narrow.png`, fullPage: true });
       await todos.click();
       assert.equal(await todos.getAttribute('aria-pressed'), 'true');
       assert.equal(await page.locator('#todos-lane').isVisible(), true);
       assert.equal(await page.locator('#upcoming-lane').isVisible(), false);
-      await page.screenshot({ path: `${evidence}/newtab-narrow-todos.png` });
+      await captureScreenshot(page, { path: `${evidence}/newtab-narrow-todos.png` });
       await page.evaluate(() => { history.replaceState(null, '', location.pathname); scrollTo(0, 0); });
       const lastSite = page.locator('.site:not(.site-add) a').last();
       await lastSite.focus();
@@ -401,7 +403,7 @@ test('new tab renders sites and Organato lanes across states', { skip }, async (
       assert.equal(await page.getAttribute('#organato', 'data-state'), 'setup');
       assert.equal(await page.getAttribute('#organato-action a', 'href'), 'workspace.html#/settings');
       assert.match(await page.textContent('#organato-status'), /Connect Organato/);
-      await page.screenshot({ path: `${evidence}/newtab-setup.png` });
+      await captureScreenshot(page, { path: `${evidence}/newtab-setup.png` });
     });
 
     await withPage(browser, base, { view: { topSites: [], organato: { enabled: true, connected: true, error: 'The API key was rejected (401).' } } }, async (page) => {
@@ -417,7 +419,7 @@ test('new tab renders sites and Organato lanes across states', { skip }, async (
       assert.ok(Math.abs(layout.alertWidth - layout.columnWidth) < 1, 'New-tab error spans the content column');
       assert.ok(Math.abs(layout.addLeft - layout.dateLeft) < 1, 'Empty shortcut aligns with the date');
       assert.ok(layout.emptyGap < 48, 'Empty hint stays with its shortcut control');
-      await page.screenshot({ path: `${evidence}/newtab-error.png` });
+      await captureScreenshot(page, { path: `${evidence}/newtab-error.png` });
     });
 
     await withPage(browser, base, { view: { topSites: [], organato: { enabled: false } } }, async (page) => {
@@ -442,7 +444,7 @@ test('new tab renders sites and Organato lanes across states', { skip }, async (
       assert.equal(await page.getAttribute('#organato', 'data-stale'), 'true', 'stale items carry an explicit notice state');
       assert.deepEqual(await page.$$eval('[data-list="upcoming"] .item-when', (nodes) => nodes.map((node) => node.textContent)), ['In 2 days, Oct 31, 10:00 AM', 'In 9 days, Nov 7, 10:00 AM']);
       assert.equal(await page.textContent('[data-list="todos"] .item-empty'), 'Nothing on your to-do list.');
-      await page.screenshot({ path: `${evidence}/newtab-stale-same-title.png` });
+      await captureScreenshot(page, { path: `${evidence}/newtab-stale-same-title.png` });
     });
 
     // A failed manual refresh keeps the merged list it already had.
@@ -458,7 +460,7 @@ test('new tab renders sites and Organato lanes across states', { skip }, async (
     await withPage(browser, base, { view: CONNECTED, hang: true }, async (page) => {
       assert.equal(await page.getAttribute('#organato', 'aria-busy'), 'true');
       await page.waitForFunction(() => document.querySelectorAll('.site-icon.has-icon').length === 8);
-      await page.screenshot({ path: `${evidence}/newtab-loading.png` });
+      await captureScreenshot(page, { path: `${evidence}/newtab-loading.png` });
       await page.clock.fastForward(65000);
       await page.waitForSelector('html[data-loaded="true"]');
       assert.equal(await page.getAttribute('#organato', 'data-state'), 'unavailable');
@@ -479,7 +481,7 @@ test('new tab renders sites and Organato lanes across states', { skip }, async (
       assert.equal(await page.$$eval('main script, main img, main b', (nodes) => nodes.length), 0);
     });
   } finally {
-    try { await browser?.close(); } finally {
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally {
       await new Promise(done => server.close(done));
     }
   }
@@ -490,7 +492,7 @@ test('add shortcuts by URL and open tab, persist across reload and keep Add visi
  const server = await startServer(); const base = `http://127.0.0.1:${server.address().port}`;
  let browser;
  try {
-   browser = await chromium.launch({ executablePath, headless: true });
+   browser = await launchBrowser();
    await withPage(browser, base, { view: CONNECTED }, async page => {
   await page.waitForSelector('html[data-loaded="true"]');
   await page.getByRole('button', { name: 'Add shortcut', exact: true }).click();
@@ -520,7 +522,7 @@ test('add shortcuts by URL and open tab, persist across reload and keep Add visi
   assert.equal(await page.locator('.settings-link').count(), 1);
   assert.equal(await page.locator('main.sheet').count(), 1);
   await writeFile(`${evidence}/newtab-capture-geometry.json`, JSON.stringify({ settingsLinks: 1, agendaSheets: 1, captures: checks }, null, 2));
- }); } finally { try { await browser?.close(); } finally { await new Promise(done => server.close(done)); } }
+ }); } finally { try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally { await new Promise(done => server.close(done)); } }
 });
 
 
@@ -533,7 +535,7 @@ test('saved Organato tasks display during a blocked refresh, after reload and on
   const cachedView = { ...CONNECTED, organato: { ...CONNECTED.organato, cached: true, syncedAt: '2026-10-28T21:36:00Z' } };
   const failedView = { ...cachedView, organato: { ...cachedView.organato, error: 'fetch failed' } };
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     await withPage(browser, base, { cachedView, view: failedView, delay: 1200 }, async page => {
       await page.waitForFunction(() => document.querySelectorAll('[data-list="upcoming"] .item').length === 7);
       assert.equal(await page.getAttribute('#refresh', 'aria-busy'), 'true', 'tasks render before the network finishes');
@@ -543,15 +545,15 @@ test('saved Organato tasks display during a blocked refresh, after reload and on
       assert.equal(await page.getAttribute('#organato', 'data-stale'), 'true');
       assert.match(await page.textContent('#organato-status'), /Showing saved data from.*Could not refresh/);
       assert.equal(await page.locator('#organato-action a').count(), 0);
-      await page.screenshot({ path: `${evidence}/newtab-organato-cached-offline.png` });
+      await captureScreenshot(page, { path: `${evidence}/newtab-organato-cached-offline.png` });
       await page.reload();
       await page.waitForSelector('html[data-loaded="true"]');
       assert.equal(await page.locator('[data-list="upcoming"] .item').count(), 7);
       await page.setViewportSize({ width: 390, height: 844 });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-      await page.screenshot({ path: `${evidence}/newtab-organato-cached-narrow.png` });
+      await captureScreenshot(page, { path: `${evidence}/newtab-organato-cached-narrow.png` });
       await page.emulateMedia({ colorScheme: 'dark' });
-      await page.screenshot({ path: `${evidence}/newtab-organato-cached-dark.png` });
+      await captureScreenshot(page, { path: `${evidence}/newtab-organato-cached-dark.png` });
       await page.evaluate(value => { window.fx.view = value; window.fx.delay = 0; }, CONNECTED);
       await page.click('#refresh');
       await page.waitForFunction(() => document.getElementById('organato-status').hidden);
@@ -565,7 +567,7 @@ test('saved Organato tasks display during a blocked refresh, after reload and on
       assert.match(await page.textContent('#organato-status'), /Showing saved data/);
     });
   } finally {
-    try { await browser?.close(); } finally { await new Promise(done => server.close(done)); }
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally { await new Promise(done => server.close(done)); }
   }
 });
 
@@ -603,7 +605,7 @@ test('Organato off removes the whole section and follows the switch live', { ski
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     // An "off" answer that still carries cached items, a connection and an error.
     await withPage(browser, base, { view: CACHED_OFF, appearance: { theme: 'mint', colorMode: 'light' } }, async (page) => {
       await page.waitForSelector('html[data-loaded="true"]');
@@ -619,10 +621,10 @@ test('Organato off removes the whole section and follows the switch live', { ski
       await page.keyboard.press('Tab');
       assert.equal(await page.evaluate(() => document.activeElement.closest('.sheet')), null, 'nothing in the hidden sheet takes focus');
       await page.locator('.site-link').first().focus();
-      await page.screenshot({ path: `${evidence}/newtab-organato-off-keyboard-focus.png` });
+      await captureScreenshot(page, { path: `${evidence}/newtab-organato-off-keyboard-focus.png` });
       await page.evaluate(() => document.activeElement.blur());
       await page.mouse.move(1, 1);
-      await page.screenshot({ path: `${evidence}/newtab-organato-off-light.png`, animations: 'disabled' });
+      await captureScreenshot(page, { path: `${evidence}/newtab-organato-off-light.png`, animations: 'disabled' });
       // Shortcut controls still work with Organato off.
       await page.getByRole('button', { name: 'Remove Mail shortcut', exact: true }).click();
       await page.getByRole('button', { name: 'Undo', exact: true }).click();
@@ -633,7 +635,7 @@ test('Organato off removes the whole section and follows the switch live', { ski
       await page.waitForSelector('html[data-loaded="true"]');
       await page.waitForFunction(() => document.querySelectorAll('.site-icon.has-icon').length === 6);
       assert.equal((await organatoGone(page)).hidden, true);
-      await page.screenshot({ path: `${evidence}/newtab-organato-off-dark.png` });
+      await captureScreenshot(page, { path: `${evidence}/newtab-organato-off-dark.png` });
     });
 
     await withPage(browser, base, { view: CACHED_OFF, viewport: { width: 375, height: 760 } }, async (page) => {
@@ -642,7 +644,7 @@ test('Organato off removes the whole section and follows the switch live', { ski
       assert.equal(state.hidden, true);
       assert.equal(state.overflow, false, 'no scrolling at 375px');
       assert.equal(await page.getByRole('button', { name: 'Add shortcut', exact: true }).isVisible(), true);
-      await page.screenshot({ path: `${evidence}/newtab-organato-off-narrow.png` });
+      await captureScreenshot(page, { path: `${evidence}/newtab-organato-off-narrow.png` });
     });
 
     // A saved "off" hides the sheet before any answer, so loading never flashes it.
@@ -671,7 +673,7 @@ test('Organato off removes the whole section and follows the switch live', { ski
 
       const dateAnchor = await other.locator('#today').boundingBox();
       const readySheet = await other.locator('.sheet').boundingBox();
-      await other.screenshot({ path: `${evidence}/newtab-state-ready.png` });
+      await captureScreenshot(other, { path: `${evidence}/newtab-state-ready.png` });
       // A slow refresh is on its way when Organato is turned off.
       await page.evaluate(() => { window.fx.delay = 600; });
       await page.click('#refresh');
@@ -683,7 +685,7 @@ test('Organato off removes the whole section and follows the switch live', { ski
       assert.equal((await organatoGone(other)).hidden, true);
       const offAnchor = await other.locator('#today').boundingBox();
       assert.ok(Math.abs(dateAnchor.x - offAnchor.x) < 1 && Math.abs(dateAnchor.y - offAnchor.y) < 1, 'the date stays anchored across the live off switch');
-      await other.screenshot({ path: `${evidence}/newtab-state-off.png` });
+      await captureScreenshot(other, { path: `${evidence}/newtab-state-off.png` });
 
       // Back on: the loading sheet shows, a fresh request goes out and the lanes return.
       const before = await other.evaluate(() => window.fx.requests.length);
@@ -697,14 +699,14 @@ test('Organato off removes the whole section and follows the switch live', { ski
       const loadingAnchor = await other.locator('#today').boundingBox();
       assert.ok(Math.abs(dateAnchor.x - loadingAnchor.x) < 1 && Math.abs(dateAnchor.y - loadingAnchor.y) < 1, 'the date stays anchored while reloading');
       assert.ok(Math.abs(readySheet.y - loadingSheet.y) < 1 && Math.abs(readySheet.height - loadingSheet.height) < 1, `loading reserves the full desktop agenda footprint: ready ${readySheet.height} at ${readySheet.y}, loading ${loadingSheet.height} at ${loadingSheet.y}`);
-      await other.screenshot({ path: `${evidence}/newtab-organato-reenabled-loading.png` });
+      await captureScreenshot(other, { path: `${evidence}/newtab-organato-reenabled-loading.png` });
       for (const tab of [page, other]) await tab.waitForFunction(() => document.getElementById('organato').dataset.state === 'ready');
       assert.equal(await other.evaluate(() => window.fx.requests.length), before + 1);
       assert.equal(await other.$$eval('[data-list="upcoming"] .item', (rows) => rows.length), 7);
       await other.close();
     });
   } finally {
-    try { await browser?.close(); } finally {
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally {
       await new Promise(done => server.close(done));
     }
   }

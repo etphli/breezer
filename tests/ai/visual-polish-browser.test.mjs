@@ -1,3 +1,4 @@
+import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -220,7 +221,7 @@ test('favourite tiles stay even, centred and usable across sidebar widths and th
           assert.equal(new Set(geometry.tiles.slice(0, columns).map((t) => Math.round(t.top))).size, 1, 'favorites use wider columns on narrow sidebars');
           if (geometry.tiles.length > columns) assert.ok(geometry.tiles[columns].top > geometry.tiles[0].top);
         }
-        await page.screenshot({ path: `${evidence}/favorites-${item.name}.png`, clip: { x: 0, y: 0, width: item.width, height: 240 } });
+        await captureScreenshot(page, { path: `${evidence}/favorites-${item.name}.png`, clip: { x: 0, y: 0, width: item.width, height: 240 } });
       });
     }
 
@@ -247,7 +248,7 @@ test('favourite tiles stay even, centred and usable across sidebar widths and th
       await page.keyboard.press('ArrowRight');
       const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement); return { style: s.outlineStyle, width: s.outlineWidth, label: document.activeElement.getAttribute('aria-label'), visible: document.activeElement.matches(':focus-visible') }; });
       assert.deepEqual(ring, { style: 'solid', width: '2px', label: 'Notes, asleep', visible: true });
-      await page.screenshot({ path: `${evidence}/favorites-focus-300.png`, clip: { x: 0, y: 0, width: 300, height: 120 } });
+      await captureScreenshot(page, { path: `${evidence}/favorites-focus-300.png`, clip: { x: 0, y: 0, width: 300, height: 120 } });
 
       // Context menu removal and Undo still work on a tile.
       await page.click('#favorites .tile[aria-label="Notes, asleep"]', { button: 'right' });
@@ -276,7 +277,7 @@ test('favourite tiles stay even, centred and usable across sidebar widths and th
       assert.ok(target.height >= 30 && target.width > 180, `drop target ${target.width}x${target.height}`);
       assert.ok(target.gap >= 4, 'The drop target clears the first tab row');
       assert.equal(await page.$eval('#space-pane', (node) => node.getBoundingClientRect().top), before, 'tab rows stay put');
-      await page.screenshot({ path: `${evidence}/favorites-empty-drop-target.png`, clip: { x: 0, y: 0, width: 240, height: 160 } });
+      await captureScreenshot(page, { path: `${evidence}/favorites-empty-drop-target.png`, clip: { x: 0, y: 0, width: 240, height: 160 } });
     });
   } finally {
     await browser.close();
@@ -315,7 +316,7 @@ test('floating menus cast a tight dark shadow, never a pale halo, in every schem
         const clip = { x: box.x + 16, y: box.y + box.height + 1, width: box.width - 32, height: 32 };
         await page.mouse.move(2, 2);
         const open = await page.screenshot({ clip, scale: 'css' });
-        await page.screenshot({ path: `${evidence}/menu-shadow-${item.name}.png`, clip: { x: 0, y: Math.max(0, box.y - 40), width: 300, height: box.height + 96 } });
+        await captureScreenshot(page, { path: `${evidence}/menu-shadow-${item.name}.png`, clip: { x: 0, y: Math.max(0, box.y - 40), width: 300, height: box.height + 96 } });
         await page.keyboard.press('Escape');
         await page.locator('#menu').waitFor({ state: 'hidden' });
         await page.mouse.move(2, 2);
@@ -455,7 +456,7 @@ test('new-tab sites keep equal slots and icon spacing whatever the title length'
           await page.locator('#today').click();
         }
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${item.name}: no page overflow`);
-        await page.screenshot({ path: `${evidence}/newtab-sites-${item.name}.png`, clip: { x: 0, y: 0, width: item.width, height: 360 } });
+        await captureScreenshot(page, { path: `${evidence}/newtab-sites-${item.name}.png`, clip: { x: 0, y: 0, width: item.width, height: 360 } });
       });
     }
 
@@ -467,7 +468,7 @@ test('new-tab sites keep equal slots and icon spacing whatever the title length'
       await page.keyboard.press('Tab');
       const remove = await page.evaluate(() => ({ label: document.activeElement.getAttribute('aria-label'), opacity: getComputedStyle(document.activeElement).opacity, outline: getComputedStyle(document.activeElement).outlineStyle }));
       assert.deepEqual(remove, { label: 'Remove Canvas LMS shortcut', opacity: '1', outline: 'solid' });
-      await page.screenshot({ path: `${evidence}/newtab-sites-remove-focus.png`, clip: { x: 0, y: 0, width: 1280, height: 360 } });
+      await captureScreenshot(page, { path: `${evidence}/newtab-sites-remove-focus.png`, clip: { x: 0, y: 0, width: 1280, height: 360 } });
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => !document.querySelector('.site-link[href="https://canvas.example.edu/"]'));
       assert.ok(page.url().endsWith('/newtab.html'), 'Remove must not open the site');

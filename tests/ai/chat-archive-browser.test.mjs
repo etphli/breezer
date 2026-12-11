@@ -1,3 +1,4 @@
+import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -207,7 +208,7 @@ for (const fullChat of [false, true]) {
       assert.equal(await bottomGap(), 0, 'the saved chat opens at the latest reply');
       assert.equal(await prompt.evaluate(node => node === document.activeElement), true);
       await mkdir(evidence, { recursive: true });
-      const capture = name => page.screenshot({ path: join(evidence, `long-chat-${fullChat ? 'page' : 'sidebar'}-${name}.png`) });
+      const capture = name => captureScreenshot(page, { path: join(evidence, `long-chat-${fullChat ? 'page' : 'sidebar'}-${name}.png`) });
       await capture('reopened');
 
       // Send while older turns are still out of the DOM, then advance the reply in two steps.
@@ -330,7 +331,7 @@ test('each New Tab question is its own chat, and Back, Forward and reload keep t
     await back(page);
     await page.locator('.recent-chat').nth(1).waitFor();
     assert.deepEqual(await titles(page), ['Name a cat', 'Explain tides']);
-    await page.screenshot({ path: join(evidence, 'newtab-saved-chats.png') });
+    await captureScreenshot(page, { path: join(evidence, 'newtab-saved-chats.png') });
     await page.goForward({ waitUntil: 'commit' });
     await page.getByText('Answer to And a dog?', { exact: true }).waitFor();
     assert.deepEqual(await shown(page), ['Name a cat', 'And a dog?']);
@@ -510,7 +511,7 @@ test('only choosing Ask warms the helper, and the long list opens every saved ch
     await page.waitForFunction(() => document.querySelectorAll('.recent-chat').length === 5);
     assert.deepEqual(await titles(page), ['Five', 'Four', 'Three', 'Two', 'One']);
     assert.equal(await page.locator('#recent-chats-more').getAttribute('aria-expanded'), 'true');
-    await page.screenshot({ path: join(evidence, 'newtab-saved-chats-all.png') });
+    await captureScreenshot(page, { path: join(evidence, 'newtab-saved-chats-all.png') });
     await page.locator('.recent-chat', { hasText: 'One' }).click();
     await page.getByText('Answer to One', { exact: true }).waitFor();
     assert.deepEqual(errors, []);

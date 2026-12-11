@@ -1,4 +1,4 @@
-import { commonsFileURL, commonsImageURL, publicSearchQuery } from './assistant-search.js';
+import { commonsFileURL, commonsImageURL, publicSearchQuery, validGeneratedImage } from './assistant-search.js';
 
 // Replies supply data. Breezer owns the elements, styles, and allowed requests.
 const svgNamespace = 'http://www.w3.org/2000/svg';
@@ -549,10 +549,7 @@ export function renderReplyWidget(source) {
   return renderers.get(data.type)(card, data) ? card : null;
 }
 
-export function validGeneratedImage(value) {
-  return typeof value === 'string' && value.length <= 820_023
-    && /^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
-}
+export { validGeneratedImage };
 
 export function appendGeneratedImage(container, image) {
   if (!validGeneratedImage(image)) return;

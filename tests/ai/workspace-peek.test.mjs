@@ -1,3 +1,4 @@
+import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -163,7 +164,7 @@ test('only live favourite tabs in this window become peek sources, kept in sync'
     assert.equal(await tiles.nth(2).getAttribute('aria-label'), 'Notes, asleep');
 
     await mkdir(evidence, { recursive: true });
-    await page.screenshot({ path: `${evidence}/workspace-peek-favourite-identity.png` });
+    await captureScreenshot(page, { path: `${evidence}/workspace-peek-favourite-identity.png` });
 
     // Unfavouriting releases the tab: it is cleared on the native side.
     await page.evaluate(() => window.chrome.storage.local.get('workspace.v1').then((value) => {

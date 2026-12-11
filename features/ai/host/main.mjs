@@ -2,7 +2,6 @@
 import { closeSync, readSync } from 'node:fs';
 import { NativeDecoder, encodeMessage, validOrigin } from './protocol.mjs';
 import { Organato } from './organato.mjs';
-import { UpdateController } from './updater.mjs';
 
 async function providers() {
   const [{ CodexProvider }, { ClaudeProvider }] = await Promise.all([import('./codex.mjs'), import('./claude.mjs')]);
@@ -77,8 +76,9 @@ if (process.argv.length === 3 && process.argv[2] === '--discover') {
     }
     process.stdout.write(frame);
   };
-  const updater = new UpdateController(send);
   const organato = new Organato();
+  let loadingUpdater;
+  const getUpdater = () => loadingUpdater ||= import('./updater.mjs').then(({ UpdateController }) => new UpdateController(send));
   const getController = () => loadingController ||= Promise.all([import('./context-controller.mjs'), providers()]).then(([{ ContextHostController }, available]) => {
     controller = new ContextHostController(available, send, { integrationTool: (...args) => organato.tool(...args), prepareChat: async () => { const state = await organato.view(); return state.enabled && state.allowAI && state.connected; } });
     if (closed) controller.close();
@@ -89,7 +89,7 @@ if (process.argv.length === 3 && process.argv[2] === '--discover') {
   });
   const close = () => { closed = true; controller?.close(); };
   async function receive(message) {
-    if (['update-check', 'update-install', 'update-status'].includes(message?.type)) return updater.receive(message);
+    if (['update-check', 'update-install', 'update-status'].includes(message?.type)) return (await getUpdater()).receive(message);
     if (['organato-view', 'organato-configure', 'organato-list'].includes(message?.type)) {
       try {
         const value = message.type === 'organato-view' ? await (message.dashboardCache === 1 ? organato.dashboardView() : organato.view()) : message.type === 'organato-configure' ? await organato.configure(message.settings || {}, stage => send({ type: 'organato-progress', id: message.id, stage })) : await (typeof message.dashboardIdentity === 'string' ? organato.dashboardList(message.dashboardIdentity, undefined, { onCached: value => send({ type: 'organato-cache', id: message.id, value: fitList(value) }) }) : organato.list(undefined, { onCached: value => send({ type: 'organato-cache', id: message.id, value: fitList(value) }) }));

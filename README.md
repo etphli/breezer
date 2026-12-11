@@ -53,7 +53,7 @@ npm ci --ignore-scripts --prefix tests/ai
 node tests/run-node-tests.mjs workspace
 ```
 
-Choose `assistant`, `workspace`, `settings`, `pages`, `whats-new`, or `translation` for the browser suite. Add `--list` to see its files. The workflow's manual dispatch can also run the translation fixture across Chromium's real worker idle deadline.
+Choose `assistant`, `workspace`, `settings`, `pages`, `whats-new`, or `translation` for the browser suite. Use `pages-and-whats-new` to run those two suites with one setup, as CI does. Add `--list` to see its files. Set `BREEZER_TEST_TIMINGS=/tmp/suite.jsonl` to record per-file durations. Evidence screenshots are optional: set `BREEZER_TEST_EVIDENCE=1`, or select `capture_evidence` in the workflow dispatch. Screenshots used by pixel assertions always run. The workflow's manual dispatch can also run the translation fixture across Chromium's real worker idle deadline.
 
 Compiled Breezer browser tests and tests with live providers or signed packages need the corresponding build or test environment.
 

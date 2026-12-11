@@ -26,7 +26,7 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
       const relative = path.startsWith('/extension/') ? `features/ai/extension/${path.slice(11)}` : `site/${pages[path] ?? path.slice(1)}`;
       const file = resolve(root, relative);
       if (!file.startsWith(root + '/')) { res.writeHead(404).end(); return; }
-      res.setHeader('Content-Type', { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml' }[extname(file)] || 'application/octet-stream');
+      res.setHeader('Content-Type', { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml' }[extname(file)] || 'application/octet-stream');
       res.end(await readFile(file));
     } catch { res.writeHead(404).end(); }
   });

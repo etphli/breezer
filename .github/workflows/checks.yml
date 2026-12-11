@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      capture_evidence:
+        description: 'Capture browser screenshots for visual review'
+        type: boolean
+        default: false
       translation_real_idle:
         description: 'Also cross Chromium’s real extension-worker idle deadline'
         type: boolean
@@ -221,7 +225,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [assistant, workspace, settings, pages, whats-new, translation]
+        suite: [assistant, workspace, settings, pages-and-whats-new, translation]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -256,6 +260,7 @@ jobs:
       - name: Run browser fixtures
         env:
           BREEZER_TEST_SUITE: ${{ matrix.suite }}
+          BREEZER_TEST_EVIDENCE: ${{ inputs.capture_evidence && '1' || '' }}
           BREEZER_AI_EVIDENCE: ${{ runner.temp }}/breezer-ai-evidence
           BREEZER_PASSKEY_EVIDENCE: ${{ runner.temp }}/breezer-passkey-evidence
           BREEZER_TRANSLATION_REAL_IDLE: ${{ inputs.translation_real_idle && '1' || '' }}

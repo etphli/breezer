@@ -43,6 +43,9 @@ for (const file of suites.unit) {
   }
 }
 
+// Keep the focused local commands and share one CI setup for these small suites.
+suites['pages-and-whats-new'] = [...suites.pages, ...suites['whats-new']];
+
 const [suite, option] = process.argv.slice(2);
 if (!Object.hasOwn(suites, suite) || (option !== undefined && option !== '--list')) {
   console.error(`Usage: node tests/run-node-tests.mjs <${Object.keys(suites).join('|')}> [--list]`);
@@ -53,7 +56,12 @@ if (option === '--list') {
 } else {
   // Browser fixtures each launch Chromium. Limit simultaneous launches.
   const concurrency = suite === 'unit' ? 4 : 2;
-  const result = spawnSync(process.execPath, ['--test', `--test-concurrency=${concurrency}`, ...suites[suite]], {
+  const reporters = process.env.BREEZER_TEST_TIMINGS ? [
+    '--test-reporter=tap', '--test-reporter-destination=stdout',
+    '--test-reporter=./tests/file-timing-reporter.mjs',
+    `--test-reporter-destination=${process.env.BREEZER_TEST_TIMINGS}`,
+  ] : [];
+  const result = spawnSync(process.execPath, ['--test', `--test-concurrency=${concurrency}`, ...reporters, ...suites[suite]], {
     cwd: root,
     stdio: 'inherit',
   });
