@@ -1,5 +1,4 @@
 import { localStorageChanges } from './storage-events.js';
-import { installShortcutAdder } from './shortcut-add.js';
 import { ShortcutPreferences, installShortcutActions, HIDDEN_SITES_KEY, CUSTOM_SITES_KEY } from './top-sites.js';
 // Breezer new tab: one row of frequently visited sites and what's coming up in
 // Organato: one Upcoming list (exams and assignments together) and To-dos.
@@ -102,10 +101,7 @@ function collect(sources, skip = new Set()) {
 
 function sortByDue(items) {
   // Soonest first; undated items keep their given order at the end.
-  return items
-    .map((item, order) => ({ item, order }))
-    .sort((a, b) => ((a.item.due?.getTime() ?? Infinity) - (b.item.due?.getTime() ?? Infinity)) || (a.order - b.order))
-    .map(({ item }) => item);
+  return items.sort((a, b) => (a.due?.getTime() ?? Infinity) - (b.due?.getTime() ?? Infinity) || 0);
 }
 
 export function normalizeView(raw) {
@@ -332,6 +328,7 @@ function removeButton(site) {
 }
 
 export function renderSites(api, root, sites, favicons, retryIcons) {
+  if (root.documentElement?.dataset.composer === 'on') return;
   const list = root.getElementById('sites');
   list.replaceChildren(...sites.map(site => siteTile(api, site, favicons, retryIcons)));
   const add = el('li', 'site site-add');
@@ -344,6 +341,8 @@ export function renderSites(api, root, sites, favicons, retryIcons) {
   root.getElementById('sites-empty').hidden = Boolean(sites.length);
 }
 
+const renderSiteGrid = renderSites;
+
 function renderPlaceholders(root) {
   const list = root.getElementById('sites');
   list.replaceChildren(...Array.from({ length: MAX_SITES }, () => {
@@ -353,10 +352,17 @@ function renderPlaceholders(root) {
   }));
 }
 
-const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
-const monthDay = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
-const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
-const longDate = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+// Date formatters need locale data. Create them only when a visible row uses one.
+const dateFormatter = options => {
+  let formatter;
+  return { format: value => (formatter ??= new Intl.DateTimeFormat(undefined, options)).format(value) };
+};
+const weekday = dateFormatter({ weekday: 'short' });
+const monthDay = dateFormatter({ day: 'numeric', month: 'short' });
+const clock = dateFormatter({ hour: 'numeric', minute: '2-digit' });
+const longDate = dateFormatter({ weekday: 'long', day: 'numeric', month: 'long' });
+const fullWeekday = dateFormatter({ weekday: 'long' });
+const syncDate = dateFormatter({ dateStyle: 'medium', timeStyle: 'short' });
 
 // When a saved chat was last used. Chats are kept for seven days, so from six
 // days back a weekday alone could mean this week's day; those show the date.
@@ -364,7 +370,7 @@ export function chatDay(time, now = Date.now()) {
   const days = daysUntil(new Date(now), new Date(time));
   if (days <= 0) return 'Today';
   if (days === 1) return 'Yesterday';
-  return days < 6 ? new Intl.DateTimeFormat(undefined, { weekday: 'long' }).format(time) : monthDay.format(time);
+  return days < 6 ? fullWeekday.format(time) : monthDay.format(time);
 }
 
 function itemRow(item, now, list) {
@@ -460,7 +466,7 @@ export function renderOrganato(root, organato, now = new Date(), problem = null)
 
   // Ready. A refresh error with older items still on hand keeps them visible.
   if (organato.cached) {
-    const saved = organato.syncedAt ? ` from ${new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(organato.syncedAt))}` : '';
+    const saved = organato.syncedAt ? ` from ${syncDate.format(new Date(organato.syncedAt))}` : '';
     status.textContent = `Showing saved data${saved}. ${organato.error || problem ? 'Could not refresh Organato. Try Refresh on a working connection.' : 'Refreshing…'}`;
   } else if (organato.stale) status.textContent = `Showing the last update${organato.updatedAt !== null ? ` (${new Date(organato.updatedAt).toLocaleString()})` : ''}. ${error || problem || 'Organato did not refresh.'}`;
   else if (organato.error) status.textContent = `Showing the last update. ${error}`;
@@ -509,7 +515,8 @@ const switchedOff = (value) => value?.enabled === false;
 const OFF = normalizeView({ organato: { enabled: false } }).organato;
 
 function renderToday(root, now) {
-  root.getElementById('today').textContent = longDate.format(now);
+  const heading = root.getElementById('today'), label = longDate.format(now);
+  if (heading.textContent !== label) heading.textContent = label;
 }
 
 // ------------------------------------------------------------------ experiments
@@ -772,6 +779,7 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
   const fullscreenQuery = query('(display-mode: fullscreen)');
   const transparencyQuery = query('(prefers-reduced-transparency: reduce)');
   const forcedQuery = query('(forced-colors: active)');
+  let haveSites = false;
   let experiments = null, sites = [], windowId = null, tabId = null, mode = 'search', disposed = false;
   let windowFullscreen = false, chatsRequest = 0, allChats = false, askPort = null, openingChat = false, recoveredDraft = false;
   const cleanups = [];
@@ -800,6 +808,7 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
   });
 
   const placeThumb = () => {
+    if (modes.hidden) return;
     const checked = modes.querySelector('[aria-checked="true"]');
     if (!checked) return;
     modes.style.setProperty('--thumb-x', `${checked.offsetLeft - 3}px`);
@@ -858,7 +867,8 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
     if (input.value) input.style.height = `${Math.min(input.scrollHeight, 180)}px`;
   };
 
-  const renderSites = (retryIcons = false) => {
+  const renderSites = (retryIcons = false, paintGrid = true) => {
+    if (paintGrid && haveSites && !experiments?.newTabComposer) renderSiteGrid(api, root, sites, favicons, retryIcons);
     root.getElementById('shortcut-feedback').hidden = Boolean(experiments?.newTabComposer && !experiments.newTabShortcuts);
     const show = experiments?.newTabComposer && experiments.newTabShortcuts;
     sitesList.hidden = !show;
@@ -1194,7 +1204,7 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
 
   return {
     ready,
-    setSites(next, retryIcons) { sites = Array.isArray(next) ? next : []; renderSites(retryIcons); },
+    setSites(next, retryIcons) { haveSites = true; sites = Array.isArray(next) ? next : []; renderSites(retryIcons, false); },
     dispose() {
       disposed = true;
       for (const cleanup of cleanups.splice(0)) cleanup();
@@ -1240,7 +1250,22 @@ export function startNewTab({ api = globalThis.chrome, root = document, now = ()
     await filterSites(true);
     paint({ sitesOnly: true });
   };
-  installShortcutAdder({ api, root, preferences: shortcuts, update: updateSites });
+  const shortcutForm = root.getElementById('shortcut-add');
+  let shortcutLoading;
+  const openShortcutAdder = event => {
+    if (event.newState !== 'open' || disposed) return;
+    event.preventDefault();
+    shortcutLoading ??= import('./shortcut-add.js').then(({ installShortcutAdder }) => {
+      if (disposed) return;
+      installShortcutAdder({ api, root, preferences: shortcuts, update: updateSites });
+      shortcutForm.removeEventListener('beforetoggle', openShortcutAdder);
+      shortcutForm.showPopover();
+    }).catch(() => {
+      shortcutLoading = null;
+      status.textContent = 'Could not open shortcut editor. Try again.';
+    });
+  };
+  shortcutForm.addEventListener('beforetoggle', openShortcutAdder);
   const disposeShortcuts = installShortcutActions({ root, remove: async site => {
     try { undoKey = await shortcuts.hide(site.url); undoUrl = site.url; await updateSites(); status.textContent = 'Shortcut removed.'; undo.hidden = false; undo.focus(); }
     catch { status.textContent = 'Could not save shortcut preferences. Try again.'; }
