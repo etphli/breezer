@@ -5,7 +5,7 @@
 // in the Charcoal look, dark mode, with every experiment on except the sidebar
 // address field. All data is disposable sample data.
 import { createServer } from 'node:http';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { NOW, CONNECTED, installFixture as installNewTab } from '../tests/ai/newtab-browser-fixture.mjs';
@@ -108,10 +108,37 @@ async function shoot(name, { viewport, init, path, ready, settle = 600, clock = 
   await page.goto(`${base}${path}`);
   await ready(page);
   await page.waitForTimeout(settle);
-  const file = resolve(output, `${name}.jpg`);
-  await page.screenshot({ path: file, type: 'jpeg', quality: 86, animations: 'disabled' });
-  console.log(`Saved ${file}`);
+  const png = await page.screenshot({ type: 'png', animations: 'disabled' });
+  // The site serves WebP: the full capture plus, for wide captures, a 1280px copy for srcset.
+  // newtab.jpg stays as the og:image because some link previews lack WebP.
+  const sizes = png.readUInt32BE(16) > 1280 ? [['', 0], ['-1280', 1280]] : [['', 0]];
+  for (const [suffix, width] of sizes) {
+    const file = resolve(output, `${name}${suffix}.webp`);
+    await writeFile(file, await encodeWebp(page, png, width));
+    console.log(`Saved ${file}`);
+  }
+  if (name === 'newtab') {
+    const file = resolve(output, 'newtab.jpg');
+    await page.screenshot({ path: file, type: 'jpeg', quality: 86, animations: 'disabled' });
+    console.log(`Saved ${file}`);
+  }
   await context.close();
+}
+
+async function encodeWebp(page, png, width) {
+  const base64 = await page.evaluate(async ({ data, width }) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: 'image/png' }));
+    const scale = width ? width / bitmap.width : 1;
+    const canvas = new OffscreenCanvas(Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
+    const context = canvas.getContext('2d');
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/webp', quality: 0.82 })).arrayBuffer());
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(text);
+  }, { data: png.toString('base64'), width });
+  return Buffer.from(base64, 'base64');
 }
 
 try {
