@@ -12,7 +12,7 @@ chrome-extension://namgcidocfgliiedlkdafcmifpdfiakj/whats-new.html
 | --- | --- |
 | `whats-new.html` | Feature copy, patch sections and local illustrations. |
 | `whats-new.css` | Cream palette, layout, artwork, focus, forced colors and reduced motion. |
-| `efficiency.html` | Linked measurement article, comparison tables and methodology. Reuses `whats-new.css`. |
+| `efficiency.html` | Archived measurement article, comparison tables and methodology. Reuses `whats-new.css`. |
 | `whats-new.js` | Reads `RELEASE_VERSION`, sets the masthead/title with `textContent`, closes this tab on Continue browsing and handles close refusal. |
 | `release-info.js` | Published version and derived minor-page version. For example, `1.1.2` maps to `1.1.0`. |
 | `release-notes.js` | Opens the page once per minor release in a regular window, deduplicates existing tabs and records `breezer.releaseNotesSeen`. Private windows are excluded. A brand-new profile gets the setup guide (`workspace.html#/welcome`) instead and skips the current notes; see [workspace.md](workspace.md#first-run-setup). |
@@ -30,9 +30,7 @@ For `1.x.1`, `1.x.2` and subsequent patches, append an illustrated patch section
 
 Only bump published version metadata as part of preparing an actual release. Page-artwork work alone does not rewrite an already published DMG or authorize a local installation. The user currently requires an explicit request before changing their installed app.
 
-See [the 1.3.1 draft notes](release-1.3.1-notes.md) when preparing that update.
-
-See [the 1.3.7 draft notes](release-1.3.7-notes.md) for fixes queued for the patch after 1.3.6.
+See the [1.4.0 release checklist](release-1.4.0-notes.md) and [illustrated notes](releases/1.4.0/README.md).
 
 ## Illustrated patch layout
 
@@ -40,11 +38,9 @@ Each patch has a `.patch-lead` row for its main illustration and related notes, 
 
 A patch may add a second `.patch-pair` and end with a `.patch-limit` block that states what keeps its normal behavior or what the change cannot promise.
 
-## 1.3 edition
+## 1.4 edition
 
-The 1.3 page covers Slipstream, browser chrome and folder colors, assistant tools, AI themes and New Tab icons. The previous edition is in the 1.2 release tags. Its complete benchmark tables and methodology live in `efficiency.html`, linked from the new edition.
-
-The [1.2 edition history and review notes](https://github.com/etphli/breezer/blob/v1.3.6/docs/whats-new.md#12-edition-history) remain available in the release archive.
+The 1.4.0 page introduces the sidebar wind button, Split View, six landscapes, chat, downloads, the new homes for settings and the optional clock. Patches share the 1.4.0 seen key. The [1.3 edition](https://github.com/etphli/breezer/blob/v1.3.7/features/ai/extension/whats-new.html) stays available with its release.
 
 ## Page contract
 
