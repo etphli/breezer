@@ -337,3 +337,8 @@ export async function mountSearchSettings(api, doc) {
   catch { status.textContent = 'Couldn’t read the saved search settings.'; }
   finally { save.disabled = false; }
 }
+
+export function validGeneratedImage(value) {
+  return typeof value === 'string' && value.length <= 820_023
+    && /^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
+}

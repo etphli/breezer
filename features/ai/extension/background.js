@@ -94,8 +94,7 @@ function createDashboardCache({ now = Date.now, maximumBytes = 1024 * 1024 } = {
 return createDashboardCache;
 })();
 import { prepareResearch, researchSelection } from './research-policy.js';
-import { publicSearchQuery, SEARCH_KEY, searchPublicWeb, sourceExcerpt, validSearchKey } from './assistant-search.js';
-import { validGeneratedImage } from './reply-widgets.js';
+import { publicSearchQuery, SEARCH_KEY, searchPublicWeb, sourceExcerpt, validGeneratedImage, validSearchKey } from './assistant-search.js';
 import { installReleaseNotes } from './release-notes.js';
 import { installWorkspaceSync } from './workspace-sync.js';
 import { installUsage } from './usage.js';
