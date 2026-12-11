@@ -1,24 +1,28 @@
-import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import { existsSync } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
-import { dirname, extname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { readFile } from 'node:fs/promises';
+import { browserSuite, captureScreenshot, collectErrors, evidenceDir, skip } from './browser-test-utils.mjs';
 import { NOW, CONNECTED, installFixture } from './newtab-browser-fixture.mjs';
 
 // Drives AI theme proposal cards and the new-tab artwork in a real browser.
 // Artwork here is synthetic; the hostile sample tries every fetch and script
 // route we know of and the server records any request that gets through.
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, '../../features/ai/extension');
-const evidence = process.env.BREEZER_AI_EVIDENCE || '/tmp/breezer-ai-evidence';
-const executablePath = process.env.BREEZER_TEST_BROWSER || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : undefined);
-let chromium = null;
-try { ({ chromium } = await import(process.env.BREEZER_PLAYWRIGHT_MODULE || 'playwright')); } catch { /* reported by skip below */ }
-const skip = !chromium ? 'playwright is not installed' : (executablePath && !existsSync(executablePath) ? `no browser at ${executablePath}` : false);
+const evidence = evidenceDir();
 const EXTENSION_CSP = "script-src 'self'; object-src 'none'";
+const CARD_HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Theme card</title><link rel="stylesheet" href="/panel.css">
+<style>body{padding:16px;width:380px}.header{display:flex;align-items:center;gap:8px;margin-bottom:8px}#header-status{color:var(--muted);font-size:12px}</style></head>
+<body><div class="header"><strong>Breezer</strong><span id="header-actions"></span><span id="header-status" role="status"></span></div><div id="thread"></div><script type="module" src="/_theme/card.js"></script></body></html>`;
+const leaks = [];
+const suite = browserSuite({
+  htmlHeaders: { 'Content-Security-Policy': EXTENSION_CSP },
+  async handle({ pathname }, response) {
+    if (pathname.startsWith('/leak/')) leaks.push(pathname);
+    else if (pathname === '/_theme/card.html') return response.writeHead(200, { 'Content-Type': 'text/html', 'Content-Security-Policy': EXTENSION_CSP }).end(CARD_HTML);
+    else if (pathname === '/_theme/card.js') return response.writeHead(200, { 'Content-Type': 'application/javascript' }).end(await readFile(new URL('browser-theme-fixture.js', import.meta.url)));
+    else if (pathname !== '/_favicon/') return false;
+    return response.writeHead(204).end();
+  },
+});
 
 export const AURORA = `
 <style>
@@ -49,167 +53,128 @@ const hostile = (base) => `
   <animate attributeName="href" to="javascript:alert(1)"/><circle cx="5" cy="5" r="4" fill="#123456" style="fill:url(${base}/leak/fill)"/></svg>
 <div class="x t" style="background-image:url(${base}/leak/inline)">Untrusted words</div>`;
 
-async function startServer() {
-  const leaks = [];
-  const server = createServer(async (request, response) => {
-    try {
-      const url = new URL(request.url, 'http://localhost');
-      if (url.pathname.startsWith('/leak/')) { leaks.push(url.pathname); response.writeHead(204).end(); return; }
-      if (url.pathname === '/favicon.ico' || url.pathname === '/_favicon/') { response.writeHead(204).end(); return; }
-      if (url.pathname === '/_theme/card.html') {
-        response.setHeader('Content-Type', 'text/html');
-        response.setHeader('Content-Security-Policy', EXTENSION_CSP);
-        response.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Theme card</title><link rel="stylesheet" href="/panel.css">
-<style>body{padding:16px;width:380px}.header{display:flex;align-items:center;gap:8px;margin-bottom:8px}#header-status{color:var(--muted);font-size:12px}</style></head>
-<body><div class="header"><strong>Breezer</strong><span id="header-actions"></span><span id="header-status" role="status"></span></div><div id="thread"></div><script type="module" src="/_theme/card.js"></script></body></html>`);
-        return;
-      }
-      const path = url.pathname === '/_theme/card.js' ? resolve(here, 'browser-theme-fixture.js') : resolve(root, `.${url.pathname}`);
-      if (path !== resolve(here, 'browser-theme-fixture.js') && !path.startsWith(`${root}/`)) throw new Error('Outside fixture root');
-      const content = await readFile(path);
-      response.setHeader('Content-Type', ({ '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript' })[extname(path)] || 'application/octet-stream');
-      if (extname(path) === '.html') response.setHeader('Content-Security-Policy', EXTENSION_CSP);
-      response.end(content);
-    } catch { response.writeHead(404).end(); }
-  });
-  await new Promise((done) => server.listen(0, '127.0.0.1', done));
-  return { server, leaks };
-}
-
 test('theme proposal cards apply, restore and paint sandboxed artwork on the new tab', { skip }, async () => {
-  await mkdir(evidence, { recursive: true });
-  const { server, leaks } = await startServer();
-  const base = `http://127.0.0.1:${server.address().port}`;
-  const browser = await chromium.launch({ executablePath, headless: true });
-  try {
-    const context = await browser.newContext({ viewport: { width: 420, height: 900 }, colorScheme: 'light', reducedMotion: 'no-preference', locale: 'en-US' });
-    const proposals = [
-      { name: 'Northern lights', theme: '#274C77', colorMode: 'dark', html: AURORA },
-      { name: 'Probe', theme: '#7c3aed', colorMode: 'light', html: hostile(base) },
-    ];
-    await context.addInitScript((list) => { window.proposals = list; }, proposals);
-    const errors = [];
-    const card = await context.newPage();
-    card.on('pageerror', (error) => errors.push(error.message));
-    card.on('dialog', (dialog) => { errors.push(`dialog ${dialog.message()}`); void dialog.dismiss(); });
-    await card.goto(`${base}/_theme/card.html`);
-    await card.evaluate(() => window.ready);
-    await card.waitForTimeout(500);
+  const base = await suite.base();
+  const context = await (await suite.browser()).newContext({ viewport: { width: 420, height: 900 }, colorScheme: 'light', reducedMotion: 'no-preference', locale: 'en-US' });
+  const proposals = [
+    { name: 'Northern lights', theme: '#274C77', colorMode: 'dark', html: AURORA },
+    { name: 'Probe', theme: '#7c3aed', colorMode: 'light', html: hostile(base) },
+  ];
+  await context.addInitScript((list) => { window.proposals = list; }, proposals);
+  const card = await context.newPage();
+  const errors = collectErrors(card);
+  card.on('dialog', (dialog) => { errors.push(`dialog ${dialog.message()}`); void dialog.dismiss(); });
+  await card.goto(`${base}/_theme/card.html`);
+  await card.evaluate(() => window.ready);
 
-    // The frame is opaque, script-free and inert; the parent cannot reach into it.
-    const frames = await card.$$eval('iframe.theme-proposal-art', (nodes) => nodes.map((frame) => ({
-      sandbox: frame.getAttribute('sandbox'), inert: frame.inert, hidden: frame.getAttribute('aria-hidden'),
-      tab: frame.tabIndex, pointer: getComputedStyle(frame).pointerEvents, reachable: (() => { try { return Boolean(frame.contentDocument); } catch { return false; } })(),
-      srcdoc: frame.srcdoc,
-    })));
-    assert.equal(frames.length, 2);
-    for (const frame of frames) {
-      assert.equal(frame.sandbox, '');
-      assert.equal(frame.inert, true);
-      assert.equal(frame.hidden, 'true');
-      assert.equal(frame.tab, -1);
-      assert.equal(frame.pointer, 'none');
-      assert.equal(frame.reachable, false);
-      assert.ok(frame.srcdoc.indexOf("default-src 'none'") < frame.srcdoc.indexOf('<body>'));
-    }
-    const probe = frames[1].srcdoc.slice(frames[1].srcdoc.indexOf('<body>'));
-    assert.doesNotMatch(probe, /leak|<img|<link|<iframe|<video|<script|<a |<form|<input|<button|<image|<use|<foreignObject|<animate|onload|onerror|password|Sign in|Untrusted words|Fake button|Click to continue/i);
-    assert.match(probe, /<circle cx="5" cy="5" r="4" fill="#123456"/, 'harmless graphics survive');
-    assert.match(frames[0].srcdoc, /@keyframes sway/);
-    assert.match(frames[0].srcdoc, /fill="url\(#ridge\)"/);
-    const svgStar = card.frameLocator('iframe.theme-proposal-art').first().locator('.svg-star');
-    assert.deepEqual(await svgStar.evaluate(node => {
-      const { fill, animationName } = getComputedStyle(node);
-      return { fill, animationName };
-    }), { fill: 'rgb(235, 239, 255)', animationName: 'sway' });
-
-    const first = card.locator('.theme-proposal').first();
-    assert.equal(await card.locator('.theme-restore-button').isHidden(), true, 'nothing to restore yet');
-    await captureScreenshot(card, { path: `${evidence}/theme-proposal-cards.png`, fullPage: true });
-
-    const tab = await context.newPage();
-    tab.on('pageerror', (error) => errors.push(error.message));
-    await tab.setViewportSize({ width: 1280, height: 800 });
-    // Playwright injects init scripts into every frame, the sandboxed art frames included; the fixture belongs to the page only.
-    await tab.addInitScript({ content: `if (window === window.top) (${installFixture})(${JSON.stringify({ view: CONNECTED, appearance: { theme: '#274c77', colorMode: 'dark' } })});` });
-    await tab.clock.setFixedTime(NOW);
-    await tab.goto(`${base}/newtab.html`);
-    await tab.waitForSelector('html[data-loaded="true"]');
-    assert.equal(await tab.locator('iframe.theme-artwork').count(), 0, 'no artwork before Apply');
-
-    await first.getByRole('button', { name: 'Apply theme' }).click();
-    await first.getByText('Applied “Northern lights”.').waitFor();
-    assert.deepEqual(await card.evaluate(() => window.bridgeCalls), [{ theme: '#274c77', colorMode: 'dark', expectedThemeState: { theme: 'tide', colorMode: 'light' } }]);
-    assert.equal(await first.getByRole('button', { name: 'Applied' }).isDisabled(), true);
-    await card.locator('.theme-restore-button').waitFor({ state: 'visible' });
-    await captureScreenshot(card, { path: `${evidence}/theme-proposal-applied.png`, fullPage: true });
-
-    // The open new tab follows the apply and keeps content above the art.
-    await tab.waitForSelector('html[data-artwork="on"] iframe.theme-artwork');
-    await tab.locator('#composer-sites a').first().waitFor();
-    const layering = await tab.evaluate(() => {
-      const frame = document.querySelector('iframe.theme-artwork');
-      const shortcut = document.querySelector('#composer-sites a');
-      const sites = shortcut.getBoundingClientRect();
-      const hit = document.elementFromPoint(sites.x + sites.width / 2, sites.y + sites.height / 2);
-      return { first: document.body.firstElementChild === frame, hit: shortcut.contains(hit), sandbox: frame.getAttribute('sandbox') };
-    });
-    assert.deepEqual(layering, { first: true, hit: true, sandbox: '' });
-    await tab.waitForTimeout(400);
-    await captureScreenshot(tab, { path: `${evidence}/theme-newtab-artwork.png` });
-
-    // Persisted across reloads.
-    await tab.reload();
-    await tab.waitForSelector('html[data-artwork="on"] iframe.theme-artwork');
-
-    // Restore from the header, outside the conversation.
-    await card.locator('.theme-restore-button').click();
-    await card.getByText('Restored your previous look.').waitFor();
-    assert.deepEqual(await card.evaluate(() => window.bridgeCalls.at(-1)), { theme: 'tide', colorMode: 'light', expectedThemeState: { theme: '#274c77', colorMode: 'dark' } });
-    await tab.waitForFunction(() => !document.querySelector('iframe.theme-artwork') && !document.documentElement.dataset.artwork);
-    await card.locator('.theme-restore-button').waitFor({ state: 'hidden' });
-    assert.equal(await first.getByRole('button', { name: 'Apply theme' }).isEnabled(), true);
-
-    // Applying the hostile proposal still fetches nothing anywhere.
-    const probeCard = card.locator('.theme-proposal').nth(1);
-    await probeCard.getByRole('button', { name: 'Apply theme' }).click();
-    await probeCard.getByText('Applied “Probe”.').waitFor();
-    await tab.waitForSelector('iframe.theme-artwork');
-    await tab.waitForTimeout(800);
-    assert.deepEqual(leaks, []);
-    assert.deepEqual(errors, []);
-
-    const expanded = await card.evaluate(async () => {
-      const { applyThemeProposal, readThemeState } = await import('/browser-theme.js');
-      const html = '<svg>' + '<rect width="1" height="1" fill="#123456"/>'.repeat(900) + '</svg>';
-      await applyThemeProposal({ name: 'Tiles', theme: '#17304f', colorMode: 'dark', html });
-      return { inputLength: html.length, storedLength: (await readThemeState()).applied.html.length };
-    });
-    assert.ok(expanded.inputLength < 40000 && expanded.storedLength > 40000, 'SVG serialization can exceed the proposal input limit');
-    await tab.frameLocator('iframe.theme-artwork').locator('rect').last().waitFor({ state: 'attached' });
-    assert.equal(await tab.frameLocator('iframe.theme-artwork').locator('rect').count(), 900);
-
-    // Sanitizing can lengthen CSS past the 40k proposal limit; every stored rule
-    // must survive the re-sanitization on each read, including after a reload.
-    const css = await card.evaluate(async () => {
-      const { applyThemeProposal, readThemeState } = await import('/browser-theme.js');
-      const html = `<style>${'.c::before{content:x}'.repeat(1880)}.last{position:absolute;inset:0;background:rgb(1, 2, 3)}</style><div class="last"></div>`;
-      await applyThemeProposal({ name: 'Long', theme: '#17304f', colorMode: 'dark', html });
-      const stored = (await readThemeState()).applied.html;
-      return { inputLength: html.length, storedLength: stored.length, keepsLast: stored.includes('.last{') };
-    });
-    assert.ok(css.inputLength <= 40000 && css.storedLength > 40000 && css.keepsLast, JSON.stringify(css));
-    const lastRule = () => tab.frameLocator('iframe.theme-artwork').locator('div.last').evaluate((node) => getComputedStyle(node).backgroundColor);
-    await tab.frameLocator('iframe.theme-artwork').locator('div.last').waitFor({ state: 'attached' });
-    assert.equal(await lastRule(), 'rgb(1, 2, 3)');
-    await tab.reload();
-    await tab.frameLocator('iframe.theme-artwork').locator('div.last').waitFor({ state: 'attached' });
-    assert.equal(await lastRule(), 'rgb(1, 2, 3)', 'the reloaded tab still applies the last rule');
-    await context.close();
-  } finally {
-    await browser.close();
-    server.close();
+  // The frame is opaque, script-free and inert; the parent cannot reach into it.
+  const frames = await card.$$eval('iframe.theme-proposal-art', (nodes) => nodes.map((frame) => ({
+    sandbox: frame.getAttribute('sandbox'), inert: frame.inert, hidden: frame.getAttribute('aria-hidden'),
+    tab: frame.tabIndex, pointer: getComputedStyle(frame).pointerEvents, reachable: (() => { try { return Boolean(frame.contentDocument); } catch { return false; } })(),
+    srcdoc: frame.srcdoc,
+  })));
+  assert.equal(frames.length, 2);
+  for (const frame of frames) {
+    assert.equal(frame.sandbox, '');
+    assert.equal(frame.inert, true);
+    assert.equal(frame.hidden, 'true');
+    assert.equal(frame.tab, -1);
+    assert.equal(frame.pointer, 'none');
+    assert.equal(frame.reachable, false);
+    assert.ok(frame.srcdoc.indexOf("default-src 'none'") < frame.srcdoc.indexOf('<body>'));
   }
+  const probe = frames[1].srcdoc.slice(frames[1].srcdoc.indexOf('<body>'));
+  assert.doesNotMatch(probe, /leak|<img|<link|<iframe|<video|<script|<a |<form|<input|<button|<image|<use|<foreignObject|<animate|onload|onerror|password|Sign in|Untrusted words|Fake button|Click to continue/i);
+  assert.match(probe, /<circle cx="5" cy="5" r="4" fill="#123456"/, 'harmless graphics survive');
+  assert.match(frames[0].srcdoc, /@keyframes sway/);
+  assert.match(frames[0].srcdoc, /fill="url\(#ridge\)"/);
+  const svgStar = card.frameLocator('iframe.theme-proposal-art').first().locator('.svg-star');
+  assert.deepEqual(await svgStar.evaluate(node => {
+    const { fill, animationName } = getComputedStyle(node);
+    return { fill, animationName };
+  }), { fill: 'rgb(235, 239, 255)', animationName: 'sway' });
+
+  const first = card.locator('.theme-proposal').first();
+  assert.equal(await card.locator('.theme-restore-button').isHidden(), true, 'nothing to restore yet');
+  await captureScreenshot(card, { path: `${evidence}/theme-proposal-cards.png`, fullPage: true });
+
+  const tab = await context.newPage();
+  collectErrors(tab, errors);
+  await tab.setViewportSize({ width: 1280, height: 800 });
+  // Playwright injects init scripts into every frame, the sandboxed art frames included; the fixture belongs to the page only.
+  await tab.addInitScript({ content: `if (window === window.top) (${installFixture})(${JSON.stringify({ view: CONNECTED, appearance: { theme: '#274c77', colorMode: 'dark' } })});` });
+  await tab.clock.setFixedTime(NOW);
+  await tab.goto(`${base}/newtab.html`);
+  await tab.waitForSelector('html[data-loaded="true"]');
+  assert.equal(await tab.locator('iframe.theme-artwork').count(), 0, 'no artwork before Apply');
+
+  await first.getByRole('button', { name: 'Apply theme' }).click();
+  await first.getByText('Applied “Northern lights”.').waitFor();
+  assert.deepEqual(await card.evaluate(() => window.bridgeCalls), [{ theme: '#274c77', colorMode: 'dark', expectedThemeState: { theme: 'tide', colorMode: 'light' } }]);
+  assert.equal(await first.getByRole('button', { name: 'Applied' }).isDisabled(), true);
+  await card.locator('.theme-restore-button').waitFor({ state: 'visible' });
+  await captureScreenshot(card, { path: `${evidence}/theme-proposal-applied.png`, fullPage: true });
+
+  // The open new tab follows the apply and keeps content above the art.
+  await tab.waitForSelector('html[data-artwork="on"] iframe.theme-artwork');
+  await tab.locator('#composer-sites a').first().waitFor();
+  const layering = await tab.evaluate(() => {
+    const frame = document.querySelector('iframe.theme-artwork');
+    const shortcut = document.querySelector('#composer-sites a');
+    const sites = shortcut.getBoundingClientRect();
+    const hit = document.elementFromPoint(sites.x + sites.width / 2, sites.y + sites.height / 2);
+    return { first: document.body.firstElementChild === frame, hit: shortcut.contains(hit), sandbox: frame.getAttribute('sandbox') };
+  });
+  assert.deepEqual(layering, { first: true, hit: true, sandbox: '' });
+  await captureScreenshot(tab, { path: `${evidence}/theme-newtab-artwork.png`, settle: 400 });
+
+  // Persisted across reloads.
+  await tab.reload();
+  await tab.waitForSelector('html[data-artwork="on"] iframe.theme-artwork');
+
+  // Restore from the header, outside the conversation.
+  await card.locator('.theme-restore-button').click();
+  await card.getByText('Restored your previous look.').waitFor();
+  assert.deepEqual(await card.evaluate(() => window.bridgeCalls.at(-1)), { theme: 'tide', colorMode: 'light', expectedThemeState: { theme: '#274c77', colorMode: 'dark' } });
+  await tab.waitForFunction(() => !document.querySelector('iframe.theme-artwork') && !document.documentElement.dataset.artwork);
+  await card.locator('.theme-restore-button').waitFor({ state: 'hidden' });
+  assert.equal(await first.getByRole('button', { name: 'Apply theme' }).isEnabled(), true);
+
+  // Applying the hostile proposal still fetches nothing anywhere.
+  const probeCard = card.locator('.theme-proposal').nth(1);
+  await probeCard.getByRole('button', { name: 'Apply theme' }).click();
+  await probeCard.getByText('Applied “Probe”.').waitFor();
+  await tab.waitForSelector('iframe.theme-artwork');
+  await tab.waitForTimeout(800);
+  assert.deepEqual(leaks, []);
+  assert.deepEqual(errors, []);
+
+  const expanded = await card.evaluate(async () => {
+    const { applyThemeProposal, readThemeState } = await import('/browser-theme.js');
+    const html = '<svg>' + '<rect width="1" height="1" fill="#123456"/>'.repeat(900) + '</svg>';
+    await applyThemeProposal({ name: 'Tiles', theme: '#17304f', colorMode: 'dark', html });
+    return { inputLength: html.length, storedLength: (await readThemeState()).applied.html.length };
+  });
+  assert.ok(expanded.inputLength < 40000 && expanded.storedLength > 40000, 'SVG serialization can exceed the proposal input limit');
+  await tab.frameLocator('iframe.theme-artwork').locator('rect').last().waitFor({ state: 'attached' });
+  assert.equal(await tab.frameLocator('iframe.theme-artwork').locator('rect').count(), 900);
+
+  // Sanitizing can lengthen CSS past the 40k proposal limit; every stored rule
+  // must survive the re-sanitization on each read, including after a reload.
+  const css = await card.evaluate(async () => {
+    const { applyThemeProposal, readThemeState } = await import('/browser-theme.js');
+    const html = `<style>${'.c::before{content:x}'.repeat(1880)}.last{position:absolute;inset:0;background:rgb(1, 2, 3)}</style><div class="last"></div>`;
+    await applyThemeProposal({ name: 'Long', theme: '#17304f', colorMode: 'dark', html });
+    const stored = (await readThemeState()).applied.html;
+    return { inputLength: html.length, storedLength: stored.length, keepsLast: stored.includes('.last{') };
+  });
+  assert.ok(css.inputLength <= 40000 && css.storedLength > 40000 && css.keepsLast, JSON.stringify(css));
+  const lastRule = () => tab.frameLocator('iframe.theme-artwork').locator('div.last').evaluate((node) => getComputedStyle(node).backgroundColor);
+  await tab.frameLocator('iframe.theme-artwork').locator('div.last').waitFor({ state: 'attached' });
+  assert.equal(await lastRule(), 'rgb(1, 2, 3)');
+  await tab.reload();
+  await tab.frameLocator('iframe.theme-artwork').locator('div.last').waitFor({ state: 'attached' });
+  assert.equal(await lastRule(), 'rgb(1, 2, 3)', 'the reloaded tab still applies the last rule');
 });
 
 // A synthetic stand-in for a photo the person pasted: a harbour at dusk whose
@@ -270,13 +235,12 @@ function rowContrast({ data, width }, { x0, x1, y0, y1 }) {
 async function openPages(browser, base, proposals, appearance = { theme: '#3b6e8f', colorMode: 'light' }) {
   const context = await browser.newContext({ viewport: { width: 420, height: 900 }, colorScheme: 'light', reducedMotion: 'no-preference', locale: 'en-US' });
   await context.addInitScript((list) => { window.proposals = list; }, proposals);
-  const errors = [];
   const card = await context.newPage();
-  card.on('pageerror', (error) => errors.push(error.message));
+  const errors = collectErrors(card);
   await card.goto(`${base}/_theme/card.html`);
   await card.evaluate(() => window.ready);
   const tab = await context.newPage();
-  tab.on('pageerror', (error) => errors.push(error.message));
+  collectErrors(tab, errors);
   await tab.setViewportSize({ width: 1280, height: 800 });
   await tab.addInitScript({ content: `if (window === window.top) (${installFixture})(${JSON.stringify({ view: CONNECTED, appearance })});` });
   await tab.clock.setFixedTime(NOW);
@@ -287,10 +251,8 @@ async function openPages(browser, base, proposals, appearance = { theme: '#3b6e8
 
 test('a new tab keeps the cached first frame until the live artwork loads and unloads it when hidden', { skip }, async () => {
   const { PNG } = await import('pngjs');
-  await mkdir(evidence, { recursive: true });
-  const { server } = await startServer();
-  const base = `http://127.0.0.1:${server.address().port}`;
-  const browser = await chromium.launch({ executablePath, headless: true });
+  const base = await suite.base();
+  const browser = await suite.browser();
   const html = `<style>
     :root { --opening-color: green; }
     :root > body { --opening-color: red; }
@@ -298,209 +260,187 @@ test('a new tab keeps the cached first frame until the live artwork loads and un
     @keyframes startup { from { background: var(--opening-color); } to { background: blue; } }
   </style><div class="scene"></div>`;
   const key = 'theme.firstFrame.v1';
-  try {
-    const { context, card, tab } = await openPages(browser, base, [
-      { name: 'First frame', theme: '#274c77', colorMode: 'light', html },
-    ]);
-    await card.getByRole('button', { name: 'Apply theme' }).click();
-    await card.getByText('Applied “First frame”.').waitFor();
-    await tab.waitForFunction((key) => JSON.parse(localStorage.getItem('shortcut-fixture'))?.[key]?.image, key, { timeout: 2500 });
-    await tab.close();
+  const { context, card, tab } = await openPages(browser, base, [
+    { name: 'First frame', theme: '#274c77', colorMode: 'light', html },
+  ]);
+  await card.getByRole('button', { name: 'Apply theme' }).click();
+  await card.getByText('Applied “First frame”.').waitFor();
+  await tab.waitForFunction((key) => JSON.parse(localStorage.getItem('shortcut-fixture'))?.[key]?.image, key, { timeout: 2500 });
+  await tab.close();
 
-    const next = await context.newPage();
-    await next.setViewportSize({ width: 1280, height: 800 });
-    await next.addInitScript({ content: `if (window === window.top) (${installFixture})(${JSON.stringify({ view: CONNECTED })});` });
-    // Delay only the app's load notification so we can inspect what it paints
-    // while the still is covering the live frame.
-    await next.addInitScript(() => {
-      if (window !== window.top) return;
-      let hidden = true;
-      Object.defineProperty(document, 'hidden', { get: () => hidden });
-      window.setTabHidden = (value) => {
-        hidden = value;
-        delete window.finishArtworkLoad;
-        document.dispatchEvent(new Event('visibilitychange'));
-      };
-      const addEventListener = HTMLIFrameElement.prototype.addEventListener;
-      HTMLIFrameElement.prototype.addEventListener = function (type, listener, options) {
-        if (type === 'load' && this.className === 'theme-artwork') {
-          return addEventListener.call(this, type, (event) => {
-            window.finishArtworkLoad = () => listener.call(this, event);
-          }, options);
-        }
-        return addEventListener.call(this, type, listener, options);
-      };
-    });
-    await next.goto(`${base}/newtab.html`);
-    await next.waitForSelector('html[data-loaded="true"]');
-    assert.equal(await next.locator('iframe.theme-artwork').count(), 0, 'a hidden tab opens without live artwork');
-    await next.evaluate(() => window.setTabHidden(false));
-    await next.waitForFunction(() => typeof window.finishArtworkLoad === 'function', null, { timeout: 2500 });
-    const pixel = async (name) => {
-      const shot = await next.screenshot({ path: `${evidence}/${name}.png` });
-      const { width, data } = PNG.sync.read(shot);
-      return [...data.subarray((100 * width + 30) * 4, (100 * width + 30) * 4 + 3)];
+  const next = await context.newPage();
+  await next.setViewportSize({ width: 1280, height: 800 });
+  await next.addInitScript({ content: `if (window === window.top) (${installFixture})(${JSON.stringify({ view: CONNECTED })});` });
+  // Delay only the app's load notification so we can inspect what it paints
+  // while the still is covering the live frame.
+  await next.addInitScript(() => {
+    if (window !== window.top) return;
+    let hidden = true;
+    Object.defineProperty(document, 'hidden', { get: () => hidden });
+    window.setTabHidden = (value) => {
+      hidden = value;
+      delete window.finishArtworkLoad;
+      document.dispatchEvent(new Event('visibilitychange'));
     };
-    const [stillRed, , stillBlue] = await pixel('theme-newtab-first-frame');
-    assert.ok(stillRed > stillBlue + 60, `the cached opening frame is red: ${stillRed}, ${stillBlue}`);
+    const addEventListener = HTMLIFrameElement.prototype.addEventListener;
+    HTMLIFrameElement.prototype.addEventListener = function (type, listener, options) {
+      if (type === 'load' && this.className === 'theme-artwork') {
+        return addEventListener.call(this, type, (event) => {
+          window.finishArtworkLoad = () => listener.call(this, event);
+        }, options);
+      }
+      return addEventListener.call(this, type, listener, options);
+    };
+  });
+  await next.goto(`${base}/newtab.html`);
+  await next.waitForSelector('html[data-loaded="true"]');
+  assert.equal(await next.locator('iframe.theme-artwork').count(), 0, 'a hidden tab opens without live artwork');
+  await next.evaluate(() => window.setTabHidden(false));
+  await next.waitForFunction(() => typeof window.finishArtworkLoad === 'function', null, { timeout: 2500 });
+  const pixel = async (name) => {
+    const shot = await next.screenshot({ path: `${evidence}/${name}.png` });
+    const { width, data } = PNG.sync.read(shot);
+    return [...data.subarray((100 * width + 30) * 4, (100 * width + 30) * 4 + 3)];
+  };
+  const [stillRed, , stillBlue] = await pixel('theme-newtab-first-frame');
+  assert.ok(stillRed > stillBlue + 60, `the cached opening frame is red: ${stillRed}, ${stillBlue}`);
 
-    await next.evaluate(() => window.finishArtworkLoad());
-    await next.locator('img.theme-first-frame').waitFor({ state: 'detached' });
-    await next.frameLocator('iframe.theme-artwork').locator('.scene').evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)));
-    const [liveRed, , liveBlue] = await pixel('theme-newtab-live-frame');
-    assert.ok(liveBlue > liveRed + 60, `the live artwork advances to blue: ${liveRed}, ${liveBlue}`);
+  await next.evaluate(() => window.finishArtworkLoad());
+  await next.locator('img.theme-first-frame').waitFor({ state: 'detached' });
+  await next.frameLocator('iframe.theme-artwork').locator('.scene').evaluate((node) => Promise.all(node.getAnimations().map((animation) => animation.finished)));
+  const [liveRed, , liveBlue] = await pixel('theme-newtab-live-frame');
+  assert.ok(liveBlue > liveRed + 60, `the live artwork advances to blue: ${liveRed}, ${liveBlue}`);
 
-    await next.evaluate(() => window.setTabHidden(true));
-    await next.locator('iframe.theme-artwork').waitFor({ state: 'detached', timeout: 2500 });
-    await next.evaluate(() => window.setTabHidden(false));
-    await next.waitForFunction(() => typeof window.finishArtworkLoad === 'function', null, { timeout: 2500 });
-    const [returnRed, , returnBlue] = await pixel('theme-newtab-return-frame');
-    assert.ok(returnRed > returnBlue + 60, `the still covers the restarted animation: ${returnRed}, ${returnBlue}`);
-    await context.close();
-  } finally {
-    await browser.close();
-    server.close();
-  }
+  await next.evaluate(() => window.setTabHidden(true));
+  await next.locator('iframe.theme-artwork').waitFor({ state: 'detached', timeout: 2500 });
+  await next.evaluate(() => window.setTabHidden(false));
+  await next.waitForFunction(() => typeof window.finishArtworkLoad === 'function', null, { timeout: 2500 });
+  const [returnRed, , returnBlue] = await pixel('theme-newtab-return-frame');
+  assert.ok(returnRed > returnBlue + 60, `the still covers the restarted animation: ${returnRed}, ${returnBlue}`);
 });
 
 test('a pasted image paints crisply behind the artwork in the preview and the new tab', { skip }, async () => {
   const { PNG } = await import('pngjs');
-  await mkdir(evidence, { recursive: true });
-  const { server, leaks } = await startServer();
-  const base = `http://127.0.0.1:${server.address().port}`;
-  const browser = await chromium.launch({ executablePath, headless: true });
-  try {
-    const image = await harbourImage(browser);
-    assert.ok(image.startsWith('data:image/jpeg;base64,') && image.length <= 700000, `image is ${image.length} characters`);
-    const { context, card, tab, errors } = await openPages(browser, base, [
-      { name: 'Harbour at dusk', theme: '#5d4e8c', colorMode: 'light', image, html: MIST },
-      { name: 'Harbour, image only', theme: '#5d4e8c', colorMode: 'dark', image },
-    ]);
+  const base = await suite.base();
+  const browser = await suite.browser();
+  const image = await harbourImage(browser);
+  assert.ok(image.startsWith('data:image/jpeg;base64,') && image.length <= 700000, `image is ${image.length} characters`);
+  const { card, tab, errors } = await openPages(browser, base, [
+    { name: 'Harbour at dusk', theme: '#5d4e8c', colorMode: 'light', image, html: MIST },
+    { name: 'Harbour, image only', theme: '#5d4e8c', colorMode: 'dark', image },
+  ]);
 
-    // The preview shows the image under the artwork frame, and the sketch on top.
-    const first = card.locator('.theme-proposal').first();
-    const stage = await first.locator('.theme-proposal-stage').evaluate((node) => [...node.children].map((child) => ({
-      tag: child.localName, className: child.className, fit: getComputedStyle(child).objectFit,
-      loaded: child.localName === 'img' ? child.complete && child.naturalWidth === 1280 : undefined,
-    })));
-    assert.deepEqual(stage.map(({ className }) => className), ['theme-proposal-image', 'theme-proposal-art', 'theme-proposal-sketch']);
-    assert.equal(stage[0].fit, 'cover');
-    assert.equal(stage[0].loaded, true);
-    assert.match(await first.locator('.theme-proposal-meta').textContent(), /with your image and background art/);
-    assert.match(await card.locator('.theme-proposal').nth(1).locator('.theme-proposal-meta').textContent(), /with your image$/);
-    await card.waitForTimeout(300);
-    await captureScreenshot(card, { path: `${evidence}/theme-proposal-image.png`, fullPage: true });
+  // The preview shows the image under the artwork frame, and the sketch on top.
+  const first = card.locator('.theme-proposal').first();
+  const stage = await first.locator('.theme-proposal-stage').evaluate((node) => [...node.children].map((child) => ({
+    tag: child.localName, className: child.className, fit: getComputedStyle(child).objectFit,
+    loaded: child.localName === 'img' ? child.complete && child.naturalWidth === 1280 : undefined,
+  })));
+  assert.deepEqual(stage.map(({ className }) => className), ['theme-proposal-image', 'theme-proposal-art', 'theme-proposal-sketch']);
+  assert.equal(stage[0].fit, 'cover');
+  assert.equal(stage[0].loaded, true);
+  assert.match(await first.locator('.theme-proposal-meta').textContent(), /with your image and background art/);
+  assert.match(await card.locator('.theme-proposal').nth(1).locator('.theme-proposal-meta').textContent(), /with your image$/);
+  await captureScreenshot(card, { path: `${evidence}/theme-proposal-image.png`, fullPage: true, settle: 300 });
 
-    await first.getByRole('button', { name: 'Apply theme' }).click();
-    await first.getByText('Applied “Harbour at dusk”.').waitFor();
-    assert.deepEqual(await card.evaluate(() => window.bridgeCalls.at(-1)), { theme: '#5d4e8c', colorMode: 'light', expectedThemeState: { theme: 'tide', colorMode: 'light' } });
+  await first.getByRole('button', { name: 'Apply theme' }).click();
+  await first.getByText('Applied “Harbour at dusk”.').waitFor();
+  assert.deepEqual(await card.evaluate(() => window.bridgeCalls.at(-1)), { theme: '#5d4e8c', colorMode: 'light', expectedThemeState: { theme: 'tide', colorMode: 'light' } });
 
-    const check = async () => {
-      await tab.waitForSelector('html[data-artwork="on"][data-theme-image="on"] img.theme-image');
-      await tab.waitForFunction(() => document.querySelector('img.theme-image').complete);
-      await tab.locator('#composer-sites a').first().waitFor();
-      return tab.evaluate(() => {
-        const picture = document.querySelector('img.theme-image');
-        const frame = document.querySelector('iframe.theme-artwork');
-        const style = getComputedStyle(picture);
-        const box = picture.getBoundingClientRect();
-        const shortcut = document.querySelector('#composer-sites a');
-        const sites = shortcut.getBoundingClientRect();
-        const hit = document.elementFromPoint(sites.x + sites.width / 2, sites.y + sites.height / 2);
-        return {
-          order: [...document.body.children].slice(0, 2).map((node) => node.className),
-          natural: [picture.naturalWidth, picture.naturalHeight], box: [box.width, box.height],
-          filter: style.filter, transform: style.transform, fit: style.objectFit, pointer: style.pointerEvents,
-          src: picture.src.slice(0, 23), sandbox: frame.getAttribute('sandbox'), hit: shortcut.contains(hit),
-        };
-      });
-    };
-    const expected = {
-      order: ['theme-image', 'theme-artwork'], natural: [1280, 800], box: [1280, 800], filter: 'none', transform: 'none',
-      fit: 'cover', pointer: 'none', src: 'data:image/jpeg;base64,', sandbox: '', hit: true,
-    };
-    assert.deepEqual(await check(), expected);
-    await tab.waitForTimeout(400);
-    const shot = await tab.screenshot({ path: `${evidence}/theme-newtab-image.png` });
-    // The 1px ripple rows on the water, beside the sheet, still alternate light and dark on screen.
-    const contrast = rowContrast(PNG.sync.read(shot), { x0: 1212, x1: 1272, y0: 560, y1: 780 });
-    assert.ok(contrast > 25, `reflection rows kept ${contrast.toFixed(1)} levels of contrast`);
-
-    // Persisted across reloads.
-    await tab.reload();
-    assert.deepEqual(await check(), expected);
-
-    // Switching to the image-only proposal keeps the image and drops the art layer.
-    const second = card.locator('.theme-proposal').nth(1);
-    await second.getByRole('button', { name: 'Apply theme' }).click();
-    await second.getByText('Applied “Harbour, image only”.').waitFor();
-    await tab.waitForFunction(() => !document.querySelector('iframe.theme-artwork') && document.querySelector('img.theme-image'));
-    const imageSurvivedTabSwitch = await tab.evaluate(() => {
+  const check = async () => {
+    await tab.waitForSelector('html[data-artwork="on"][data-theme-image="on"] img.theme-image');
+    await tab.waitForFunction(() => document.querySelector('img.theme-image').complete);
+    await tab.locator('#composer-sites a').first().waitFor();
+    return tab.evaluate(() => {
       const picture = document.querySelector('img.theme-image');
-      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
-      document.dispatchEvent(new Event('visibilitychange'));
-      delete document.hidden;
-      document.dispatchEvent(new Event('visibilitychange'));
-      return picture === document.querySelector('img.theme-image');
+      const frame = document.querySelector('iframe.theme-artwork');
+      const style = getComputedStyle(picture);
+      const box = picture.getBoundingClientRect();
+      const shortcut = document.querySelector('#composer-sites a');
+      const sites = shortcut.getBoundingClientRect();
+      const hit = document.elementFromPoint(sites.x + sites.width / 2, sites.y + sites.height / 2);
+      return {
+        order: [...document.body.children].slice(0, 2).map((node) => node.className),
+        natural: [picture.naturalWidth, picture.naturalHeight], box: [box.width, box.height],
+        filter: style.filter, transform: style.transform, fit: style.objectFit, pointer: style.pointerEvents,
+        src: picture.src.slice(0, 23), sandbox: frame.getAttribute('sandbox'), hit: shortcut.contains(hit),
+      };
     });
-    assert.equal(imageSurvivedTabSwitch, true, 'returning to an image-only theme keeps the mounted image');
-    await captureScreenshot(tab, { path: `${evidence}/theme-newtab-image-only.png` });
+  };
+  const expected = {
+    order: ['theme-image', 'theme-artwork'], natural: [1280, 800], box: [1280, 800], filter: 'none', transform: 'none',
+    fit: 'cover', pointer: 'none', src: 'data:image/jpeg;base64,', sandbox: '', hit: true,
+  };
+  assert.deepEqual(await check(), expected);
+  await tab.waitForTimeout(400);
+  const shot = await tab.screenshot({ path: `${evidence}/theme-newtab-image.png` });
+  // The 1px ripple rows on the water, beside the sheet, still alternate light and dark on screen.
+  const contrast = rowContrast(PNG.sync.read(shot), { x0: 1212, x1: 1272, y0: 560, y1: 780 });
+  assert.ok(contrast > 25, `reflection rows kept ${contrast.toFixed(1)} levels of contrast`);
 
-    // Restore returns to the look from before the first theme: no image.
-    await card.locator('.theme-restore-button').click();
-    await card.getByText('Restored your previous look.').waitFor();
-    await tab.waitForFunction(() => !document.querySelector('img.theme-image') && !document.documentElement.dataset.artwork && !document.documentElement.dataset.themeImage);
+  // Persisted across reloads.
+  await tab.reload();
+  assert.deepEqual(await check(), expected);
 
-    // A stored image that is not a raster data: URL is never shown.
-    await card.evaluate(() => chrome.storage.local.set({ 'theme.artwork.v1': { name: 'x', theme: '#000000', colorMode: 'dark', image: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=' } }));
-    await tab.waitForTimeout(300);
-    assert.equal(await tab.locator('img.theme-image').count(), 0);
-    assert.deepEqual(leaks, []);
-    assert.deepEqual(errors, []);
-    await context.close();
-  } finally {
-    await browser.close();
-    server.close();
-  }
+  // Switching to the image-only proposal keeps the image and drops the art layer.
+  const second = card.locator('.theme-proposal').nth(1);
+  await second.getByRole('button', { name: 'Apply theme' }).click();
+  await second.getByText('Applied “Harbour, image only”.').waitFor();
+  await tab.waitForFunction(() => !document.querySelector('iframe.theme-artwork') && document.querySelector('img.theme-image'));
+  const imageSurvivedTabSwitch = await tab.evaluate(() => {
+    const picture = document.querySelector('img.theme-image');
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+    return picture === document.querySelector('img.theme-image');
+  });
+  assert.equal(imageSurvivedTabSwitch, true, 'returning to an image-only theme keeps the mounted image');
+  await captureScreenshot(tab, { path: `${evidence}/theme-newtab-image-only.png` });
+
+  // Restore returns to the look from before the first theme: no image.
+  await card.locator('.theme-restore-button').click();
+  await card.getByText('Restored your previous look.').waitFor();
+  await tab.waitForFunction(() => !document.querySelector('img.theme-image') && !document.documentElement.dataset.artwork && !document.documentElement.dataset.themeImage);
+
+  // A stored image that is not a raster data: URL is never shown.
+  await card.evaluate(() => chrome.storage.local.set({ 'theme.artwork.v1': { name: 'x', theme: '#000000', colorMode: 'dark', image: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciLz4=' } }));
+  await tab.waitForTimeout(300);
+  assert.equal(await tab.locator('img.theme-image').count(), 0);
+  assert.deepEqual(leaks, []);
+  assert.deepEqual(errors, []);
 });
 
 test('a failed save keeps a look picked meanwhile and repaints the page', { skip }, async () => {
-  const { server } = await startServer();
-  const base = `http://127.0.0.1:${server.address().port}`;
-  const browser = await chromium.launch({ executablePath, headless: true });
-  try {
-    const { context, card, errors } = await openPages(browser, base, [{ name: 'Ember', theme: '#c2410c', colorMode: 'dark' }]);
-    const first = card.locator('.theme-proposal').first();
-    await card.waitForFunction(() => document.documentElement.dataset.tone === 'tide');
+  const base = await suite.base();
+  const browser = await suite.browser();
+  const { card, errors } = await openPages(browser, base, [{ name: 'Ember', theme: '#c2410c', colorMode: 'dark' }]);
+  const first = card.locator('.theme-proposal').first();
+  await card.waitForFunction(() => document.documentElement.dataset.tone === 'tide');
 
-    // Settings picks Rose while the theme save is in flight; the save then fails.
-    await card.evaluate(() => {
-      window.themeFixture.failSave = 'artwork';
-      window.themeFixture.beforeFail = () => window.themeFixture.setAppearance({ theme: 'rose', colorMode: 'dark' });
-    });
-    await first.getByRole('button', { name: 'Apply theme' }).click();
-    await first.getByText('Couldn’t change the theme. Storage is full. Your newer browser colors were kept.').waitFor();
-    const after = await card.evaluate(() => ({ appearance: window.themeFixture.appearance, last: window.bridgeCalls.at(-1), stored: JSON.parse(localStorage.getItem('shortcut-fixture') || '{}') }));
-    assert.deepEqual(after.appearance, { theme: 'rose', colorMode: 'dark', themeCanRestore: true });
-    assert.deepEqual(after.last, { theme: 'tide', colorMode: 'light', expectedThemeState: { theme: '#c2410c', colorMode: 'dark' } }, 'the rollback named the look it wrote');
-    assert.deepEqual(Object.keys(after.stored), ['appearance.rev'], 'only the revision was written');
-    await card.waitForFunction(() => document.documentElement.dataset.tone === 'rose' && document.documentElement.dataset.scheme === 'dark');
-    assert.equal(await first.getByRole('button', { name: 'Apply theme' }).isEnabled(), true);
-    assert.equal(await card.locator('.theme-restore-button').isHidden(), true);
+  // Settings picks Rose while the theme save is in flight; the save then fails.
+  await card.evaluate(() => {
+    window.themeFixture.failSave = 'artwork';
+    window.themeFixture.beforeFail = () => window.themeFixture.setAppearance({ theme: 'rose', colorMode: 'dark' });
+  });
+  await first.getByRole('button', { name: 'Apply theme' }).click();
+  await first.getByText('Couldn’t change the theme. Storage is full. Your newer browser colors were kept.').waitFor();
+  const after = await card.evaluate(() => ({ appearance: window.themeFixture.appearance, last: window.bridgeCalls.at(-1), stored: JSON.parse(localStorage.getItem('shortcut-fixture') || '{}') }));
+  assert.deepEqual(after.appearance, { theme: 'rose', colorMode: 'dark', themeCanRestore: true });
+  assert.deepEqual(after.last, { theme: 'tide', colorMode: 'light', expectedThemeState: { theme: '#c2410c', colorMode: 'dark' } }, 'the rollback named the look it wrote');
+  assert.deepEqual(Object.keys(after.stored), ['appearance.rev'], 'only the revision was written');
+  await card.waitForFunction(() => document.documentElement.dataset.tone === 'rose' && document.documentElement.dataset.scheme === 'dark');
+  assert.equal(await first.getByRole('button', { name: 'Apply theme' }).isEnabled(), true);
+  assert.equal(await card.locator('.theme-restore-button').isHidden(), true);
 
-    // With storage down entirely the page still repaints, from the refresh event and message.
-    await card.evaluate(() => {
-      window.themeFixture.failSave = 'all';
-      window.themeFixture.beforeFail = () => window.themeFixture.setAppearance({ theme: 'graphite', colorMode: 'light' });
-    });
-    await first.getByRole('button', { name: 'Apply theme' }).click();
-    await first.getByText('Couldn’t change the theme. Storage is full. Your newer browser colors were kept.').waitFor();
-    await card.waitForFunction(() => document.documentElement.dataset.tone === 'graphite' && document.documentElement.dataset.scheme === 'light');
-    assert.deepEqual(await card.evaluate(() => window.themeFixture.messages), [{ type: 'breezer.theme.refresh' }]);
-    assert.deepEqual(errors, []);
-    await context.close();
-  } finally {
-    await browser.close();
-    server.close();
-  }
+  // With storage down entirely the page still repaints, from the refresh event and message.
+  await card.evaluate(() => {
+    window.themeFixture.failSave = 'all';
+    window.themeFixture.beforeFail = () => window.themeFixture.setAppearance({ theme: 'graphite', colorMode: 'light' });
+  });
+  await first.getByRole('button', { name: 'Apply theme' }).click();
+  await first.getByText('Couldn’t change the theme. Storage is full. Your newer browser colors were kept.').waitFor();
+  await card.waitForFunction(() => document.documentElement.dataset.tone === 'graphite' && document.documentElement.dataset.scheme === 'light');
+  assert.deepEqual(await card.evaluate(() => window.themeFixture.messages), [{ type: 'breezer.theme.refresh' }]);
+  assert.deepEqual(errors, []);
 });

@@ -1,17 +1,18 @@
+import { installAddressSuggestions } from './address-suggestions.js';
 import { localStorageChanges } from './storage-events.js';
 import { installShortcutAdder } from './shortcut-add.js';
 import { ShortcutPreferences, installShortcutActions, HIDDEN_SITES_KEY, CUSTOM_SITES_KEY } from './top-sites.js';
-// Breezer new tab: one row of frequently visited sites and what's coming up in
-// Organato: one Upcoming list (exams and assignments together) and To-dos.
-// The page asks the background over a 'breezer-newtab' port once on load and
-// again only when the Refresh button is pressed; the background owns persistence and every HTTP call.
-// Everything received is untrusted: text goes in with textContent and only
-// http(s) URLs become links.
 import { startPanelTheme } from './panel-theme.js';
-// Applied AI theme artwork paints behind the page in a sandboxed, inert frame.
 import { startThemeArtwork } from './browser-theme.js';
 import { HAS_NATIVE_HELPER } from './platform.js';
 import { PERSONALITIES, glassMode, handoffKey, listChats, openChatKey, readExperiments, recentChats, watchExperiments, wireClearChats, CHAT_INDEX_KEY, CONVERSATION_PREFIX, FULL_CHAT_PATH, FULL_CHAT_PREFIX, MAX_RECENT_CHATS, MAX_SAVED_CHATS } from './experiments.js';
+// Breezer new tab: one row of frequently visited sites and what's coming up in
+// Organato: one Upcoming list (exams and assignments together) and To-dos.
+// The page asks the background over a 'breezer-newtab' port once on load and
+// again only when Refresh is pressed; the background owns persistence and every
+// HTTP call. Everything received is untrusted: text goes in with textContent
+// and only http(s) URLs become links. Applied AI theme artwork paints behind the
+// page in a sandboxed, inert frame.
 
 export const PORT_NAME = 'breezer-newtab';
 export const REQUEST_TIMEOUT_MS = 65000;
@@ -22,10 +23,9 @@ export const SETTINGS_URL = 'workspace.html#/settings';
 // same name). Reading it lets an open new tab follow Settings and setup at once.
 export const ORGANATO_SWITCHES_KEY = 'organato.switches.v1';
 const LISTS = ['upcoming', 'todos'];
-const TEXT_LIMIT = 200;
 const DAY_MS = 86400000;
 
-const text = (value, limit = TEXT_LIMIT) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, limit) : '');
+const text = (value, limit = 200) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, limit) : '');
 
 export function safeUrl(value) {
   if (typeof value !== 'string' || !value) return null;
@@ -58,8 +58,7 @@ export function relativeDay(days) {
   if (days === 0) return 'Today';
   if (days === 1) return 'Tomorrow';
   if (days === -1) return 'Due yesterday';
-  if (days < 0) return `${-days} days overdue`;
-  return `In ${days} days`;
+  return days < 0 ? `${-days} days overdue` : `In ${days} days`;
 }
 
 export function urgency(days) {
@@ -74,8 +73,7 @@ export function urgency(days) {
 const stableId = (raw) => (typeof raw?.id === 'string' || Number.isFinite(raw?.id) ? text(String(raw.id), 80) || null : null);
 
 function normalizeItem(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const title = text(raw.title);
+  const title = raw && typeof raw === 'object' ? text(raw.title) : '';
   if (!title) return null;
   const allDay = raw.allDay === true || /^\d{4}-\d{2}-\d{2}$/.test(raw.dueAt ?? '');
   return { id: stableId(raw), title, due: parseDue(raw.dueAt), allDay, subject: text(raw.subject, 60) || null, url: safeUrl(raw.url), exam: false };
@@ -83,6 +81,7 @@ function normalizeItem(raw) {
 
 // Builds one list from several arrays, keeping the first copy of each ID.
 // Rows from an array marked `exam` (or repeats of them) are tagged as exams.
+// Soonest first; undated items keep their given order at the end.
 function collect(sources, skip = new Set()) {
   const byId = new Map();
   const items = [];
@@ -97,11 +96,6 @@ function collect(sources, skip = new Set()) {
       items.push(item);
     }
   }
-  return sortByDue(items);
-}
-
-function sortByDue(items) {
-  // Soonest first; undated items keep their given order at the end.
   return items.sort((a, b) => (a.due?.getTime() ?? Infinity) - (b.due?.getTime() ?? Infinity) || 0);
 }
 
@@ -119,7 +113,14 @@ export function normalizeView(raw) {
   // Organato is on unless the background explicitly says it was turned off. Off
   // never carries account state or items, even if an older answer included them.
   if (source.enabled === false) return { topSites, organato: { enabled: false, connected: false, error: null, todos: [], upcoming: [] } };
-  const organato = {
+  // The background still sends exams and assignments separately, and an item
+  // classified as both arrives in each. They become one Upcoming list here,
+  // shown once per Organato ID. To-dos stay on their own and never repeat in
+  // Upcoming, whether they are recognised by ID or by `kind: 'todo'`.
+  const todos = collect([{ value: source.todos }]);
+  const todoIds = new Set(todos.map((item) => item.id).filter(Boolean));
+  const work = (value) => (Array.isArray(value) ? value.filter((item) => item?.kind !== 'todo') : []);
+  return { topSites, organato: {
     enabled: true,
     connected: source.connected === true,
     error: text(source.error, 240) || null,
@@ -127,16 +128,9 @@ export function normalizeView(raw) {
     updatedAt: Number.isFinite(source.updatedAt) ? source.updatedAt : null,
     cached: source.cached === true,
     syncedAt: typeof source.syncedAt === 'string' && Number.isFinite(Date.parse(source.syncedAt)) ? source.syncedAt : null,
-  };
-  // The background still sends exams and assignments separately, and an item
-  // classified as both arrives in each. They become one Upcoming list here,
-  // shown once per Organato ID. To-dos stay on their own and never repeat in
-  // Upcoming, whether they are recognised by ID or by `kind: 'todo'`.
-  organato.todos = collect([{ value: source.todos }]);
-  const todoIds = new Set(organato.todos.map((item) => item.id).filter(Boolean));
-  const work = (value) => (Array.isArray(value) ? value.filter((raw) => raw?.kind !== 'todo') : []);
-  organato.upcoming = collect([{ value: work(source.exams), exam: true }, { value: work(source.assignments) }], todoIds);
-  return { topSites, organato };
+    todos,
+    upcoming: collect([{ value: work(source.exams), exam: true }, { value: work(source.assignments) }], todoIds),
+  } };
 }
 
 export function organatoState(organato) {
@@ -144,8 +138,7 @@ export function organatoState(organato) {
   if (!organato.enabled) return 'disabled';
   const hasItems = LISTS.some((list) => organato[list].length);
   if (organato.error && !hasItems && !organato.stale && !organato.cached) return 'error';
-  if (!organato.connected && !hasItems) return 'setup';
-  return 'ready';
+  return !organato.connected && !hasItems ? 'setup' : 'ready';
 }
 
 // Saved data can arrive before the final live answer. Keep the port open until
@@ -191,18 +184,27 @@ export function requestView(api, { refresh = false, timeoutMs = REQUEST_TIMEOUT_
 
 // ------------------------------------------------------------------ rendering
 
-function el(tag, className, attrs = {}) {
+// `content` is a list of children or, for anything else, the text.
+function el(tag, className, attrs = {}, content) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  if (Array.isArray(content)) node.append(...content);
+  else if (content !== undefined) node.textContent = content;
   return node;
 }
 
+const initials = (title, count) => [...title.replace(/[^\p{L}\p{N}]/gu, '')].slice(0, count).join('').toUpperCase() || '?';
+const ADD_SHORTCUT = { type: 'button', popovertarget: 'shortcut-add', 'aria-haspopup': 'dialog' };
+
+// getManifest copies the whole manifest, so the permission is read once per api.
+let manifestApi, canFavicon = false;
 function faviconUrl(api, url, retry = false) {
-  const canFavicon = api?.runtime?.getManifest?.().permissions?.includes('favicon');
-  return canFavicon && typeof api.runtime.getURL === 'function'
-    ? api.runtime.getURL(`/_favicon/?pageUrl=${encodeURIComponent(url)}&size=64${retry ? `&retry=${Date.now()}` : ''}`)
-    : null;
+  if (manifestApi !== api) {
+    manifestApi = api;
+    canFavicon = Boolean(api?.runtime?.getManifest?.().permissions?.includes('favicon')) && typeof api.runtime.getURL === 'function';
+  }
+  return canFavicon ? api.runtime.getURL(`/_favicon/?pageUrl=${encodeURIComponent(url)}&size=64${retry ? `&retry=${Date.now()}` : ''}`) : null;
 }
 
 const FAVICON_CACHE_KEY = 'newtab.icons.v1';
@@ -212,17 +214,13 @@ const FAVICON_TTL_MS = 15 * 60 * 1000;
 
 function createFaviconCache(api) {
   const storage = api?.storage?.session;
-  const icons = new Map();
-  const dirty = new Map();
+  const icons = new Map(), dirty = new Map();
   let saveTimer, defaultPng;
   const read = async () => {
-    const values = await storage?.get(FAVICON_CACHE_KEY);
-    const saved = values?.[FAVICON_CACHE_KEY];
-    const entries = Array.isArray(saved) ? saved.slice(-MAX_SITES).filter(Boolean) : [];
-    return entries.filter(({ url, png, expires }) =>
+    const saved = (await storage?.get(FAVICON_CACHE_KEY))?.[FAVICON_CACHE_KEY];
+    return (Array.isArray(saved) ? saved.slice(-MAX_SITES).filter(Boolean) : []).filter(({ url, png, expires }) =>
       typeof url === 'string' && url.length <= 4096 && typeof png === 'string'
-          && png.length <= FAVICON_MAX_LENGTH && png.startsWith('data:image/png;base64,iVBORw0KGgo')
-          && expires > Date.now());
+        && png.length <= FAVICON_MAX_LENGTH && png.startsWith('data:image/png;base64,iVBORw0KGgo') && expires > Date.now());
   };
   const remember = (cache, entry) => {
     cache.delete(entry.url);
@@ -235,8 +233,8 @@ function createFaviconCache(api) {
     canvas.getContext('2d').drawImage(img, 0, 0, FAVICON_SIZE, FAVICON_SIZE);
     return canvas.toDataURL('image/png');
   };
+  // Chromium serves a theme-dependent generic bitmap when no site icon is known.
   const readDefault = async doc => {
-    // Chromium serves a theme-dependent generic bitmap when no site icon is known.
     const img = doc.createElement('img');
     img.src = faviconUrl(api, 'about:blank');
     await img.decode();
@@ -252,8 +250,7 @@ function createFaviconCache(api) {
       await storage.set({ [FAVICON_CACHE_KEY]: [...shared.values()] });
     };
     const locks = globalThis.navigator?.locks;
-    if (locks) await locks.request(FAVICON_CACHE_KEY, write);
-    else await write();
+    await (locks ? locks.request(FAVICON_CACHE_KEY, write) : write());
   };
   return {
     ready: read().then(entries => { for (const entry of entries) remember(icons, entry); }).catch(() => {}),
@@ -280,77 +277,46 @@ function createFaviconCache(api) {
 
 function appendSiteFavicon(api, site, icon, favicons, retryIcons) {
   const src = faviconUrl(api, site.url, retryIcons);
-  if (src) {
-    const img = el('img', '', { alt: '', width: '28', height: '28', decoding: 'sync' });
-    let cached = favicons?.get(site.url);
-    img.addEventListener('load', async () => {
-      if (cached || !favicons || await favicons.accept(site.url, img)) icon.classList.add('has-icon');
-      else img.remove();
-    }, { once: true });
-    img.addEventListener('error', () => {
-      if (cached) { cached = null; img.src = src; }
-      else img.remove();
-    });
-    img.src = cached || src;
-    if (cached && img.complete && img.naturalWidth) icon.classList.add('has-icon');
-    icon.append(img);
-  }
+  if (!src) return;
+  const img = el('img', '', { alt: '', width: '28', height: '28', decoding: 'sync' });
+  let cached = favicons?.get(site.url);
+  img.addEventListener('load', async () => {
+    if (cached || !favicons || await favicons.accept(site.url, img)) icon.classList.add('has-icon');
+    else img.remove();
+  }, { once: true });
+  img.addEventListener('error', () => {
+    if (cached) { cached = null; img.src = src; } else img.remove();
+  });
+  img.src = cached || src;
+  if (cached && img.complete && img.naturalWidth) icon.classList.add('has-icon');
+  icon.append(img);
 }
+
+const removeButton = (site) => el('button', 'site-remove', { type: 'button', title: 'Remove shortcut', 'aria-label': `Remove ${site.title} shortcut` }, '×');
 
 function siteTile(api, site, favicons, retryIcons) {
-  const item = el('li', 'site');
-  const link = el('a', 'site-link', { href: site.url, title: `${site.title}\n${site.url}` });
-  const icon = el('span', 'site-icon', { 'aria-hidden': 'true' });
-  const monogram = el('span', 'site-monogram');
-  monogram.textContent = [...site.title.replace(/[^\p{L}\p{N}]/gu, '')].slice(0, 2).join('').toUpperCase() || '?';
-  icon.append(monogram);
+  const icon = el('span', 'site-icon', { 'aria-hidden': 'true' }, [el('span', 'site-monogram', {}, initials(site.title, 2))]);
   appendSiteFavicon(api, site, icon, favicons, retryIcons);
-  const name = el('span', 'site-name');
-  name.textContent = site.title;
   const host = new URL(site.url).hostname.replace(/^www\./, '');
   const isHost = site.title.toLowerCase().replace(/^www\./, '') === host;
-  if (isHost) name.classList.add('hostname');
-  const caption = el('span', 'site-caption');
-  caption.append(name);
-  if (!isHost && site.title.length >= 36) {
-    const domain = el('span', 'site-host', { 'aria-hidden': 'true' });
-    domain.textContent = host;
-    caption.append(domain);
-  }
-  link.append(icon, caption);
-  item.append(link, removeButton(site));
-  return item;
-}
-
-function removeButton(site) {
-  const remove = el('button', 'site-remove', { type: 'button', title: 'Remove shortcut', 'aria-label': `Remove ${site.title} shortcut` });
-  remove.textContent = '×';
-  return remove;
+  const caption = el('span', 'site-caption', {}, [el('span', isHost ? 'site-name hostname' : 'site-name', {}, site.title)]);
+  if (!isHost && site.title.length >= 36) caption.append(el('span', 'site-host', { 'aria-hidden': 'true' }, host));
+  return el('li', 'site', {}, [el('a', 'site-link', { href: site.url, title: `${site.title}\n${site.url}` }, [icon, caption]), removeButton(site)]);
 }
 
 export function renderSites(api, root, sites, favicons, retryIcons) {
   if (root.documentElement?.dataset.composer === 'on') return;
   const list = root.getElementById('sites');
-  list.replaceChildren(...sites.map(site => siteTile(api, site, favicons, retryIcons)));
-  const add = el('li', 'site site-add');
-  const button = el('button', 'site-link site-add-button', { type: 'button', popovertarget: 'shortcut-add', 'aria-haspopup': 'dialog' });
-  const icon = el('span', 'site-icon', { 'aria-hidden': 'true' }); icon.textContent = '+';
-  const label = el('span', 'site-name'); label.textContent = 'Add shortcut';
-  button.append(icon, label); add.append(button); list.append(add);
+  const add = el('button', 'site-link site-add-button', ADD_SHORTCUT, [el('span', 'site-icon', { 'aria-hidden': 'true' }, '+'), el('span', 'site-name', {}, 'Add shortcut')]);
+  list.replaceChildren(...sites.map(site => siteTile(api, site, favicons, retryIcons)), el('li', 'site site-add', {}, [add]));
   list.removeAttribute('aria-busy');
   list.hidden = false;
   root.getElementById('sites-empty').hidden = Boolean(sites.length);
 }
 
-const renderSiteGrid = renderSites;
-
 function renderPlaceholders(root) {
-  const list = root.getElementById('sites');
-  list.replaceChildren(...Array.from({ length: MAX_SITES }, () => {
-    const item = el('li', 'site placeholder', { 'aria-hidden': 'true' });
-    item.append(el('span', 'site-icon'), el('span', 'site-name'));
-    return item;
-  }));
+  root.getElementById('sites').replaceChildren(...Array.from({ length: MAX_SITES }, () =>
+    el('li', 'site placeholder', { 'aria-hidden': 'true' }, [el('span', 'site-icon'), el('span', 'site-name')])));
 }
 
 // Date formatters need locale data. Create them only when a visible row uses one.
@@ -376,55 +342,21 @@ export function chatDay(time, now = Date.now()) {
 
 function itemRow(item, now, list) {
   const days = item.due ? daysUntil(item.due, now) : null;
-  const row = el('li', 'item', { 'data-urgency': urgency(days) });
-
-  const stub = el('span', 'stub', { 'aria-hidden': 'true' });
-  if (list === 'upcoming' && item.due) {
-    const day = el('span', 'stub-day');
-    const week = el('span', 'stub-week');
-    day.textContent = String(item.due.getDate());
-    week.textContent = weekday.format(item.due);
-    stub.append(day, week);
-  }
-
-  const body = el('span', 'item-body');
-  const title = item.url ? el('a', 'item-title', { href: item.url }) : el('span', 'item-title');
-  title.textContent = item.title;
-  const meta = el('span', 'item-meta');
-  if (item.due) {
-    const when = el('time', 'item-when', { datetime: item.due.toISOString() });
-    const parts = [relativeDay(days)];
-    if (Math.abs(days) > 1) parts.push(monthDay.format(item.due));
-    if (!item.allDay) parts.push(clock.format(item.due));
-    when.textContent = parts.join(', ');
-    meta.append(when);
-  } else {
-    const when = el('span', 'item-when');
-    when.textContent = 'No due date';
-    meta.append(when);
-  }
-  if (item.exam) {
-    const kind = el('span', 'item-kind');
-    kind.textContent = 'Exam';
-    meta.append(kind);
-  }
-  if (item.subject) {
-    const subject = el('span', 'item-subject');
-    subject.textContent = item.subject;
-    meta.append(subject);
-  }
-  body.append(title, meta);
-  row.append(stub, body);
-  return row;
+  const stub = el('span', 'stub', { 'aria-hidden': 'true' }, list === 'upcoming' && item.due
+    ? [el('span', 'stub-day', {}, String(item.due.getDate())), el('span', 'stub-week', {}, weekday.format(item.due))] : undefined);
+  const when = item.due
+    ? el('time', 'item-when', { datetime: item.due.toISOString() },
+      [relativeDay(days), Math.abs(days) > 1 && monthDay.format(item.due), !item.allDay && clock.format(item.due)].filter(Boolean).join(', '))
+    : el('span', 'item-when', {}, 'No due date');
+  const meta = el('span', 'item-meta', {}, [when]);
+  if (item.exam) meta.append(el('span', 'item-kind', {}, 'Exam'));
+  if (item.subject) meta.append(el('span', 'item-subject', {}, item.subject));
+  const title = el(item.url ? 'a' : 'span', 'item-title', item.url ? { href: item.url } : {}, item.title);
+  return el('li', 'item', { 'data-urgency': urgency(days) }, [stub, el('span', 'item-body', {}, [title, meta])]);
 }
 
 const EMPTY = { upcoming: 'No exams or assignments coming up.', todos: 'Nothing on your to-do list.' };
-
-function settingsLink(label) {
-  const link = el('a', 'action-link', { href: SETTINGS_URL });
-  link.textContent = label;
-  return link;
-}
+const ACTIONS = { setup: 'Add your Organato API key in Settings', error: 'Review Organato in Settings' };
 
 export function renderOrganato(root, organato, now = new Date(), problem = null) {
   const section = root.getElementById('organato');
@@ -436,15 +368,11 @@ export function renderOrganato(root, organato, now = new Date(), problem = null)
   section.dataset.state = state;
   section.dataset.stale = String(state === 'ready' && Boolean(organato.cached || organato.stale || organato.error || problem));
   section.removeAttribute('aria-busy');
-  action.replaceChildren();
-  action.hidden = true;
+  action.replaceChildren(...(ACTIONS[state] ? [el('a', 'action-link', { href: SETTINGS_URL }, ACTIONS[state])] : []));
+  action.hidden = !ACTIONS[state];
   lanes.hidden = state !== 'ready';
   status.hidden = false;
 
-  if (state === 'unavailable') {
-    status.textContent = `${problem || 'Breezer could not load this section.'} Press Refresh to try again.`;
-    return;
-  }
   if (state === 'disabled') {
     // The page hides the whole sheet; nothing here should be read out or focused.
     status.textContent = '';
@@ -452,42 +380,26 @@ export function renderOrganato(root, organato, now = new Date(), problem = null)
     for (const count of root.querySelectorAll('[data-count]')) count.textContent = '';
     return;
   }
-  if (state === 'setup') {
-    status.textContent = 'Connect Organato to see your upcoming exams, assignments and to-dos here.';
-    action.append(settingsLink('Add your Organato API key in Settings'));
-    action.hidden = false;
-    return;
-  }
-  if (state === 'error') {
-    status.textContent = `Organato did not load: ${error}`;
-    action.append(settingsLink('Review Organato in Settings'));
-    action.hidden = false;
+  if (state !== 'ready') {
+    status.textContent = state === 'unavailable' ? `${problem || 'Breezer could not load this section.'} Press Refresh to try again.`
+      : state === 'setup' ? 'Connect Organato to see your upcoming exams, assignments and to-dos here.'
+      : `Organato did not load: ${error}`;
     return;
   }
 
   // Ready. A refresh error with older items still on hand keeps them visible.
-  if (organato.cached) {
-    const saved = organato.syncedAt ? ` from ${syncDate.format(new Date(organato.syncedAt))}` : '';
-    status.textContent = `Showing saved data${saved}. ${organato.error || problem ? 'Could not refresh Organato. Try Refresh on a working connection.' : 'Refreshing…'}`;
-  } else if (organato.stale) status.textContent = `Showing the last update${organato.updatedAt !== null ? ` (${new Date(organato.updatedAt).toLocaleString()})` : ''}. ${error || problem || 'Organato did not refresh.'}`;
-  else if (organato.error) status.textContent = `Showing the last update. ${error}`;
-  else if (problem) status.textContent = `Showing the last update. ${problem}`;
-  else status.hidden = true;
+  const notice = organato.cached
+    ? `Showing saved data${organato.syncedAt ? ` from ${syncDate.format(new Date(organato.syncedAt))}` : ''}. ${organato.error || problem ? 'Could not refresh Organato. Try Refresh on a working connection.' : 'Refreshing…'}`
+    : organato.stale ? `Showing the last update${organato.updatedAt !== null ? ` (${new Date(organato.updatedAt).toLocaleString()})` : ''}. ${error || problem || 'Organato did not refresh.'}`
+    : error || problem ? `Showing the last update. ${error || problem}` : '';
+  if (notice) status.textContent = notice;
+  status.hidden = !notice;
   for (const list of LISTS) {
-    const items = organato[list];
-    const target = lanes.querySelector(`[data-list="${list}"]`);
-    const limit = MAX_ITEMS[list];
-    const shown = items.slice(0, limit).map((item) => itemRow(item, now, list));
-    if (!items.length) {
-      const empty = el('li', 'item-empty');
-      empty.textContent = EMPTY[list];
-      shown.push(empty);
-    } else if (items.length > limit) {
-      const more = el('li', 'item-more');
-      more.textContent = `${items.length - limit} more in Organato`;
-      shown.push(more);
-    }
-    target.replaceChildren(...shown);
+    const items = organato[list], limit = MAX_ITEMS[list];
+    const rows = items.slice(0, limit).map((item) => itemRow(item, now, list));
+    if (!items.length) rows.push(el('li', 'item-empty', {}, EMPTY[list]));
+    else if (items.length > limit) rows.push(el('li', 'item-more', {}, `${items.length - limit} more in Organato`));
+    lanes.querySelector(`[data-list="${list}"]`).replaceChildren(...rows);
     lanes.querySelector(`[data-count="${list}"]`).textContent = items.length ? String(items.length) : '';
     lanes.querySelector(`button[data-lane="${list}"] .lane-count`).textContent = String(items.length);
   }
@@ -501,13 +413,11 @@ export function showOrganato(root, on) {
 }
 
 function renderLoading(root) {
-  const section = root.getElementById('organato');
+  const section = root.getElementById('organato'), status = root.getElementById('organato-status');
   section.dataset.state = 'loading';
   section.dataset.stale = 'false';
   section.setAttribute('aria-busy', 'true');
-  root.getElementById('organato-lists').hidden = true;
-  root.getElementById('organato-action').hidden = true;
-  const status = root.getElementById('organato-status');
+  root.getElementById('organato-lists').hidden = root.getElementById('organato-action').hidden = true;
   status.hidden = false;
   status.textContent = 'Loading your exams, assignments and to-dos…';
 }
@@ -544,261 +454,45 @@ export function toAddress(input) {
   return safeUrl(`${local ? 'http' : 'https'}://${value}`);
 }
 
-// ------------------------------------------------------------------ address
-// Address-bar suggestions for the box. chrome.breezerPrivate runs the browser's
-// own omnibox providers and decides URL or search; the page only shows what it
-// answers and sends back which row was chosen. Without that bridge this stays
-// idle and submit() below opens addresses itself.
-
-const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
-const MAX_SUGGESTIONS = 8;
-// The browser refuses omnibox text over 8192 UTF-8 bytes (kMaxInputBytes in
-// omnibox_api.cc), so the length is measured the same way.
-const MAX_ADDRESS_BYTES = 8192;
-export const fitsAddressText = (text) => new TextEncoder().encode(text).length <= MAX_ADDRESS_BYTES;
-
-const oneLine = (value) => value.replace(/[\r\n]+/g, ' ');
-
-function searchGlyph(root) {
-  const svg = root.createElementNS(SVG_NAMESPACE, 'svg');
-  svg.setAttribute('viewBox', '0 0 16 16');
-  const circle = root.createElementNS(SVG_NAMESPACE, 'circle');
-  for (const [key, value] of Object.entries({ cx: 7, cy: 7, r: 4.25 })) circle.setAttribute(key, value);
-  const path = root.createElementNS(SVG_NAMESPACE, 'path');
-  path.setAttribute('d', 'm10.2 10.2 3.3 3.3');
-  svg.append(circle, path);
-  return svg;
-}
-
-export function installAddressSuggestions({ api, root, input, list, favicon = () => null, isActive, onOpen, onCount = () => {} }) {
-  const bridge = api?.breezerPrivate;
-  const available = typeof bridge?.queryOmnibox === 'function' && typeof bridge.openOmnibox === 'function';
-  let typed = '', matches = [], revision = null, answered = null;
-  let active = 0, moved = false, preventInline = false, token = 0, querying = false;
-
-  const isOpen = () => !list.hidden;
-  const caretAtEnd = () => input.selectionStart === input.value.length && input.selectionEnd === input.value.length;
-  // What the box shows while it is still the text the person typed.
-  const completion = () => (!moved && !preventInline && matches[0]?.isDefault ? matches[0].inlineAutocompletion || '' : '');
-
-  const hide = () => {
-    list.hidden = true;
-    list.replaceChildren();
-    input.removeAttribute('aria-activedescendant');
-    onCount(null);
-  };
-
-  // Forgets the query. The browser stops its providers when one was running.
-  const close = ({ restore = false } = {}) => {
-    token += 1;
-    // A row or ending that was only offered is not part of the draft.
-    const ending = completion();
-    const offered = moved || (ending && input.value === typed + ending && input.selectionStart === typed.length);
-    if (restore && offered) {
-      input.value = typed;
-      input.setSelectionRange(typed.length, typed.length);
-    }
-    const stop = querying;
-    querying = false;
-    matches = []; revision = null; answered = null; active = 0; moved = false;
-    hide();
-    if (stop) void Promise.resolve(bridge.queryOmnibox({ text: '', preventInline: true })).catch(() => {});
-  };
-
-  const mark = () => {
-    [...list.children].forEach((row, index) => row.setAttribute('aria-selected', String(index === active)));
-    const row = list.children[active];
-    if (moved && row) {
-      input.setAttribute('aria-activedescendant', row.id);
-      row.scrollIntoView({ block: 'nearest' });
-    } else input.removeAttribute('aria-activedescendant');
-  };
-
-  const render = () => {
-    if (!matches.length) { hide(); return; }
-    list.replaceChildren(...matches.map((match, index) => {
-      const row = root.createElement('li');
-      row.id = `${list.id}-${index}`;
-      row.className = 'suggestion';
-      row.dataset.kind = match.kind;
-      row.setAttribute('role', 'option');
-      const icon = root.createElement('span');
-      icon.className = 'suggestion-icon';
-      icon.setAttribute('aria-hidden', 'true');
-      const src = match.kind === 'url' ? favicon(match.url) : null;
-      if (src) {
-        const img = root.createElement('img');
-        img.alt = ''; img.width = 16; img.height = 16;
-        img.addEventListener('error', () => img.remove());
-        img.src = src;
-        icon.append(img);
-      } else if (match.kind === 'search') icon.append(searchGlyph(root));
-      const title = root.createElement('span');
-      title.className = 'suggestion-title';
-      const detail = root.createElement('span');
-      detail.className = 'suggestion-detail';
-      const url = match.kind === 'url';
-      title.textContent = (url && match.description) || match.contents || match.fillIntoEdit;
-      detail.textContent = url ? (match.description ? match.contents : '') : match.description;
-      row.append(icon, title, detail);
-      // Keeps the caret in the box; the click still chooses the row.
-      row.addEventListener('mousedown', (event) => event.preventDefault());
-      row.addEventListener('click', () => { active = index; moved = true; onOpen(); });
-      return row;
-    }));
-    list.hidden = false;
-    mark();
-    onCount(matches.length);
-  };
-
-  // Shows the default match's ending, selected, so typing on replaces it.
-  const complete = (wasEnding) => {
-    if (root.activeElement !== input || moved) return;
-    const untouched = input.value === typed && caretAtEnd();
-    const showing = wasEnding && input.value === typed + wasEnding && input.selectionStart === typed.length;
-    if (!untouched && !showing) return;
-    const ending = completion();
-    if (ending === (showing ? wasEnding : '')) return;
-    input.value = typed + ending;
-    input.setSelectionRange(typed.length, typed.length + ending.length);
-  };
-
-  const accept = (result) => {
-    const wasEnding = completion();
-    const chosen = moved ? matches[active] : null;
-    matches = (Array.isArray(result?.matches) ? result.matches : []).slice(0, MAX_SUGGESTIONS);
-    revision = result?.revision;
-    answered = typed;
-    if (chosen) {
-      const index = matches.findIndex((match) => match.url === chosen.url && match.fillIntoEdit === chosen.fillIntoEdit);
-      if (index >= 0) active = index;
-      else {
-        // The chosen row is gone. Go back to the typed text, never to another row.
-        moved = false; active = 0;
-        input.value = typed;
-        input.setSelectionRange(typed.length, typed.length);
-      }
-    } else active = 0;
-    complete(wasEnding);
-    render();
-  };
-
-  const query = async () => {
-    const mine = ++token;
-    querying = true;
-    try {
-      let result = await bridge.queryOmnibox({ text: oneLine(typed), preventInline });
-      while (mine === token) {
-        accept(result);
-        if (result.done || typeof bridge.nextOmniboxResult !== 'function') { querying = false; return; }
-        result = await bridge.nextOmniboxResult(result.revision);
-      }
-    } catch {
-      if (mine === token) close();
-    }
-  };
-
-  const update = (event) => {
-    if (!available) return;
-    if (!isActive() || !input.value.trim() || !fitsAddressText(oneLine(input.value))) { close(); return; }
-    typed = input.value;
-    moved = false;
-    matches = []; answered = null;
-    // Deleting, pasting or editing in the middle must not add text back.
-    const kind = event?.inputType ?? '';
-    preventInline = !(kind.startsWith('insert') && kind !== 'insertFromPaste' && kind !== 'insertFromDrop' && caretAtEnd()) || /[\r\n]/.test(typed);
-    void query();
-  };
-
-  input.addEventListener('input', (event) => { if (!event.isComposing) update(event); });
-  input.addEventListener('compositionend', () => update());
-
-  return {
-    available,
-    close,
-    // True when the key belonged to the suggestions.
-    key(key) {
-      if (!isOpen()) return false;
-      if (key === 'Escape') { close({ restore: true }); return true; }
-      const step = { ArrowDown: 1, ArrowUp: -1 }[key];
-      if (!step) return false;
-      active = (active + step + matches.length) % matches.length;
-      moved = true;
-      input.value = matches[active].fillIntoEdit;
-      input.setSelectionRange(input.value.length, input.value.length);
-      mark();
-      return true;
-    },
-    // Opens the chosen row, or what the browser decides the text means. Rejects
-    // when the browser could not open it, so the caller can still act on Enter.
-    async open({ tabId } = {}) {
-      const text = oneLine(input.value.trim());
-      const request = { text };
-      if (tabId !== undefined) request.tabId = tabId;
-      const fresh = answered !== null && answered === typed && matches.length > 0;
-      const unchanged = fresh && matches[0].isDefault && input.value === typed + completion()
-        && completion() === (matches[0].inlineAutocompletion || '');
-      if (fresh && (moved || unchanged)) Object.assign(request, { revision, index: active });
-      token += 1;
-      querying = false;
-      hide();
-      try { await bridge.openOmnibox(request); } finally { matches = []; answered = null; moved = false; }
-    },
-  };
-}
-
-const storageGet = (key) => { try { return globalThis.localStorage?.getItem(key) ?? null; } catch { return null; } };
-const storageSet = (key, value) => { try { globalThis.localStorage?.setItem(key, value); } catch { /* per-viewer convenience only */ } };
-
-function applyExperimentLayout(root, { composer, glass, glassOpacity, personality }) {
-  const html = root.documentElement;
-  if (composer) html.dataset.composer = 'on'; else delete html.dataset.composer;
-  if (personality && personality !== 'off' && Object.hasOwn(PERSONALITIES, personality)) html.dataset.personality = personality;
-  else delete html.dataset.personality;
-  html.dataset.glass = glass;
-  html.style.setProperty('--glass-opacity', Number.isInteger(glassOpacity) && glassOpacity >= 0 && glassOpacity <= 100
-    ? `${glassOpacity}%` : '66%');
-}
-
 export function startNewTabExperiments({ api = globalThis.chrome, root = document, win = globalThis, favicons } = {}) {
-  const composer = root.getElementById('composer');
-  const box = root.getElementById('composer-form');
-  const input = root.getElementById('composer-input');
-  const modes = root.getElementById('composer-modes');
-  const send = root.getElementById('composer-send');
-  const status = root.getElementById('composer-status');
-  const style = root.getElementById('composer-style');
-  const suggestionList = root.getElementById('composer-suggestions');
-  const suggestionCount = root.getElementById('composer-suggestion-count');
-  const sitesList = root.getElementById('composer-sites');
-  const chatsSection = root.getElementById('recent-chats');
-  const chatsList = root.getElementById('recent-chats-list');
-  const chatsMore = root.getElementById('recent-chats-more');
-  const chatsClear = root.getElementById('recent-chats-clear');
+  const [composer, box, input, modes, send, status, style, suggestionList, suggestionCount, sitesList, chatsSection, chatsList, chatsMore, chatsClear] = [
+    'composer', 'composer-form', 'composer-input', 'composer-modes', 'composer-send', 'composer-status', 'composer-style', 'composer-suggestions',
+    'composer-suggestion-count', 'composer-sites', 'recent-chats', 'recent-chats-list', 'recent-chats-more', 'recent-chats-clear',
+  ].map((id) => root.getElementById(id));
   const canAsk = HAS_NATIVE_HELPER && typeof api?.tabs?.update === 'function' && typeof api?.runtime?.getURL === 'function';
   const query = (text) => win.matchMedia?.(text) ?? { matches: false, addEventListener() {}, removeEventListener() {} };
   const fullscreenQuery = query('(display-mode: fullscreen)');
   const transparencyQuery = query('(prefers-reduced-transparency: reduce)');
   const forcedQuery = query('(forced-colors: active)');
-  let haveSites = false;
-  let experiments = null, sites = [], windowId = null, tabId = null, mode = 'search', disposed = false;
+  let experiments = null, haveSites = false, sites = [], windowId = null, tabId = null, mode = 'search', disposed = false;
   let windowFullscreen = false, chatsRequest = 0, allChats = false, askPort = null, openingChat = false, recoveredDraft = false;
   const cleanups = [];
+  // DOM listeners and chrome.* events, both removed on dispose.
+  const listen = (target, type, fn) => {
+    target?.addEventListener?.(type, fn);
+    cleanups.push(() => target?.removeEventListener?.(type, fn));
+  };
+  const subscribe = (event, fn) => {
+    if (!event?.addListener) return;
+    event.addListener(fn);
+    cleanups.push(() => event.removeListener?.(fn));
+  };
 
   let mirror = {};
-  try { mirror = JSON.parse(storageGet(EXPERIMENT_MIRROR_KEY) || '{}') || {}; } catch { mirror = {}; }
+  try { mirror = JSON.parse(globalThis.localStorage?.getItem(EXPERIMENT_MIRROR_KEY) || '{}') || {}; } catch { mirror = {}; }
   const layout = () => {
     const on = experiments ?? { newTabComposer: mirror.composer !== false, glass: mirror.glass === true, glassOpacity: mirror.glassOpacity, personality: mirror.personality };
-    applyExperimentLayout(root, {
-      composer: on.newTabComposer,
-      personality: on.personality,
-      glassOpacity: on.glassOpacity,
-      glass: glassMode({ enabled: on.glass, fullscreen: fullscreenQuery.matches || windowFullscreen, reducedTransparency: transparencyQuery.matches || forcedQuery.matches }),
-    });
+    const html = root.documentElement, opacity = on.glassOpacity;
+    if (on.newTabComposer) html.dataset.composer = 'on'; else delete html.dataset.composer;
+    if (on.personality && on.personality !== 'off' && Object.hasOwn(PERSONALITIES, on.personality)) html.dataset.personality = on.personality;
+    else delete html.dataset.personality;
+    html.dataset.glass = glassMode({ enabled: on.glass, fullscreen: fullscreenQuery.matches || windowFullscreen, reducedTransparency: transparencyQuery.matches || forcedQuery.matches });
+    html.style.setProperty('--glass-opacity', Number.isInteger(opacity) && opacity >= 0 && opacity <= 100 ? `${opacity}%` : '66%');
   };
   layout();
 
   const say = (text, state = '') => { status.textContent = text; status.dataset.state = state; };
+  const askable = () => canAsk && experiments?.newTabComposer;
 
   const suggestions = installAddressSuggestions({
     api, root, input, list: suggestionList,
@@ -809,8 +503,7 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
   });
 
   const placeThumb = () => {
-    if (modes.hidden) return;
-    const checked = modes.querySelector('[aria-checked="true"]');
+    const checked = !modes.hidden && modes.querySelector('[aria-checked="true"]');
     if (!checked) return;
     modes.style.setProperty('--thumb-x', `${checked.offsetLeft - 3}px`);
     modes.style.setProperty('--thumb-w', `${checked.offsetWidth}px`);
@@ -834,7 +527,7 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
     } catch { askPort = null; }
   };
   const setMode = (next) => {
-    mode = next === 'ask' && canAsk && experiments?.newTabComposer ? 'ask' : 'search';
+    mode = next === 'ask' && askable() ? 'ask' : 'search';
     box.dataset.mode = mode;
     if (status.dataset.state === 'hint') say('');
     if (mode === 'ask') suggestions.close({ restore: true });
@@ -851,51 +544,61 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
     input.placeholder = placeholder;
     input.setAttribute('aria-label', placeholder);
     send.setAttribute('aria-label', mode === 'ask' ? 'Ask Breezer AI' : 'Search');
-    renderStyle();
-    placeThumb();
-    prewarmAsk();
-  };
-  const renderStyle = () => {
     const preset = experiments?.personality && experiments.personality !== 'off' ? PERSONALITIES[experiments.personality] : null;
     style.hidden = !(preset && mode === 'ask');
     if (preset) {
       style.textContent = `${preset.label} replies`;
       style.title = `${preset.description} Change it in Settings.`;
     }
+    placeThumb();
+    prewarmAsk();
   };
   const grow = () => {
     input.style.height = '';
     if (input.value) input.style.height = `${Math.min(input.scrollHeight, 180)}px`;
   };
+  const setDraft = (value) => { input.value = value; grow(); };
+  // Back takes over an unsent question. Keeping it never authorizes the chat
+  // tab to send it automatically; only Ask adds that timestamp.
+  const keepHandoff = (prompt) => win.sessionStorage.setItem(handoffKey(tabId), JSON.stringify({ prompt }));
+  const unlock = () => {
+    openingChat = false;
+    input.readOnly = false;
+    send.disabled = false;
+  };
 
-  const renderSites = (retryIcons = false, paintGrid = true) => {
-    if (paintGrid && haveSites && !experiments?.newTabComposer) renderSiteGrid(api, root, sites, favicons, retryIcons);
-    root.getElementById('shortcut-feedback').hidden = Boolean(experiments?.newTabComposer && !experiments.newTabShortcuts);
-    const show = experiments?.newTabComposer && experiments.newTabShortcuts;
+  const renderShortcuts = (retryIcons = false, paintGrid = true) => {
+    const composerOn = experiments?.newTabComposer, show = Boolean(composerOn && experiments.newTabShortcuts);
+    if (paintGrid && haveSites && !composerOn) renderSites(api, root, sites, favicons, retryIcons);
+    root.getElementById('shortcut-feedback').hidden = Boolean(composerOn && !experiments.newTabShortcuts);
     sitesList.hidden = !show;
     if (!show) { sitesList.replaceChildren(); return; }
     sitesList.replaceChildren(...sites.map((site) => {
-      const item = el('li');
-      const link = el('a', 'composer-site', { href: site.url, title: site.title, 'aria-label': site.title });
-      const letter = [...site.title.replace(/[^\p{L}\p{N}]/gu, '')][0]?.toUpperCase() || '?';
-      const initial = el('span', 'composer-initial');
-      initial.textContent = letter;
-      link.append(initial);
+      const link = el('a', 'composer-site', { href: site.url, title: site.title, 'aria-label': site.title }, [el('span', 'composer-initial', {}, initials(site.title, 1))]);
       appendSiteFavicon(api, site, link, favicons, retryIcons);
-      item.append(link, removeButton(site));
-      return item;
-    }));
-    const add = el('li');
-    const button = el('button', 'composer-site composer-add', { type: 'button', popovertarget: 'shortcut-add', 'aria-haspopup': 'dialog', 'aria-label': 'Add shortcut', title: 'Add shortcut' });
-    button.textContent = '+';
-    add.append(button);
-    sitesList.append(add);
+      return el('li', '', {}, [link, removeButton(site)]);
+    }), el('li', '', {}, [el('button', 'composer-site composer-add', { ...ADD_SHORTCUT, 'aria-label': 'Add shortcut', title: 'Add shortcut' }, '+')]));
+  };
+
+  const openChat = async (chat) => {
+    if (chat.id) { await openSavedChat(chat.id); return; }
+    let targetWindow = chat.windowId;
+    if (Number.isInteger(chat.tabId)) {
+      const tab = await api.tabs.get(chat.tabId);
+      if (tab.incognito || tab.url !== api.runtime.getURL(FULL_CHAT_PATH) || (tab.pendingUrl && tab.pendingUrl !== tab.url)) {
+        throw new Error('The chat tab has navigated.');
+      }
+      targetWindow = (await api.tabs.update(tab.id, { active: true })).windowId;
+    } else {
+      // The sidebar API requires the original click gesture.
+      await api.sidePanel.open({ windowId: targetWindow });
+    }
+    if (targetWindow !== windowId) await api.windows.update(targetWindow, { focused: true });
   };
 
   const renderChats = async () => {
-    const want = experiments?.newTabComposer && experiments.newTabRecentChats && canAsk;
     const request = ++chatsRequest;
-    if (!want) { chatsSection.hidden = true; chatsList.replaceChildren(); return; }
+    if (!(askable() && experiments.newTabRecentChats)) { chatsSection.hidden = true; chatsList.replaceChildren(); return; }
     let chats = [];
     // One more than the short list shows whether there is anything to expand.
     try { chats = await recentChats(api, windowId, allChats ? MAX_SAVED_CHATS * 2 : MAX_RECENT_CHATS + 1); } catch { chats = []; }
@@ -910,45 +613,22 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
     chatsSection.hidden = !chats.length;
     const focusedChat = chatsList.contains(root.activeElement) ? root.activeElement.dataset.chat : null;
     chatsList.replaceChildren(...chats.map((chat) => {
-      const item = el('li');
-      const fullChat = Number.isInteger(chat.tabId);
-      const identity = fullChat ? `tab-${chat.tabId}` : chat.id ? `saved-${chat.id}` : `window-${chat.windowId}`;
-      const button = el('button', 'recent-chat', { type: 'button', 'data-chat': identity });
-      const title = el('span', 'recent-chat-title');
-      title.textContent = chat.title;
-      const preview = el('span', 'recent-chat-preview');
-      preview.textContent = chat.preview || `${chat.messages} messages`;
-      const where = el('span', 'recent-chat-where');
-      where.textContent = chat.id ? chatDay(chat.lastActivity) : chat.current ? 'This window' : 'Other window';
-      button.append(title, preview, where);
+      const identity = Number.isInteger(chat.tabId) ? `tab-${chat.tabId}` : chat.id ? `saved-${chat.id}` : `window-${chat.windowId}`;
+      const button = el('button', 'recent-chat', { type: 'button', 'data-chat': identity }, [
+        el('span', 'recent-chat-title', {}, chat.title),
+        el('span', 'recent-chat-preview', {}, chat.preview || `${chat.messages} messages`),
+        el('span', 'recent-chat-where', {}, chat.id ? chatDay(chat.lastActivity) : chat.current ? 'This window' : 'Other window'),
+      ]);
       button.addEventListener('click', async () => {
         if (openingChat) return;
-        try {
-          if (chat.id) { await openSavedChat(chat.id); return; }
-          let targetWindow = chat.windowId;
-          if (fullChat) {
-            const tab = await api.tabs.get(chat.tabId);
-            if (tab.incognito || tab.url !== api.runtime.getURL(FULL_CHAT_PATH) || (tab.pendingUrl && tab.pendingUrl !== tab.url)) {
-              throw new Error('The chat tab has navigated.');
-            }
-            const active = await api.tabs.update(tab.id, { active: true });
-            targetWindow = active.windowId;
-          } else {
-            // The sidebar API requires the original click gesture.
-            await api.sidePanel.open({ windowId: targetWindow });
-          }
-          if (targetWindow !== windowId) await api.windows.update(targetWindow, { focused: true });
-        } catch {
+        try { await openChat(chat); } catch {
           say('Breezer AI couldn’t open that conversation.', 'error');
           void renderChats();
         }
       });
-      item.append(button);
-      return item;
+      return el('li', '', {}, [button]);
     }));
-    if (focusedChat) {
-      [...chatsList.querySelectorAll('button')].find(button => button.dataset.chat === focusedChat)?.focus({ preventScroll: true });
-    }
+    if (focusedChat) [...chatsList.querySelectorAll('button')].find(button => button.dataset.chat === focusedChat)?.focus({ preventScroll: true });
   };
 
   // Opens a saved chat here, as Ask does. An unsent question stays with this New
@@ -958,7 +638,7 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
     if (openingChat) return;
     openingChat = true;
     try {
-      if (mode === 'ask' && input.value.trim()) win.sessionStorage.setItem(handoffKey(tabId), JSON.stringify({ prompt: input.value }));
+      if (mode === 'ask' && input.value.trim()) keepHandoff(input.value);
       win.sessionStorage.setItem(openChatKey(tabId), id);
       await api.tabs.update(tabId, { url: api.runtime.getURL(FULL_CHAT_PATH) });
     } catch (error) {
@@ -969,21 +649,14 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
   };
 
   const recoverAsk = () => {
-    if (!canAsk || !experiments?.newTabComposer || !Number.isInteger(tabId)) return;
-    const key = handoffKey(tabId);
+    if (!askable() || !Number.isInteger(tabId)) return;
     try {
-      const draft = JSON.parse(win.sessionStorage.getItem(key));
+      const draft = JSON.parse(win.sessionStorage.getItem(handoffKey(tabId)));
       if (typeof draft?.prompt !== 'string' || !draft.prompt) {
-        if (recoveredDraft) {
-          recoveredDraft = false;
-          input.value = '';
-          grow();
-        }
+        if (recoveredDraft) { recoveredDraft = false; setDraft(''); }
         return;
       }
-      // Back takes over the question. Keep it through reload, but remove
-      // the timestamp that authorized the chat tab to send it automatically.
-      win.sessionStorage.setItem(key, JSON.stringify({ prompt: draft.prompt }));
+      keepHandoff(draft.prompt);
       recoveredDraft = true;
       input.value = draft.prompt;
       setMode('ask');
@@ -993,28 +666,20 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
 
   const ask = async (text) => {
     if (!Number.isInteger(tabId)) { say('Breezer is still getting this tab ready. Try again in a moment.', 'error'); return; }
-    const key = handoffKey(tabId);
     const value = input.value;
-    openingChat = true;
-    input.readOnly = true;
-    send.disabled = true;
+    openingChat = input.readOnly = send.disabled = true;
     say('Opening Breezer AI…');
     try {
       win.sessionStorage.removeItem(openChatKey(tabId));
-      win.sessionStorage.setItem(key, JSON.stringify({ prompt: text, createdAt: Date.now() }));
-      input.value = '';
-      grow();
+      win.sessionStorage.setItem(handoffKey(tabId), JSON.stringify({ prompt: text, createdAt: Date.now() }));
+      setDraft('');
       await api.tabs.update(tabId, { url: api.runtime.getURL(FULL_CHAT_PATH) });
     } catch {
-      input.value = value;
-      grow();
+      setDraft(value);
       try {
-        if (recoveredDraft) win.sessionStorage.setItem(key, JSON.stringify({ prompt: value }));
-        else win.sessionStorage.removeItem(key);
+        if (recoveredDraft) keepHandoff(value); else win.sessionStorage.removeItem(handoffKey(tabId));
       } catch { /* The question is still in the composer. */ }
-      openingChat = false;
-      input.readOnly = false;
-      send.disabled = false;
+      unlock();
       say('Breezer AI couldn’t open. Your question is still here. Try again.', 'error');
     }
   };
@@ -1052,7 +717,7 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
       const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
       if (plain && suggestions.key(event.key)) { event.preventDefault(); grow(); return; }
       if (event.key === 'Tab') {
-        if (plain && tabAsks && mode === 'search' && canAsk && experiments?.newTabComposer && !openingChat) {
+        if (plain && tabAsks && mode === 'search' && askable() && !openingChat) {
           event.preventDefault();
           setMode('ask');
           grow();
@@ -1073,17 +738,13 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
       grow();
       tabAsks = true;
       if (['error', 'hint'].includes(status.dataset.state)) say('');
-      if (recoveredDraft) {
-        try {
-          const key = handoffKey(tabId);
-          if (!input.value.trim()) {
-            win.sessionStorage.removeItem(key);
-            recoveredDraft = false;
-          } else if (mode === 'ask') {
-            win.sessionStorage.setItem(key, JSON.stringify({ prompt: input.value }));
-          }
-        } catch { /* The question is still in the composer. */ }
-      }
+      if (!recoveredDraft) return;
+      try {
+        if (!input.value.trim()) {
+          win.sessionStorage.removeItem(handoffKey(tabId));
+          recoveredDraft = false;
+        } else if (mode === 'ask') keepHandoff(input.value);
+      } catch { /* The question is still in the composer. */ }
     });
     modes.addEventListener('click', (event) => {
       const button = event.target.closest('[role="radio"]');
@@ -1092,63 +753,45 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
       input.focus();
     });
     modes.addEventListener('keydown', (event) => {
-      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
-      if (!step) return;
+      if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(event.key)) return;
       event.preventDefault();
       setMode(mode === 'ask' ? 'search' : 'ask');
       modes.querySelector('[aria-checked="true"]').focus();
     });
-    const onResize = () => placeThumb();
-    win.addEventListener?.('resize', onResize);
-    cleanups.push(() => win.removeEventListener?.('resize', onResize));
-    const session = api?.storage?.session?.onChanged;
-    if (session?.addListener) {
-      const onSession = (changes) => {
-        if (Object.keys(changes).some(key => key.startsWith(CONVERSATION_PREFIX) || key.startsWith(FULL_CHAT_PREFIX))) void renderChats();
-      };
-      session.addListener(onSession);
-      cleanups.push(() => session.removeListener?.(onSession));
-    }
-    const savedChats = localStorageChanges(api);
-    if (savedChats) {
-      const onSaved = (changes) => { if (changes?.[CHAT_INDEX_KEY]) void renderChats(); };
-      savedChats.addListener(onSaved);
-      cleanups.push(() => savedChats.removeListener?.(onSaved));
-    }
+    listen(win, 'resize', placeThumb);
+    subscribe(api?.storage?.session?.onChanged, (changes) => {
+      if (Object.keys(changes).some(key => key.startsWith(CONVERSATION_PREFIX) || key.startsWith(FULL_CHAT_PREFIX))) void renderChats();
+    });
+    subscribe(localStorageChanges(api), (changes) => { if (changes?.[CHAT_INDEX_KEY]) void renderChats(); });
     chatsMore?.addEventListener('click', () => { allChats = !allChats; void renderChats(); });
     if (chatsClear) wireClearChats(chatsClear, api, {
       onCleared: () => { say('Chats cleared.'); input.focus({ preventScroll: true }); void renderChats(); },
       onError: () => say('Breezer AI couldn’t clear your chats. Try again.', 'error'),
     });
     const isListed = (id) => chatsList.querySelector(`[data-chat="tab-${id}"]`);
-    const onTabUpdated = (id, { url }) => {
+    subscribe(api.tabs?.onUpdated, (id, { url }) => {
       if (url && (isListed(id) || url === api.runtime.getURL(FULL_CHAT_PATH))) void renderChats();
-    };
-    const onTabRemoved = (id) => { if (isListed(id)) void renderChats(); };
-    const onTabAttached = (id, { newWindowId }) => {
+    });
+    subscribe(api.tabs?.onRemoved, (id) => { if (isListed(id)) void renderChats(); });
+    subscribe(api.tabs?.onAttached, (id, { newWindowId }) => {
       if (id === tabId) windowId = newWindowId;
       void renderChats();
-    };
-    for (const [event, listener] of [[api.tabs?.onUpdated, onTabUpdated], [api.tabs?.onRemoved, onTabRemoved], [api.tabs?.onAttached, onTabAttached]]) {
-      if (!event?.addListener) continue;
-      event.addListener(listener);
-      cleanups.push(() => event.removeListener?.(listener));
-    }
+    });
     // Fonts can change button widths after the first layout.
     void root.fonts?.ready?.then(() => { if (!disposed) placeThumb(); });
-    win.requestAnimationFrame?.(() => { modes.dataset.ready = "true"; });
+    win.requestAnimationFrame?.(() => { modes.dataset.ready = 'true'; });
   };
 
   const apply = (next) => {
     experiments = next;
     mirror = { version: 2, composer: next.newTabComposer, glass: next.glass, glassOpacity: next.glassOpacity, personality: next.personality };
-    storageSet(EXPERIMENT_MIRROR_KEY, JSON.stringify(mirror));
+    try { globalThis.localStorage?.setItem(EXPERIMENT_MIRROR_KEY, JSON.stringify(mirror)); } catch { /* per-viewer convenience only */ }
     layout();
     delete root.documentElement.dataset.layoutPending;
-    modes.hidden = !canAsk || !next.newTabComposer;
+    modes.hidden = !askable();
     composer.setAttribute('aria-label', modes.hidden ? 'Web search' : 'Search or ask');
     setMode(mode);
-    renderSites();
+    renderShortcuts();
     void renderChats();
   };
 
@@ -1160,44 +803,35 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
     if (!disposed) layout();
   };
   const onLayoutChange = () => { layout(); void checkWindow(); };
-  for (const media of [fullscreenQuery, transparencyQuery, forcedQuery]) {
-    media.addEventListener?.('change', onLayoutChange);
-    cleanups.push(() => media.removeEventListener?.('change', onLayoutChange));
-  }
-  win.addEventListener?.('resize', onLayoutChange);
-  cleanups.push(() => win.removeEventListener?.('resize', onLayoutChange));
+  for (const media of [fullscreenQuery, transparencyQuery, forcedQuery]) listen(media, 'change', onLayoutChange);
+  listen(win, 'resize', onLayoutChange);
 
   const focusSearch = () => {
     if (disposed || root.hidden) return;
     root.removeEventListener('visibilitychange', focusSearch);
     if (root.activeElement === root.body) input.focus({ preventScroll: true });
   };
-  const onPageShow = (event) => {
+  listen(win, 'pageshow', (event) => {
     if (!event.persisted) { focusSearch(); return; }
     if (openingChat) setMode('search');
-    openingChat = false;
-    input.readOnly = false;
-    send.disabled = false;
+    unlock();
     say('');
     recoverAsk();
     prewarmAsk();
     void renderChats();
-  };
-  win.addEventListener?.('pageshow', onPageShow);
-  cleanups.push(() => win.removeEventListener?.('pageshow', onPageShow));
-  root.addEventListener('visibilitychange', prewarmAsk);
-  cleanups.push(() => root.removeEventListener('visibilitychange', prewarmAsk), releaseAsk);
-  root.addEventListener('visibilitychange', focusSearch);
-  cleanups.push(() => root.removeEventListener('visibilitychange', focusSearch));
+  });
+  listen(root, 'visibilitychange', prewarmAsk);
+  cleanups.push(releaseAsk);
+  listen(root, 'visibilitychange', focusSearch);
   start();
   focusSearch();
-  cleanups.push(watchExperiments(api, (next) => apply(next)));
+  cleanups.push(watchExperiments(api, apply));
   const ready = Promise.all([
     readExperiments(api),
     Promise.resolve(api?.tabs?.getCurrent?.()).then((tab) => { windowId = tab?.windowId ?? null; tabId = tab?.id ?? null; }, () => {}),
   ]).then(([value]) => {
     if (disposed) return;
-    apply(value);
+    if (!experiments) apply(value);
     recoverAsk();
     focusSearch();
     void checkWindow();
@@ -1205,7 +839,7 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
 
   return {
     ready,
-    setSites(next, retryIcons) { haveSites = true; sites = Array.isArray(next) ? next : []; renderSites(retryIcons, false); },
+    setSites(next, retryIcons) { haveSites = true; sites = Array.isArray(next) ? next : []; renderShortcuts(retryIcons, false); },
     dispose() {
       disposed = true;
       for (const cleanup of cleanups.splice(0)) cleanup();
@@ -1226,14 +860,10 @@ export function startNewTab({ api = globalThis.chrome, root = document, now = ()
       for (const choice of laneButtons) choice.setAttribute('aria-pressed', String(choice === button));
     });
   }
-  let view = null;
-  let problem = null;
-  let pending = false;
-  let again = false;
-  let disposed = false, midnightTimer;
+  let view = null, problem = null, pending = false, again = false, disposed = false, midnightTimer;
   // The saved switch wins over any answer: turning Organato off hides it at
   // once, including over an answer still on its way.
-  let off = !HAS_NATIVE_HELPER, organatoDay;
+  let off = !HAS_NATIVE_HELPER, switchesChanged = false, organatoDay;
   const refreshButton = root.getElementById('refresh');
   const shortcuts = new ShortcutPreferences(api);
   const status = root.getElementById('shortcut-status'), undo = root.getElementById('shortcut-undo'), reset = root.getElementById('sites-reset');
@@ -1251,37 +881,35 @@ export function startNewTab({ api = globalThis.chrome, root = document, now = ()
     await filterSites(true);
     paint({ sitesOnly: true });
   };
+  // Runs a shortcut change, then says how it went.
+  const shortcutAction = async (change, done, failed) => {
+    try { await change(); await updateSites(); done(); } catch { status.textContent = failed; }
+  };
   installShortcutAdder({ api, root, preferences: shortcuts, update: updateSites });
-  const disposeShortcuts = installShortcutActions({ root, remove: async site => {
-    try { undoKey = await shortcuts.hide(site.url); undoUrl = site.url; await updateSites(); status.textContent = 'Shortcut removed.'; undo.hidden = false; undo.focus(); }
-    catch { status.textContent = 'Could not save shortcut preferences. Try again.'; }
-  } });
-  undo.addEventListener('click', async () => {
-    if (!undoKey) return;
-    try {
-      await shortcuts.restore(undoKey); await updateSites(); undoKey = null; undo.hidden = true; status.textContent = 'Shortcut restored.';
-      // Undo has gone, so the keyboard continues from the shortcut it brought back.
-      [...root.querySelectorAll('.site-link, .composer-site')].find(link => link.href === undoUrl && link.offsetParent)?.focus();
-    }
-    catch { status.textContent = 'Could not restore the shortcut. Try again.'; }
-  });
-  reset.addEventListener('click', async () => {
-    try { await shortcuts.reset(); await updateSites(); undoKey = null; undo.hidden = true; status.textContent = 'Shortcuts restored.'; }
-    catch { status.textContent = 'Could not restore shortcuts. Try again.'; }
-  });
+  const disposeShortcuts = installShortcutActions({ root, remove: site => shortcutAction(async () => { undoKey = await shortcuts.hide(site.url); undoUrl = site.url; }, () => {
+    status.textContent = 'Shortcut removed.'; undo.hidden = false; undo.focus();
+  }, 'Could not save shortcut preferences. Try again.') });
+  undo.addEventListener('click', () => undoKey && shortcutAction(() => shortcuts.restore(undoKey), () => {
+    undoKey = null; undo.hidden = true; status.textContent = 'Shortcut restored.';
+    // Undo has gone, so the keyboard continues from the shortcut it brought back.
+    [...root.querySelectorAll('.site-link, .composer-site')].find(link => link.href === undoUrl && link.offsetParent)?.focus();
+  }, 'Could not restore the shortcut. Try again.'));
+  reset.addEventListener('click', () => shortcutAction(() => shortcuts.reset(), () => {
+    undoKey = null; undo.hidden = true; status.textContent = 'Shortcuts restored.';
+  }, 'Could not restore shortcuts. Try again.'));
   const changed = (changes) => {
     if (changes[HIDDEN_SITES_KEY] || changes[CUSTOM_SITES_KEY]) void updateSites().catch(() => { status.textContent = 'Could not refresh shortcuts. Reload this tab to try again.'; });
-    if (HAS_NATIVE_HELPER && changes[ORGANATO_SWITCHES_KEY]) {
-      const nowOff = switchedOff(changes[ORGANATO_SWITCHES_KEY].newValue);
-      if (nowOff === off) return;
-      off = nowOff;
-      if (off) { paint(); return; }
-      // Turned back on: show the loading sheet and ask again.
-      if (view) view.organato = undefined;
-      showOrganato(root, true);
-      renderLoading(root);
-      void load(false);
-    }
+    if (!HAS_NATIVE_HELPER || !changes[ORGANATO_SWITCHES_KEY]) return;
+    switchesChanged = true;
+    const nowOff = switchedOff(changes[ORGANATO_SWITCHES_KEY].newValue);
+    if (nowOff === off) return;
+    off = nowOff;
+    if (off) { paint(); return; }
+    // Turned back on: show the loading sheet and ask again.
+    if (view) view.organato = undefined;
+    showOrganato(root, true);
+    renderLoading(root);
+    void load(false);
   };
   const storageChanges = localStorageChanges(api);
   storageChanges?.addListener(changed);
@@ -1302,8 +930,7 @@ export function startNewTab({ api = globalThis.chrome, root = document, now = ()
   const paint = ({ sitesOnly = false, retryIcons = false } = {}) => {
     if (disposed) return;
     const at = now();
-    refreshButton.disabled = pending || off || organatoState(view?.organato) === 'setup';
-    refreshButton.hidden = refreshButton.disabled;
+    refreshButton.hidden = refreshButton.disabled = pending || off || organatoState(view?.organato) === 'setup';
     renderToday(root, at);
     if (visibleSites && (retryIcons || paintedSites?.length !== visibleSites.length ||
         visibleSites.some((site, index) => site.url !== paintedSites[index].url || site.title !== paintedSites[index].title))) {
@@ -1327,12 +954,16 @@ export function startNewTab({ api = globalThis.chrome, root = document, now = ()
     organatoDay = calendarDay;
   };
 
+  // A saved "off" hides the sheet before anything paints, so it never flashes.
+  // It is read alongside the first request rather than before it.
+  const saved = Promise.resolve(HAS_NATIVE_HELPER && api?.storage?.local?.get?.(ORGANATO_SWITCHES_KEY)).then((value) => {
+    if (!switchesChanged && switchedOff(value?.[ORGANATO_SWITCHES_KEY])) off = true;
+  }, () => {}).then(() => { if (!disposed) showOrganato(root, !off); });
+
   const load = async (refresh) => {
     if (disposed) return;
     if (pending) { again = true; return; }
-    pending = true;
-    refreshButton.disabled = true;
-    refreshButton.hidden = true;
+    pending = refreshButton.disabled = refreshButton.hidden = true;
     refreshButton.setAttribute('aria-busy', 'true');
     const acceptSites = async sites => {
       if (disposed) return;
@@ -1358,7 +989,7 @@ export function startNewTab({ api = globalThis.chrome, root = document, now = ()
       problem = null;
     };
     try {
-      const preferences = shortcuts.load();
+      const preferences = Promise.all([shortcuts.load(), saved]);
       const [result] = await Promise.all([requestView(api, {
         refresh,
         onSites: async sites => {
@@ -1385,6 +1016,7 @@ export function startNewTab({ api = globalThis.chrome, root = document, now = ()
         refreshButton.removeAttribute('aria-busy');
       }
     }
+    await saved;
     if (disposed) return;
     paint({ retryIcons: refresh });
     root.documentElement.dataset.loaded = 'true';
@@ -1404,14 +1036,7 @@ export function startNewTab({ api = globalThis.chrome, root = document, now = ()
   renderPlaceholders(root);
   refreshButton.addEventListener('click', () => void load(true));
   scheduleMidnight();
-  // A saved "off" hides the sheet before the first answer, so it never flashes.
-  const saved = Promise.resolve(HAS_NATIVE_HELPER && api?.storage?.local?.get?.(ORGANATO_SWITCHES_KEY)).then((value) => {
-    if (switchedOff(value?.[ORGANATO_SWITCHES_KEY])) off = true;
-  }, () => {});
-  return saved.then(() => {
-    if (!disposed) showOrganato(root, !off);
-    return load(false);
-  });
+  return load(false);
 }
 
 if (typeof document !== 'undefined' && document.getElementById('organato')) {

@@ -5,7 +5,7 @@ import { harness, sourcePath, fullDrawOracle } from '../../script/verify_workspa
 
 const candidate = await readFile(sourcePath, 'utf8');
 // Main draw remains the oracle; disabling only ordinary activation forces its full path.
-const baseline = fullDrawOracle(candidate).replace('active.length === 1 && next && !frame', 'false && active.length === 1 && next && !frame');
+const baseline = fullDrawOracle(candidate).replace('active && !multiple && next && !frame', 'false && active && !multiple && next && !frame');
 const pair = () => Promise.all([harness(baseline), harness(candidate)]);
 const equivalent = ([a, b]) => assert.deepEqual(b.snapshot(), a.snapshot());
 const activate = (h, id) => h.onActivated({ tabId: id, windowId: 7 });

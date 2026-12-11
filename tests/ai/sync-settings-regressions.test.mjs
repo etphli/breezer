@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createDom } from './settings-dom.mjs';
 
-const html = readFileSync(new URL('../../features/ai/extension/workspace.html', import.meta.url), 'utf8');
+const html = readFileSync(new URL('../../features/ai/extension/preferences.html', import.meta.url), 'utf8');
 
 test('Sync settings explains that workspace sync waits for the vault download', async () => {
   const dom = createDom(html);

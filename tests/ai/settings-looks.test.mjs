@@ -9,7 +9,7 @@ import { DEFAULT_APPEARANCE, WorkspaceStore, normalizeAppearance, validateAppear
 import { THEME_LOOKS } from '../../features/ai/extension/panel-theme.js';
 import { ARTWORK_KEY, LOOK_UNDO_KEY } from '../../features/ai/extension/browser-theme.js';
 
-const html = readFileSync(new URL('../../features/ai/extension/workspace.html', import.meta.url), 'utf8');
+const html = readFileSync(new URL('../../features/ai/extension/preferences.html', import.meta.url), 'utf8');
 const { mountSettings } = await import('../../features/ai/extension/settings.js');
 const settle = async (rounds = 10) => { for (let i = 0; i < rounds; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
 

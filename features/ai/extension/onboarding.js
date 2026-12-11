@@ -1,3 +1,4 @@
+import { setRadioValue, wireRadioGroup } from './settings-controls.js';
 import { localStorageChanges } from './storage-events.js';
 // First-run setup: workspace.html#/welcome. Each choice is saved where the rest of
 // Breezer already reads it: appearance through chrome.breezerPrivate, the name in
@@ -115,19 +116,9 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
 
   const groups = [...root.querySelectorAll('[role="radiogroup"][data-field]')];
 
-  function setRadio(group, value) {
-    const radios = [...group.querySelectorAll('[role="radio"]')];
-    const match = radios.some((radio) => radio.dataset.value === value);
-    radios.forEach((radio, at) => {
-      const checked = radio.dataset.value === value;
-      radio.setAttribute('aria-checked', String(checked));
-      radio.tabIndex = checked || (!match && at === 0) ? 0 : -1;
-    });
-  }
-
   function renderAppearance() {
     applyAppearance(appearance);
-    for (const group of groups) setRadio(group, appearance[group.dataset.field]);
+    for (const group of groups) setRadioValue(group, appearance[group.dataset.field]);
     if (/^#[0-9a-fA-F]{6}$/.test(appearance.theme) && doc.activeElement !== $('wl-custom-color')) $('wl-custom-color').value = appearance.theme;
     mini.dataset.layout = appearance.layout;
     mini.dataset.sidebarMode = appearance.sidebarMode;
@@ -164,22 +155,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
     return writes;
   }
 
-  for (const group of groups) {
-    group.addEventListener('click', (event) => {
-      const radio = event.target.closest('[role="radio"]');
-      if (radio && group.contains(radio) && radio.getAttribute('aria-disabled') !== 'true') void write(group.dataset.field, radio.dataset.value);
-    });
-    group.addEventListener('keydown', (event) => {
-      const radios = [...group.querySelectorAll('[role="radio"]')];
-      const at = radios.indexOf(event.target.closest('[role="radio"]'));
-      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
-      if (at < 0 || !step) return;
-      event.preventDefault();
-      const next = radios[(at + step + radios.length) % radios.length];
-      next.focus();
-      if (next.getAttribute('aria-disabled') !== 'true') void write(group.dataset.field, next.dataset.value);
-    });
-  }
+  for (const group of groups) wireRadioGroup(group, value => write(group.dataset.field, value));
   $('wl-custom-apply').addEventListener('click', () => void write('theme', $('wl-custom-color').value));
   darkQuery.addEventListener('change', () => applyAppearance(appearance));
   localStorageChanges(api).addListener((changes) => {

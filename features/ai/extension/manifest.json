@@ -76,7 +76,7 @@
   },
   "incognito": "not_allowed",
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'none'; connect-src https://breezer-browser.vercel.app https://api.search.brave.com https://search.brave.com https://commons.wikimedia.org https://en.wikipedia.org http://localhost:5000 https://libretranslate.com; frame-src https://www.openstreetmap.org"
+    "extension_pages": "script-src 'self'; object-src 'none'; connect-src https://breezer-browser.vercel.app https://api.search.brave.com https://search.brave.com https://commons.wikimedia.org https://en.wikipedia.org http://localhost:5000 https://libretranslate.com 'self'; frame-src https://www.openstreetmap.org"
   },
   "chrome_url_overrides": {
     "newtab": "newtab.html"

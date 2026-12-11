@@ -1,57 +1,40 @@
 import { localStorageChanges } from './storage-events.js';
 import { CONTEXT_KEY } from './context-memory.js';
+import { createPortChannel } from './settings-controls.js';
+
+const REQUEST_TIMEOUT_MS = 65_000;
 
 export function createContextClient(api = globalThis.chrome) {
-  const pending = new Map(), listeners = new Set();
-  let sequence = 0, closed = false, port = null;
-  const failPending = () => {
-    for (const entry of pending.values()) { clearTimeout(entry.timer); entry.reject(new Error('Context settings connection closed. Try again.')); }
-    pending.clear();
-  };
-  const connect = () => {
-    if (port) return port;
-    const connection = api.runtime.connect({ name: 'breezer-context-settings' });
-    port = connection;
-    connection.onMessage.addListener(message => {
-      if (closed || port !== connection) return;
-      if (message?.type === 'context-changed') { for (const listener of listeners) listener(); return; }
-      const entry = pending.get(message?.id);
-      if (!entry) return;
-      clearTimeout(entry.timer); pending.delete(message.id);
-      if (message.ok === true) entry.resolve(message.value);
-      else entry.reject(new Error(typeof message.error === 'string' ? message.error : 'Could not update context settings.'));
-    });
-    connection.onDisconnect.addListener(() => {
-      void api.runtime.lastError;
-      if (port !== connection) return;
-      port = null;
-      failPending();
-    });
-    return connection;
-  };
+  const listeners = new Set();
+  const notify = () => { for (const listener of listeners) listener(); };
+  const channel = createPortChannel(api, 'breezer-context-settings', {
+    idPrefix: 'context_ui_',
+    onEvent: message => { if (message?.type === 'context-changed') notify(); },
+  });
+  // While connected, the port reports changes; otherwise stored changes do.
   const changed = (changes) => {
-    if (closed || port || !Object.hasOwn(changes, CONTEXT_KEY)) return;
-    for (const listener of listeners) listener();
+    if (!channel.closed && !channel.connected && Object.hasOwn(changes, CONTEXT_KEY)) notify();
   };
   const storageChanges = localStorageChanges(api);
   storageChanges.addListener(changed);
   return {
     request(type, fields = {}) {
-      if (closed) return Promise.reject(new Error('Context settings connection closed.'));
-      const id = `context_ui_${++sequence}`;
+      if (channel.closed) return Promise.reject(new Error('Context settings connection closed.'));
       return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => { pending.delete(id); reject(new Error('Context settings request timed out. Try again.')); }, 65_000);
-        pending.set(id, { resolve, reject, timer });
-        try { connect().postMessage({ ...fields, type, id }); }
-        catch {
-          const connection = port; port = null;
-          try { connection?.disconnect(); } catch {}
-          failPending();
-        }
+        channel.request({ ...fields, type }, {
+          timeoutMs: REQUEST_TIMEOUT_MS,
+          onReply: message => {
+            if (message.ok === true) resolve(message.value);
+            else reject(new Error(typeof message.error === 'string' ? message.error : 'Could not update context settings.'));
+          },
+          onFail: reason => reject(new Error(reason === 'timeout'
+            ? 'Context settings request timed out. Try again.'
+            : 'Context settings connection closed. Try again.')),
+        });
       });
     },
     onChange(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-    dispose() { closed = true; failPending(); listeners.clear(); storageChanges.removeListener(changed); port?.disconnect(); port = null; },
+    dispose() { channel.dispose(); listeners.clear(); storageChanges.removeListener(changed); },
   };
 }
 
@@ -88,6 +71,7 @@ export function mountContextSettings({ container, api = globalThis.chrome, clien
   const sitesLabel = el('label', 'Sites', 'setting-field');
   const sites = el('textarea'); sites.rows = 2; sites.placeholder = 'docs.example.org'; sites.spellcheck = false;
   sitesLabel.append(sites, el('small', 'One site per line, up to 20. Subdomains count separately.', 'field-note'));
+  const siteList = () => sites.value.split(/[\n,]+/).map(value => value.trim()).filter(Boolean);
   localGroup.append(sitesLabel);
   const details = el('details', '', 'setting-details');
   details.append(el('summary', 'What is remembered'),
@@ -121,13 +105,13 @@ export function mountContextSettings({ container, api = globalThis.chrome, clien
     if (!loadedState || saving || save.disabled) return;
     saving = true; updateSave();
     try {
-      await client.request('configure', { enabled: enabled.checked, sites: sites.value.split(/[\n,]+/).map(value => value.trim()).filter(Boolean) });
+      await client.request('configure', { enabled: enabled.checked, sites: siteList() });
       await refresh(true, true);
     } finally { saving = false; if (!disposed) updateSave(); }
   }), saveActions, 'button primary');
   saveActions.append(el('span', 'Changes take effect when you save.', 'field-note'));
   localGroup.append(saveActions);
-  const choices = () => JSON.stringify([enabled.checked, sites.value.split(/[\n,]+/).map(value => value.trim()).filter(Boolean)]);
+  const choices = () => JSON.stringify([enabled.checked, siteList()]);
   const updateSave = () => {
     enabled.disabled = !loadedState || saving;
     sites.disabled = !loadedState || saving || !enabled.checked;

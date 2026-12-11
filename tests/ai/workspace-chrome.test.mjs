@@ -130,6 +130,9 @@ test('sidebar checks once, offers restart after a validated reply, and edits and
     assert.equal(await page.evaluate(() => updatePort.sent.length), 2, 'installation never replays');
     await page.evaluate(() => chrome.storage.local.set({ breezerExperiments: { sidebarSearch: true } }));
     await address.waitFor();
+    const modules = await page.evaluate(() => performance.getEntriesByType('resource').map(r => new URL(r.name).pathname.split('/').pop()));
+    assert.ok(modules.includes('address-suggestions.js'));
+    assert.deepEqual(modules.filter(name => ['settings.js', 'newtab.js'].includes(name)), []);
     const dock = page.locator('#space-dock');
     await page.locator('.sidebar').evaluate(node => { node.dataset.spaceDock = 'alternate'; });
     assert.equal(await dock.locator('.space-dots').evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)');

@@ -29,7 +29,6 @@ function clickApi(h, {event = true} = {}) {
   };
 }
 
-// The successful-snapshot regression must fail on the explicit composition base.
 test('duplicate click/event retains both in-flight requests and their independent retry opportunity', async () => {
   const storage = deferredStorage(), h = await harness(source, storage); clickApi(h);
   await h.activate(4);
@@ -193,19 +192,21 @@ test('synchronous storage failure remains retryable without an unhandled rejecti
   assert.deepEqual(h.persisted.session[windowStateKey(7)], value(h));
 });
 
-const base = await readFile(new URL('./fixtures/workspace-composition/baseline-workspace.js', import.meta.url), 'utf8');
-for (const order of [[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]) {
-  test(`adversarial commit order ${order.join('/')} preserves base state and dispatches`, async () => {
-    const hs=[];
-    for (const text of [base,source]) {
-      const storage=deferredStorage(), h=await harness(text,storage);
-      for(const id of [4,5,3]) { h.browserTabs.forEach(t=>t.active=t.id===id); h.onActivated({tabId:id,windowId:7}); h.flushFrames(); }
-      for(const at of order) { storage.requests[at].succeed(); await settle(); }
-      hs.push(h);
+test('out-of-order commits never change the active tab or mutate earlier writes', async () => {
+  const ids = [4, 5, 3], key = windowStateKey(7);
+  for (const order of [[0,1,2], [0,2,1], [1,0,2], [1,2,0], [2,0,1], [2,1,0]]) {
+    const storage = deferredStorage(), h = await harness(source, storage);
+    for (const tabId of ids) {
+      h.browserTabs.forEach(tab => tab.active = tab.id === tabId);
+      h.onActivated({ tabId, windowId: 7 });
+      h.flushFrames();
     }
-    assert.deepEqual(hs[1].snapshot(),hs[0].snapshot(), 'same operations and same retained base ordering limitation');
-  });
-}
+    for (const i of order) { storage.requests[i].succeed(); await settle(); }
+    assert.deepEqual(storage.requests.map(r => r.values[key].lastActive['space-work']), ids);
+    assert.equal(h.persisted.session[key].lastActive['space-work'], ids[order.at(-1)]);
+    assert.equal(h.state.lastActive['space-work'], 3);
+  }
+});
 
 test('failed changed state cannot reuse the prior successful fingerprint', async () => {
   const storage=deferredStorage(), h=await harness(source,storage);

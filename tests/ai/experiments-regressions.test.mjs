@@ -1,13 +1,14 @@
+import { mountExperimentSettings } from '../../features/ai/extension/experiment-settings.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createDom, userClick } from './settings-dom.mjs';
 import {
-  EXPERIMENTS_KEY, PERSONALITIES, applyPersonalityLook, mountExperimentSettings, readExperiments,
+  EXPERIMENTS_KEY, PERSONALITIES, applyPersonalityLook, readExperiments,
 } from '../../features/ai/extension/experiments.js';
 import { ARTWORK_KEY, applyThemeColor } from '../../features/ai/extension/browser-theme.js';
 
-const html = readFileSync(new URL('../../features/ai/extension/workspace.html', import.meta.url), 'utf8');
+const html = readFileSync(new URL('../../features/ai/extension/preferences.html', import.meta.url), 'utf8');
 function fakeApi() {
   const data = {};
   const listeners = [];

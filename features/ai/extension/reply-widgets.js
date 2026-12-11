@@ -20,6 +20,12 @@ function svg(tag, attributes) {
   return node;
 }
 
+function scrollRegion(stage, label) {
+  stage.tabIndex = 0;
+  stage.setAttribute('role', 'region');
+  stage.setAttribute('aria-label', label);
+}
+
 function disclosure(label, content) {
   const details = element('details');
   details.append(element('summary', label), content);
@@ -114,17 +120,10 @@ function addDiagram(card, title, draw, description, detailsLabel, scrollable = f
   actions.append(preview);
   const stage = element('div', undefined, 'reply-diagram-stage');
   stage.append(draw());
-  if (scrollable) {
-    stage.tabIndex = 0;
-    stage.setAttribute('role', 'region');
-    stage.setAttribute('aria-label', title);
-  }
+  if (scrollable) scrollRegion(stage, title);
   const details = disclosure(detailsLabel, description);
   card.append(stage, actions, details);
-  preview.addEventListener('click', () => {
-    const description = details.cloneNode(true);
-    openVisualPreview(card, preview, title, draw(), description);
-  });
+  preview.addEventListener('click', () => openVisualPreview(card, preview, title, draw(), details.cloneNode(true)));
 }
 
 function diagram(card, data) {
@@ -223,19 +222,8 @@ export function mapURL({ lat, lon, zoom }) {
   return url.href;
 }
 
-function webLink(label, href) {
-  const link = element('a', label);
-  link.href = href;
-  link.target = '_blank';
-  link.rel = 'noopener noreferrer';
-  return link;
-}
-
-function widgetButton(label) {
-  const button = element('button', label, 'reply-widget-button');
-  button.type = 'button';
-  return button;
-}
+const webLink = (label, href) => Object.assign(element('a', label), { href, target: '_blank', rel: 'noopener noreferrer' });
+const widgetButton = label => Object.assign(element('button', label, 'reply-widget-button'), { type: 'button' });
 
 function statusLine() {
   const status = element('p', '', 'reply-widget-status');
@@ -257,9 +245,7 @@ function openVisualPreview(card, trigger, title, content, details) {
   const into = widgetButton('Zoom in');
   tools.append(out, fit, into);
   const stage = element('div', undefined, 'reply-visual-stage');
-  stage.tabIndex = 0;
-  stage.setAttribute('role', 'region');
-  stage.setAttribute('aria-label', 'Scrollable preview');
+  scrollRegion(stage, 'Scrollable preview');
   stage.append(content);
   const diagram = content.localName === 'svg' ? content.viewBox.baseVal : null;
   let zoom = 1;
@@ -325,9 +311,7 @@ function map(card, data) {
       load.textContent = 'Load interactive map';
       return;
     }
-    const frame = element('iframe');
-    frame.title = data.title + ' · OpenStreetMap';
-    frame.referrerPolicy = 'no-referrer';
+    const frame = Object.assign(element('iframe'), { title: data.title + ' · OpenStreetMap', referrerPolicy: 'no-referrer' });
     frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
     frame.addEventListener('load', () => {
       if (!frame.isConnected) return;
@@ -383,10 +367,7 @@ function existingImage(card, data) {
       view.textContent = 'View image';
       return;
     }
-    const art = element('img');
-    art.alt = data.alt || data.title;
-    art.referrerPolicy = 'no-referrer';
-    art.decoding = 'async';
+    const art = Object.assign(element('img'), { alt: data.alt || data.title, referrerPolicy: 'no-referrer', decoding: 'async' });
     art.addEventListener('load', () => { if (art.isConnected) status.textContent = ''; });
     art.addEventListener('error', () => {
       if (!art.isConnected) return;
@@ -417,11 +398,7 @@ export function appendImageGallery(body, previews) {
   const grid = element('ul', undefined, 'reply-photo-grid');
   for (const { title, url, page } of images) {
     const row = element('li');
-    const art = element('img');
-    art.alt = title;
-    art.decoding = 'async';
-    art.loading = 'lazy';
-    art.referrerPolicy = 'no-referrer';
+    const art = Object.assign(element('img'), { alt: title, decoding: 'async', loading: 'lazy', referrerPolicy: 'no-referrer' });
     const button = imagePreviewButton(card, art, title);
     art.addEventListener('load', () => { art.classList.add('loaded'); }, { once: true });
     art.addEventListener('error', () => button.replaceWith(element('p', 'Image unavailable.')), { once: true });
@@ -499,11 +476,7 @@ function scaleQuantities(card, data) {
       || !list(data.items, 1, 12) || !data.items.every(item => record(item)
         && text(item.label, 100) && range(item.perUnit, 0, 1e9) && text(item.unit, 32))) return false;
   const label = element('label', data.quantity, 'reply-scale-control');
-  const slider = element('input');
-  slider.type = 'range';
-  slider.min = '1';
-  slider.max = String(Math.min(200, Math.max(10, data.count * 2)));
-  slider.value = String(data.count);
+  const slider = Object.assign(element('input'), { type: 'range', min: '1', max: String(Math.min(200, Math.max(10, data.count * 2))), value: String(data.count) });
   const count = element('span');
   count.setAttribute('aria-hidden', 'true');
   label.append(slider, count);
@@ -554,15 +527,8 @@ export { validGeneratedImage };
 export function appendGeneratedImage(container, image) {
   if (!validGeneratedImage(image)) return;
   const card = element('figure', undefined, 'reply-widget reply-image');
-  const art = element('img');
-  art.src = image;
-  art.alt = 'Generated image';
-  art.loading = 'lazy';
-  art.width = 1024;
-  art.height = 1024;
-  const download = element('a', 'Save image');
-  download.href = image;
-  download.download = 'breezer-image.webp';
+  const art = Object.assign(element('img'), { src: image, alt: 'Generated image', loading: 'lazy', width: 1024, height: 1024 });
+  const download = Object.assign(element('a', 'Save image'), { href: image, download: 'breezer-image.webp' });
   const caption = element('figcaption');
   caption.append(download);
   card.append(imagePreviewButton(card, art, art.alt), caption);

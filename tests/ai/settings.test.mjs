@@ -1,4 +1,4 @@
-import { storageBus, event as storageEvent } from './storage-bus.mjs';
+import { storageBus } from './storage-bus.mjs';
 // Drives the shipped settings page (workspace.html#/settings + settings.js)
 // against a fake DOM, fake chrome.storage and a controllable breezerPrivate
 // bridge. Native outcomes are out of scope; workspace-native.mjs covers them.
@@ -10,7 +10,7 @@ import {
   APPEARANCE_REV_KEY, DEFAULT_APPEARANCE, STORE_KEY, WorkspaceStore, addSpace, normalizeAppearance, validateAppearancePatch,
 } from '../../features/ai/extension/workspace-store.js';
 
-const html = readFileSync(new URL('../../features/ai/extension/workspace.html', import.meta.url), 'utf8');
+const html = readFileSync(new URL('../../features/ai/extension/preferences.html', import.meta.url), 'utf8');
 const { mountSettings } = await import('../../features/ai/extension/settings.js');
 const label = (node) => node?.[Symbol.for('nodejs.util.inspect.custom')]?.() ?? String(node);
 // Compare identity but keep failure diagnostics from serializing the DOM graph.

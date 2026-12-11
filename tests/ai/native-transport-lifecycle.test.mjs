@@ -30,7 +30,8 @@ test('producer validates every historical sample/probe and rejects malformed rec
   assert.throws(()=>validateUsage(trial.usage,trial.after.pid,previous));
 });
 
-for (const stage of ['startup','sample','write','reply','close']) {
+// Startup, sample and close failures share the timeout path.
+for (const stage of ['timeout','write','reply']) {
   test(`owned SIGTERM-ignoring child is killed and reaped after ${stage} failure`, {timeout:5000}, async () => {
     const child=spawn(process.execPath,['-e',"process.on('SIGTERM',()=>{});console.log('ready');setInterval(()=>{},1000)"]);
     const owned=ownChild(child,{killAfterMs:2000,terminateAfterMs:30});

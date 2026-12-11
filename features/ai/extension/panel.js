@@ -54,6 +54,17 @@ async function readAttachment(file, { validatedImage = false } = {}) {
 }
 
 const $ = (id) => document.getElementById(id);
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function buttonEl(className, text) {
+  const button = el('button', className, text);
+  button.type = 'button';
+  return button;
+}
 const fullChat = globalThis.location?.search === '?view=chat';
 const state = {
   profile: { name: '', context: '' },
@@ -147,27 +158,12 @@ function selectedSettings(selected = selectedModel()) {
 
 function reasoningOptions(model) {
   const levels = model.reasoningEfforts || [];
-  if (!levels.length) {
-    const fixed = document.createElement('p');
-    fixed.className = 'option-note';
-    fixed.textContent = 'Set by the model';
-    return [fixed];
-  }
+  if (!levels.length) return [el('p', 'option-note', 'Set by the model')];
   return levels.map((level) => {
-    const option = document.createElement('label');
-    option.className = 'tuning-option';
-    const input = document.createElement('input');
-    input.type = 'radio';
-    input.name = 'reasoning';
-    input.value = level;
-    const text = document.createElement('span');
-    text.textContent = effortLabel(level);
-    option.append(input, text);
-    if (level === model.defaultReasoningEffort) {
-      const tag = document.createElement('small');
-      tag.textContent = 'Default';
-      option.append(tag);
-    }
+    const option = el('label', 'tuning-option');
+    const input = Object.assign(el('input'), { type: 'radio', name: 'reasoning', value: level });
+    option.append(input, el('span', '', effortLabel(level)));
+    if (level === model.defaultReasoningEffort) option.append(el('small', '', 'Default'));
     return option;
   });
 }
@@ -348,12 +344,7 @@ function renderModels() {
   const query = state.modelQuery.trim().toLowerCase();
   const groups = [];
   let matches = 0;
-  if (!state.providers.length) {
-    const note = document.createElement('p');
-    note.className = 'provider-error';
-    note.textContent = 'Checking your local Codex and Claude accounts…';
-    groups.push(note);
-  }
+  if (!state.providers.length) groups.push(el('p', 'provider-error', 'Checking your local Codex and Claude accounts…'));
   for (const provider of state.providers) {
     if (state.modelProvider && provider.id !== state.modelProvider) continue;
     const connected = provider.available && provider.authenticated;
@@ -362,30 +353,20 @@ function renderModels() {
       .filter((model) => providerMatch || `${model.label || ''} ${model.id}`.toLowerCase().includes(query));
     if (query && !models.length && !providerMatch) continue;
     matches += models.length;
-    const group = document.createElement('div');
-    group.className = 'provider-group';
-    const heading = document.createElement('div');
-    heading.className = 'provider-heading';
-    const name = document.createElement('span');
-    name.textContent = providerLabel(provider.id);
-    heading.append(name);
+    const group = el('div', 'provider-group');
+    const heading = el('div', 'provider-heading');
+    heading.append(el('span', '', providerLabel(provider.id)));
     group.append(heading);
     for (const model of models) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'model-option';
+      const button = buttonEl('model-option');
       button.dataset.modelKey = `${provider.id}:${model.id}`;
       const isSelected = state.selection?.provider === provider.id && state.selection?.model === model.id;
       button.classList.toggle('selected', isSelected);
       button.disabled = Boolean(state.running);
       button.setAttribute('aria-pressed', String(isSelected));
-      const label = document.createElement('span');
-      label.textContent = model.label || model.id;
-      button.append(label);
+      button.append(el('span', '', model.label || model.id));
       if (isSelected) {
-        const check = document.createElement('span');
-        check.className = 'model-check';
-        check.textContent = '✓';
+        const check = el('span', 'model-check', '✓');
         check.setAttribute('aria-hidden', 'true');
         button.append(check);
       }
@@ -404,16 +385,10 @@ function renderModels() {
       group.append(button);
     }
     if (provider.error || !connected || !provider.models?.length) {
-      const error = document.createElement('p');
-      error.className = 'provider-error';
-      error.textContent = connected ? provider.error || 'No eligible models on this account.'
-        : provider.available ? 'Connect this account to see its models.' : `${providerLabel(provider.id)} is unavailable on this device.`;
-      group.append(error);
+      group.append(el('p', 'provider-error', connected ? provider.error || 'No eligible models on this account.'
+        : provider.available ? 'Connect this account to see its models.' : `${providerLabel(provider.id)} is unavailable on this device.`));
       if (!connected) {
-        const connect = document.createElement('button');
-        connect.type = 'button';
-        connect.className = 'account-connect';
-        connect.textContent = `Connect ${providerLabel(provider.id)}`;
+        const connect = buttonEl('account-connect', `Connect ${providerLabel(provider.id)}`);
         connect.addEventListener('click', () => {
           setModelMenu(false);
           $('account-title').textContent = `Connect ${providerLabel(provider.id)}`;
@@ -429,12 +404,7 @@ function renderModels() {
     }
     groups.push(group);
   }
-  if (query && !groups.length) {
-    const empty = document.createElement('p');
-    empty.className = 'model-empty';
-    empty.textContent = `No models match “${state.modelQuery.trim()}”`;
-    groups.push(empty);
-  }
+  if (query && !groups.length) groups.push(el('p', 'model-empty', `No models match “${state.modelQuery.trim()}”`));
   $('model-options').replaceChildren(...groups);
   $('model-results').textContent = query ? `${matches} ${matches === 1 ? 'model' : 'models'}` : '';
   if (focusKey) $('model-options').querySelector(`[data-model-key="${CSS.escape(focusKey)}"]`)?.focus();
@@ -450,11 +420,8 @@ function renderProviderFilter() {
   if (filter.dataset.ids !== wanted) {
     filter.dataset.ids = wanted;
     filter.replaceChildren(...['', ...ids].map((id) => {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = 'provider-chip';
+      const chip = buttonEl('provider-chip', id ? providerLabel(id) : 'All');
       chip.dataset.provider = id;
-      chip.textContent = id ? providerLabel(id) : 'All';
       chip.addEventListener('click', () => {
         state.modelProvider = id;
         renderModels();
@@ -548,71 +515,66 @@ function applyProfile() {
 }
 
 function createMessageArticle(message, index) {
-  const article = document.createElement('article');
-  article.className = `message ${message.role}`;
+  const article = el('article', `message ${message.role}`);
   article.setAttribute('aria-label', message.role === 'user' ? 'You' : 'Breezer');
-  const body = document.createElement('div');
-  body.className = 'message-body';
+  const body = el('div', 'message-body');
   if (message.role === 'assistant') {
-    const heading = document.createElement('div');
-    heading.className = 'assistant-heading';
+    const heading = el('div', 'assistant-heading');
     if (index !== state.messages.findIndex(item => item.role === 'assistant')) heading.classList.add('sr-only');
-    const logo = document.createElement('img');
+    const logo = el('img');
     logo.src = 'icon128.png';
     logo.alt = '';
-    const label = document.createElement('span');
-    label.textContent = 'Breezer';
-    heading.append(logo, label);
+    heading.append(logo, el('span', '', 'Breezer'));
     article.append(heading);
     if (message.text) renderMessage(body, message.text, renderReplyWidget);
     else {
-      const thinking = document.createElement('div');
-      thinking.className = 'thinking';
+      const thinking = el('div', 'thinking');
       thinking.setAttribute('aria-label', 'Thinking');
-      for (let i = 0; i < 3; i++) thinking.append(document.createElement('span'));
+      thinking.append(el('span'), el('span'), el('span'));
       body.append(thinking);
     }
   } else body.textContent = message.text;
-  linkResearchCitations(body, message.citations);
+  decorateReply(body, message);
   if (message.role === 'user' && message.text) {
-    const prompt = document.createElement('div');
-    prompt.className = 'sent-prompt';
+    const prompt = el('div', 'sent-prompt');
     prompt.append(body, copyPromptButton(body));
     article.append(prompt);
   } else article.append(body);
   if (message.themeProposal) themeCards.add(renderThemeProposal(article, message.themeProposal));
-  if (message.generatedImage) appendGeneratedImage(body, message.generatedImage);
   if (message.stats) renderStats(body, message.stats);
-  if (message.previews) {
-    renderSourcePreviews(body, message.previews);
-    appendImageGallery(body, message.previews);
-    appendSearchFallback(body, message.previews);
-  }
-  if (message.citations) renderSearchSources(body, message.citations);
-  if (message.attachments?.length) {
-    const files = document.createElement('div');
-    files.className = 'message-meta';
-    files.textContent = message.attachments.map(file => file.name).join(', ');
-    article.append(files);
-  }
+  if (message.attachments?.length) article.append(el('div', 'message-meta', message.attachments.map(file => file.name).join(', ')));
   if (message.contextTitle) {
-    const meta = document.createElement('div');
-    meta.className = 'message-meta context-meta';
-    const previousUser = state.messages.findLast((item, i) => i < index && item.role === 'user');
+    const meta = el('div', 'message-meta context-meta');
+    let previousUser;
+    for (let i = index - 1; i >= 0; i--) {
+      if (state.messages[i].role === 'user') { previousUser = state.messages[i]; break; }
+    }
     const repeatedContext = message.role === 'user' && message.contextTitle === previousUser?.contextTitle && !Array.isArray(message.sourceMetadata);
     if (repeatedContext) { meta.classList.add('sr-only'); article.title = `Included context: ${message.contextTitle}`; }
     meta.textContent = message.contextTitle;
     if (Array.isArray(message.sourceMetadata)) renderSourceMetadata(meta, message.sourceMetadata);
     article.append(meta);
   }
-  return article;
+  return { article, body };
+}
+
+// Saved and just-finished replies get the same links, images, previews and sources.
+function decorateReply(body, message) {
+  linkResearchCitations(body, message.citations);
+  if (message.generatedImage) appendGeneratedImage(body, message.generatedImage);
+  if (message.previews) {
+    renderSourcePreviews(body, message.previews);
+    appendImageGallery(body, message.previews);
+    appendSearchFallback(body, message.previews);
+  }
+  if (message.citations) renderSearchSources(body, message.citations);
 }
 
 function appendMessage(message) {
   const index = state.messages.push(message) - 1;
-  const article = createMessageArticle(message, index);
+  const { article, body } = createMessageArticle(message, index);
   $('live-messages').append(article);
-  messageNodes.set(message.id, article.querySelector('.message-body'));
+  messageNodes.set(message.id, body);
   $('welcome').hidden = true;
 }
 
@@ -622,8 +584,8 @@ function prependSavedMessages(end) {
   const batch = document.createDocumentFragment();
   for (let index = start; index < end; index++) {
     const message = state.messages[index];
-    const article = createMessageArticle(message, index);
-    if (!messageNodes.has(message.id)) messageNodes.set(message.id, article.querySelector('.message-body'));
+    const { article, body } = createMessageArticle(message, index);
+    if (!messageNodes.has(message.id)) messageNodes.set(message.id, body);
     batch.append(article);
   }
   $('saved-messages').prepend(batch);
@@ -667,16 +629,9 @@ function renderStats(body, { windowTabCount, totalTabCount, browserMemory, syste
     ['System RAM available', available !== null && total !== null ? `${memory(available)} of ${memory(total)}` : memory(available)],
   ];
   if (available === null && total !== null) rows.push(['System RAM total', memory(total)]);
-  const stats = document.createElement('dl');
-  stats.className = 'browser-stats';
+  const stats = el('dl', 'browser-stats');
   stats.setAttribute('aria-label', 'Measured browser stats');
-  for (const [label, value] of rows) {
-    const term = document.createElement('dt');
-    term.textContent = label;
-    const detail = document.createElement('dd');
-    detail.textContent = value;
-    stats.append(term, detail);
-  }
+  for (const [label, value] of rows) stats.append(el('dt', '', label), el('dd', '', value));
   body.before(stats);
 }
 
@@ -689,9 +644,7 @@ function selectText(element) {
 }
 
 function copyPromptButton(body) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'icon-button copy-prompt';
+  const button = buttonEl('icon-button copy-prompt');
   button.setAttribute('aria-label', 'Copy prompt');
   button.title = 'Copy prompt';
   const namespace = 'http://www.w3.org/2000/svg';
@@ -734,10 +687,10 @@ function linkResearchCitations(body, sources) {
       if (!url) continue;
       const between = node.textContent.slice(start, match.index);
       parts.push(document.createTextNode(parts.length && !between.trim() ? ', ' : between));
-      const link = document.createElement('a');
-      link.textContent = `Source ${match[2]}`; link.href = url.href;
+      const link = el('a', 'citation', `Source ${match[2]}`);
+      link.href = url.href;
       link.title = [source.title, source.site].filter(Boolean).join(' · ') || link.textContent;
-      link.target = '_blank'; link.rel = 'noopener noreferrer'; link.className = 'citation';
+      link.target = '_blank'; link.rel = 'noopener noreferrer';
       parts.push(link); start = match.index + match[0].length;
     }
     if (parts.length) node.replaceWith(...parts, document.createTextNode(node.textContent.slice(start)));
@@ -747,32 +700,23 @@ function linkResearchCitations(body, sources) {
 function renderSourceMetadata(meta, sources) {
   meta.classList.remove('sr-only');
   const unavailable = sources.filter(source => source.status !== 'available').length;
-  const details = document.createElement('details');
-  details.className = 'source-details';
+  const details = el('details', 'source-details');
   details.open = unavailable > 0;
-  const summary = document.createElement('summary');
-  summary.textContent = `${sources.length} sources${unavailable ? ` · ${unavailable} unavailable` : ''}`;
-  details.append(summary);
-  const list = document.createElement('ul');
+  details.append(el('summary', '', `${sources.length} sources${unavailable ? ` · ${unavailable} unavailable` : ''}`));
+  const list = el('ul');
   for (const source of sources) {
-    const row = document.createElement('li');
+    const row = el('li');
     row.dataset.state = source.status;
-    const title = document.createElement('span');
-    title.className = 'source-title';
-    title.textContent = `${source.sourceId.slice(1)} · ${source.title || 'Source'}`;
+    const title = el('span', 'source-title', `${source.sourceId.slice(1)} · ${source.title || 'Source'}`);
     title.title = source.url;
-    const status = document.createElement('small');
-    status.textContent = source.status === 'available'
+    row.append(title, el('small', '', source.status === 'available'
       ? `${source.capturedCharacters} characters${source.truncated ? ' · Truncated' : ''}`
-      : `Unavailable · ${source.error}`;
-    row.append(title, status); list.append(row);
+      : `Unavailable · ${source.error}`));
+    list.append(row);
   }
   details.append(list);
   if (unavailable) {
-    const review = document.createElement('button');
-    review.type = 'button';
-    review.className = 'review-sources';
-    review.textContent = 'Review source tabs';
+    const review = buttonEl('review-sources', 'Review source tabs');
     review.addEventListener('click', () => void research.open());
     details.append(review);
   }
@@ -898,10 +842,7 @@ function offerRetry(run, failed = true) {
   if (!body || !original || body.parentElement.querySelector('.retry-button')) return;
   const article = body.parentElement;
   article.classList.toggle('failed', failed);
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'retry-button';
-  button.textContent = 'Edit and resend';
+  const button = buttonEl('retry-button', 'Edit and resend');
   button.addEventListener('click', () => {
     if (state.running) return;
     if (state.retryMessage?.recallOSOnly) return notify('Cancel the current RecallOS retry before editing another message.');
@@ -943,6 +884,14 @@ function activityLabel(label) {
   }
 }
 
+function startActivity() {
+  const run = state.running;
+  $('activity').hidden = false;
+  activityLabel(run.browserTask === 'image' ? 'Creating your image' : run.control ? 'Getting ready to help' : 'Thinking');
+  startWorkingStatus(run);
+  updateControls();
+}
+
 function stopWorkingStatus() {
   if (workingTimer !== undefined) clearInterval(workingTimer);
   workingTimer = undefined;
@@ -967,23 +916,17 @@ function finish(label, keepControl = false, completedId) {
   if (state.running) {
     state.running.renderer?.dispose();
     state.running.renderer = null;
-    const message = state.messages.find((item) => item.id === state.running.assistantId);
-    if (message && !message.text) {
-      message.text = label || 'Response stopped.';
-      renderMessage(messageNodes.get(message.id), message.text, renderReplyWidget);
-    } else if (message) renderMessage(messageNodes.get(message.id), message.text, renderReplyWidget);
-    if (message) linkResearchCitations(messageNodes.get(message.id), message.citations);
-    if (message?.generatedImage) appendGeneratedImage(messageNodes.get(message.id), message.generatedImage);
-    if (message?.previews) {
-      renderSourcePreviews(messageNodes.get(message.id), message.previews);
-      appendImageGallery(messageNodes.get(message.id), message.previews);
-      appendSearchFallback(messageNodes.get(message.id), message.previews);
+    const message = state.running.message;
+    const body = message && messageNodes.get(message.id);
+    if (message) {
+      message.text ||= label || 'Response stopped.';
+      renderMessage(body, message.text, renderReplyWidget);
+      decorateReply(body, message);
     }
-    if (message?.citations) renderSearchSources(messageNodes.get(message.id), message.citations);
     if (message?.themeProposal) {
       const conversation = $('conversation');
       const followsReply = conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight < 100;
-      themeCards.add(renderThemeProposal(messageNodes.get(message.id).parentElement, message.themeProposal));
+      themeCards.add(renderThemeProposal(body.parentElement, message.themeProposal));
       if (followsReply) scrollToBottom();
     }
     state.running.message = null;
@@ -1002,7 +945,7 @@ function finish(label, keepControl = false, completedId) {
 function stop() {
   if (!state.running) return;
   const run = state.running;
-  const replied = Boolean(state.messages.find((item) => item.id === run.assistantId)?.text);
+  const replied = Boolean(run.message.text);
   post({ type: 'cancel', id: run.id });
   finish('Stopped.', false, run.submitted && !run.control ? run.id : undefined);
   if (!replied) offerRetry(run, false);
@@ -1016,13 +959,8 @@ function fail(reason, label, completedId) {
   finish(label, false, completedId);
   const body = run && messageNodes.get(run.assistantId);
   if (body && reason && !label.includes(reason)) {
-    const details = document.createElement('details');
-    details.className = 'error-details';
-    const summary = document.createElement('summary');
-    summary.textContent = 'Error details';
-    const text = document.createElement('p');
-    text.textContent = reason;
-    details.append(summary, text);
+    const details = el('details', 'error-details');
+    details.append(el('summary', '', 'Error details'), el('p', '', reason));
     body.parentElement.append(details);
   }
   offerRetry(run);
@@ -1123,10 +1061,7 @@ async function send(automatic = false) {
   renderAttachments();
   $('prompt').value = '';
   resizePrompt();
-  $('activity').hidden = false;
-  activityLabel(browserTask === 'image' ? 'Creating your image' : state.running.control ? 'Getting ready to help' : 'Thinking');
-  startWorkingStatus(state.running);
-  updateControls();
+  startActivity();
   scrollToBottom();
   // The question survives even if this page closes before the reply.
   saveConversation();
@@ -1223,10 +1158,7 @@ function restoreTurn({ id, user, text, browserTask, terminal, themeImage, stats 
     message.text = text;
     setControl(false);
     state.running = { id, assistantId, browserTask, control: false, submitted: true, message };
-    $('activity').hidden = false;
-    activityLabel(browserTask === 'image' ? 'Creating your image' : 'Thinking');
-    startWorkingStatus(state.running);
-    updateControls();
+    startActivity();
     if (text && !terminal) renderDelta();
     scrollToBottom();
   }
@@ -1260,14 +1192,9 @@ function receive(message) {
     // Only an error for the running turn ends it; others (context, models) are notices.
     if (!state.running || message.id !== state.running.id) return notify(reason);
     const completedId = state.running.submitted && !state.running.control ? message.id : undefined;
-    if (message.source === 'theme') {
-      state.running.message.text = '';
-      fail(reason, reason, completedId);
-    } else if (message.source === 'image' || message.source === 'recallos') {
-      fail(reason, reason, completedId);
-    } else {
-      fail(reason, message.source === 'browser-control' ? 'Browser control stopped.' : providerFailureSummary(reason), completedId);
-    }
+    if (message.source === 'theme') state.running.message.text = '';
+    fail(reason, ['theme', 'image', 'recallos'].includes(message.source) ? reason
+      : message.source === 'browser-control' ? 'Browser control stopped.' : providerFailureSummary(reason), completedId);
   } else if (message.type === 'delta' && state.running) {
     const reply = state.running.message;
     if (fullChat && !reply.text && message.text) { stopWorkingStatus(); activityLabel('Writing…'); }
@@ -1332,15 +1259,10 @@ function resizePrompt() {
 
 function renderAttachments() {
   $('attachment-list').replaceChildren(...state.attachments.map((file, index) => {
-    const chip = document.createElement('div');
-    chip.className = 'attachment-chip';
-    const label = document.createElement('span');
-    label.textContent = file.name;
+    const chip = el('div', 'attachment-chip');
+    const label = el('span', '', file.name);
     label.title = file.name;
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'attachment-remove';
-    remove.textContent = '×';
+    const remove = buttonEl('attachment-remove', '×');
     remove.setAttribute('aria-label', `Remove ${file.name}`);
     remove.addEventListener('click', () => {
       state.attachments.splice(index, 1);
@@ -1610,8 +1532,7 @@ document.addEventListener('click', async event => {
     button.textContent = 'Copy';
     let feedback = button.parentElement.querySelector('.copy-feedback');
     if (!feedback) {
-      feedback = document.createElement('small');
-      feedback.className = 'copy-feedback';
+      feedback = el('small', 'copy-feedback');
       feedback.setAttribute('role', 'status');
       button.parentElement.append(feedback);
     }

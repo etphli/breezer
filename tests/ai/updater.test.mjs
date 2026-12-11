@@ -48,7 +48,7 @@ test('update settings require an explicit install click and show helper errors',
   const { createDom, userClick } = await import('./settings-dom.mjs');
   const { event } = await import('./browser-api-fixture.mjs');
   const { mountUpdates } = await import('../../features/ai/extension/settings.js');
-  const dom = createDom(readFileSync(new URL('../../features/ai/extension/workspace.html', import.meta.url), 'utf8'));
+  const dom = createDom(readFileSync(new URL('../../features/ai/extension/preferences.html', import.meta.url), 'utf8'));
   Object.assign(globalThis, dom.globals);
   globalThis.window = globalThis;
   const sent = [], port = { onMessage: event(), onDisconnect: event(), postMessage: message => sent.push(message), disconnect() {} };
@@ -69,7 +69,7 @@ async function updateSettingsFixture() {
   const { createDom, userClick } = await import('./settings-dom.mjs');
   const { event } = await import('./browser-api-fixture.mjs');
   const { mountUpdates } = await import('../../features/ai/extension/settings.js');
-  const dom = createDom(readFileSync(new URL('../../features/ai/extension/workspace.html', import.meta.url), 'utf8'));
+  const dom = createDom(readFileSync(new URL('../../features/ai/extension/preferences.html', import.meta.url), 'utf8'));
   Object.assign(globalThis, dom.globals); globalThis.window = globalThis;
   const ports = [];
   const api = { runtime: { connect() {

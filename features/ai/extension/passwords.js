@@ -31,31 +31,28 @@ export function mountPasswords({ container, api = globalThis.chrome, onOpened = 
   const events = new AbortController();
   let disposed = false;
   let pending = false;
-  const node = (tag, text, className) => {
+  // This module stays self-contained, so it keeps its own element helper.
+  const node = (tag, text, className, attrs = {}) => {
     const element = doc.createElement(tag);
     if (text) element.textContent = text;
     if (className) element.className = className;
+    for (const [name, value] of Object.entries(attrs)) element.setAttribute(name, value);
     return element;
   };
 
-  const section = node('section', '', 'settings-section');
+  const section = node('section', '', 'settings-section', { 'aria-label': 'Passwords' });
   section.dataset.passwords = '';
-  section.setAttribute('aria-label', 'Passwords');
   section.append(
     node('h2', 'Passwords', 'sr-only'),
     node('p', 'Breezer encrypts saved passwords on this device.', 'section-note'),
   );
 
-  const status = node('p', '', 'section-note');
-  status.setAttribute('role', 'status');
-  status.setAttribute('aria-live', 'polite');
-  const error = node('p', '', 'field-error');
-  error.setAttribute('role', 'alert');
+  const status = node('p', '', 'section-note', { role: 'status', 'aria-live': 'polite' });
+  const error = node('p', '', 'field-error', { role: 'alert' });
   error.hidden = true;
   const controls = [];
   function button(label, destination) {
-    const control = node('button', label, 'button');
-    control.type = 'button';
+    const control = node('button', label, 'button', { type: 'button' });
     control.dataset.passwordAction = destination;
     controls.push(control);
     control.addEventListener('click', async () => {
@@ -113,8 +110,7 @@ export function mountPasswords({ container, api = globalThis.chrome, onOpened = 
 
   const guide = node('details', '', 'setting-details');
   guide.dataset.passwordImportGuide = '';
-  guide.append(node('summary', 'Import passwords'));
-  guide.append(node('p', 'This makes a one-time copy of your passwords and does not sync later changes.'));
+  guide.append(node('summary', 'Import passwords'), node('p', 'This makes a one-time copy of your passwords and does not sync later changes.'));
   if (PLATFORM === 'windows') {
     guide.append(node('p', 'For direct Firefox import, open Import browser data in Browser tools. Choose Firefox and check Saved passwords if the option appears.'));
   }
@@ -132,12 +128,8 @@ export function mountPasswords({ container, api = globalThis.chrome, onOpened = 
   guide.append(steps);
   const importActions = node('div', '', 'setting-actions');
   importActions.append(button('Import password CSV', 'import'));
-  for (const [name, url] of [['Chrome export instructions', CHROME_EXPORT_HELP], ['Edge export instructions', EDGE_EXPORT_HELP]]) {
-    const help = node('a', name);
-    help.href = url;
-    help.target = '_blank';
-    help.rel = 'noopener noreferrer';
-    importActions.append(help);
+  for (const [name, href] of [['Chrome export instructions', CHROME_EXPORT_HELP], ['Edge export instructions', EDGE_EXPORT_HELP]]) {
+    importActions.append(node('a', name, '', { href, target: '_blank', rel: 'noopener noreferrer' }));
   }
   guide.append(importActions, node('p', 'Keep the CSV private. Do not send it to Breezer AI, attach it to feedback, or keep it in a shared folder.'));
   section.append(guide, status, error);

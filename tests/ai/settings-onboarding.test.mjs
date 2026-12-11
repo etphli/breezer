@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { createDom, userClick } from './settings-dom.mjs';
 import { ONBOARDING_KEY, mountOnboarding } from '../../features/ai/extension/settings-onboarding.js';
 
-const html = readFileSync(new URL('../../features/ai/extension/workspace.html', import.meta.url), 'utf8');
+const html = readFileSync(new URL('../../features/ai/extension/preferences.html', import.meta.url), 'utf8');
 const source = readFileSync(new URL('../../features/ai/extension/settings-onboarding.js', import.meta.url), 'utf8');
 const settle = async (rounds = 6) => { for (let i = 0; i < rounds; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
 const SUCCESS = /import(ed)? (complete|succeeded|finished|done)|successfully|imported your/i;

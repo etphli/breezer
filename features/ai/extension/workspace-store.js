@@ -259,12 +259,29 @@ export function entriesOf(space) {
   return space.pinned.flatMap((node) => (node.kind === 'folder' ? node.children : [node]));
 }
 
+// Binding changes during restore. Exclude claimed pins before path fallback.
+export function indexEntries(store) {
+  const exact = new Map(), path = new Map();
+  function add(entry, space) {
+    const keys = urlKeys(entry.url);
+    const match = { entry, space };
+    for (const [index, key] of [[exact, keys.exact], [path, keys.path]]) {
+      if (!index.has(key)) index.set(key, []);
+      index.get(key).push(match);
+    }
+  }
+  for (const entry of store.favorites) add(entry, null);
+  for (const space of store.spaces) for (const entry of entriesOf(space)) add(entry, space);
+  function match(keys, exclude) {
+    const available = ({ entry }) => !exclude?.has(entry.id);
+    const matches = exact.get(keys.exact)?.filter(available);
+    return matches?.length ? matches : path.get(keys.path)?.filter(available) ?? [];
+  }
+  return { add, match };
+}
+
 export function findEntriesByUrl(store, url, exclude = new Set()) {
-  const keys = urlKeys(url);
-  const all = [...store.favorites.map((entry) => ({ entry, space: null })), ...store.spaces.flatMap((space) => entriesOf(space).map((entry) => ({ entry, space })))]
-    .filter(({ entry }) => !exclude.has(entry.id));
-  const exact = all.filter(({ entry }) => urlKeys(entry.url).exact === keys.exact);
-  return exact.length ? exact : all.filter(({ entry }) => urlKeys(entry.url).path === keys.path);
+  return indexEntries(store).match(urlKeys(url), exclude);
 }
 
 export const displayTitle = (entry, tab) => entry?.customTitle || tab?.title || entry?.title || hostLabel(entry?.url || tab?.url || '') || 'New tab';
@@ -483,6 +500,8 @@ export function reconcileWindowTabs({ members, store, tabs, session, fallbackSpa
     else pending.push(tab);
   }
 
+  if (!pending.length) return { assigned, orphanPinned };
+
   // 2. Previous-session records matched by URL across the stored membership set.
   const byExact = new Map(), byPath = new Map();
   const add = (index, key, item) => {
@@ -507,47 +526,39 @@ export function reconcileWindowTabs({ members, store, tabs, session, fallbackSpa
     if (count) bucket.assignments.set(item.assignment, count);
     else bucket.assignments.delete(item.assignment);
   };
-  const quarantine = (kind, key) => {
+  const quarantine = (kind, key, tokens) => {
     const token = urlKeyToken(key);
-    const list = members.quarantine[kind];
-    if (!list.includes(token)) list.push(token);
-    if (kind === 'exact') exactQuarantine.add(token);
-    else pathQuarantine.add(token);
+    if (!tokens.has(token)) members.quarantine[kind].push(token);
+    tokens.add(token);
   };
-  const take = (index, kind, key) => {
-    const bucket = index.get(key);
-    if (!bucket?.records.size) return { record: null, ambiguous: false };
+  function previousRecord(keys) {
+    if (exactQuarantine.size && exactQuarantine.has(urlKeyToken(keys.exact))) return;
+    const exact = byExact.get(keys.exact);
+    const useExact = exact?.records.size;
+    if (!useExact && pathQuarantine.size && pathQuarantine.has(urlKeyToken(keys.path))) return;
+    const bucket = useExact ? exact : byPath.get(keys.path);
+    if (!bucket?.records.size) return;
     if (bucket.assignments.size > 1) {
       // Conflicts remain visible to other windows and weaker path matching.
-      quarantine(kind, key);
-      if (kind === 'exact') quarantine('path', urlKeys(key).path);
-      return { record: null, ambiguous: true };
+      if (useExact) quarantine('exact', keys.exact, exactQuarantine);
+      quarantine('path', keys.path, pathQuarantine);
+      return;
     }
     const item = bucket.records.values().next().value;
     remove(byExact, item.keys.exact, item);
     remove(byPath, item.keys.path, item);
     if (records[item.id]?.k !== session) delete records[item.id];
-    return { record: item.record, ambiguous: false };
-  };
+    return item.record;
+  }
+  let pins;
   for (const tab of pending) {
     const keys = urlKeys(urlOf(tab));
-    const exactToken = urlKeyToken(keys.exact);
-    const exact = urlOf(tab)
-      ? exactQuarantine.has(exactToken)
-        ? { record: null, ambiguous: true }
-        : take(byExact, 'exact', keys.exact)
-      : { record: null, ambiguous: false };
-    const pathToken = urlKeyToken(keys.path);
-    const path = !exact.record && !exact.ambiguous && urlOf(tab)
-      ? pathQuarantine.has(pathToken)
-        ? { record: null, ambiguous: true }
-        : take(byPath, 'path', keys.path)
-      : { record: null, ambiguous: false };
-    const record = exact.record || path.record;
+    const record = urlOf(tab) && previousRecord(keys);
     if (record) { accept(tab, record); continue; }
     // 3. Chromium-pinned tabs bind to an entry with the same URL.
     if (tab.pinned) {
-      const matches = findEntriesByUrl(store, urlOf(tab), boundEntries);
+      pins ??= indexEntries(store);
+      const matches = pins.match(keys, boundEntries);
       if (matches.length === 1) {
         const match = matches[0];
         accept(tab, { s: match.space?.id ?? fallback, e: match.entry.id });
@@ -658,6 +669,10 @@ export class WorkspaceStore {
     this.makeToken = makeToken;
   }
 
+  async readStore() {
+    return normalizeStore((await this.storage.local.get([STORE_KEY]))[STORE_KEY]);
+  }
+
   async read() {
     const values = await this.storage.local.get([STORE_KEY, MEMBERS_KEY]);
     return { store: normalizeStore(values[STORE_KEY]), members: normalizeMembers(values[MEMBERS_KEY]) };
@@ -686,7 +701,7 @@ export class WorkspaceStore {
 
   // Reads membership after any write already queued by another window.
   readMembers() {
-    return this.locks.request(LOCK_NAME, async () => (await this.read()).members);
+    return this.locks.request(LOCK_NAME, async () => normalizeMembers((await this.storage.local.get([MEMBERS_KEY]))[MEMBERS_KEY]));
   }
 
   update(fn) {
@@ -729,7 +744,7 @@ export class WorkspaceStore {
   reconcile({ tabs, fallbackSpaceId, hints }) {
     return this.transact(({ store, members, session }) => {
       const result = reconcileWindowTabs({ members, store, tabs, session, fallbackSpaceId, hints });
-      return { ...result, store: structuredClone(store) };
+      return { ...result, store };
     });
   }
 }

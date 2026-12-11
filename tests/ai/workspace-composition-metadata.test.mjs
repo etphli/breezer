@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {harness, fullDrawOracle} from './fixtures/workspace-composition/harness.mjs';
 
-const file = process.env.SIDEBAR_METADATA_SOURCE || 'candidate';
 const source = await readFile(new URL('../../features/ai/extension/workspace.js', import.meta.url), 'utf8');
 const pair = () => Promise.all([harness(source), harness(fullDrawOracle(source))]);
 const flush = both => both.forEach(h => h.flushFrames());
@@ -96,4 +95,17 @@ test('post-close index shifts still reconcile after the removal event was drawn'
   await compare(both);
   assert.equal(both[0].counters.drawn,1);
   assert.equal(both[0].state.tabs.get(5).index,both[0].browserTabs.find(t=>t.id===5).index);
+});
+
+test('an authoritative query repaints selected and reordered tabs together', async () => {
+  const h = await harness(source);
+  const first = h.browserTabs.find(tab => tab.id === 3);
+  const last = h.browserTabs.find(tab => tab.id === 5);
+  [first.index, last.index] = [last.index, first.index];
+  for (const tab of h.browserTabs) tab.active = tab.id === 4;
+  await h.refreshTabs();
+  h.flushFrames();
+  const rows = h.nodes.get('today').children;
+  assert.equal(rows[0].dataset.key, 't:5');
+  assert.equal(rows.find(row => row.dataset.key === 't:4').getAttribute('aria-selected'), 'true');
 });

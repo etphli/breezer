@@ -88,8 +88,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   background: var(--raised);
   border: 1px solid var(--line);
   font-size: 13px;
+  text-decoration: none;
 }
-.settings-link { text-decoration: none; }
 .settings-link svg { width: 17px; height: 17px; }
 .settings-link:hover { color: var(--ink); background: var(--hover); }
 
@@ -132,13 +132,13 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   list-style: none;
   /* Pulls the first icon's edge in line with the date above. */
   margin: 0 0 0 -26px;
-  padding: 0;
+  padding: 7px 0;
   display: flex;
   gap: 4px;
 }
 /* Fixed slots: min-width 0 stops a long title from widening its slot, so icon
    centres stay evenly spaced and the name truncates (full title in the tooltip). */
-.site { flex: 0 0 104px; min-width: 0; min-height: 98px; }
+.site { position: relative; flex: 0 0 104px; min-width: 0; min-height: 98px; }
 
 .site-link {
   display: flex;
@@ -166,10 +166,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .site-icon.has-icon img { opacity: 1; }
 .site-icon.has-icon .site-monogram { visibility: hidden; }
 
-.site-monogram {
-  font: 650 16px var(--sans);
-  color: var(--ink);
-}
+.site-monogram { font: 650 16px var(--sans); color: var(--ink); }
 
 .site-name {
   max-width: 100%;
@@ -211,27 +208,18 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   background: var(--sheet);
   box-shadow: 0 0 0 0.5px var(--line), 0 -1px 3px rgb(0 0 0 / 0.04);
 }
-.sheet:has(.organato:not([data-state="ready"])) {
-  flex: none;
-  border-radius: 16px;
-}
+.sheet:has(.organato:not([data-state="ready"])) { flex: none; border-radius: 16px; }
 .sheet:has(.organato[data-state="loading"]) { flex: 1; min-height: 360px; border-radius: 16px 16px 0 0; }
 .organato .agenda-skeleton { display: none; }
 .organato[data-state="loading"] .agenda-skeleton { display: grid; margin-top: 24px; }
-.skeleton-lane { display: grid; gap: 14px; align-content: start; }
-.skeleton-lane { --skeleton: color-mix(in srgb, var(--ink) 12%, transparent); }
+.skeleton-lane { --skeleton: color-mix(in srgb, var(--ink) 12%, transparent); display: grid; gap: 14px; align-content: start; }
 .skeleton-lane i, .skeleton-lane span { display: block; border-radius: 5px; background: var(--skeleton); }
 .skeleton-lane i { width: 32%; height: 14px; margin-bottom: 8px; }
 .skeleton-lane span { height: 48px; background: linear-gradient(var(--skeleton), var(--skeleton)) left center / 64% 12px no-repeat; border-bottom: 1px solid var(--line); border-radius: 0; }
 .skeleton-lane span:nth-child(3) { background-size: 82% 12px; }
 .skeleton-lane span:nth-child(4) { background-size: 54% 12px; }
 
-.organato-head {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  margin-bottom: 22px;
-}
+.organato-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 22px; }
 
 .organato-title {
   flex: 1;
@@ -260,7 +248,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 }
 .refresh svg { width: 14px; height: 14px; }
 .refresh:hover { background: var(--hover); color: var(--ink); }
-.refresh:disabled { color: var(--muted); }
+.refresh:disabled { color: var(--muted); opacity: .5; cursor: default; }
 .refresh[aria-busy="true"] svg { animation: spin 900ms linear infinite; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -289,11 +277,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 /* Two lanes: dated work (exams and assignments together, in date order) gets
    the wider column; to-dos sit beside it. The date stub on each row is the
    page's one loud element. */
-.lanes {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-  gap: 22px 56px;
-}
+.lanes { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 22px 56px; }
 
 .lane-title {
   margin: 0 0 14px;
@@ -309,12 +293,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 
 .items { list-style: none; margin: 0; padding: 0; display: grid; gap: 15px; }
 
-.item {
-  display: grid;
-  grid-template-columns: 38px minmax(0, 1fr);
-  gap: 14px;
-  align-items: start;
-}
+.item { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 14px; align-items: start; }
 
 .stub {
   display: flex;
@@ -323,15 +302,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   padding-top: 1px;
   color: var(--muted);
 }
-.stub-day {
-  font-family: var(--serif);
-  font-size: 26px;
-  line-height: 1;
-  font-variant-numeric: lining-nums tabular-nums;
-}
+.stub-day { font-family: var(--serif); font-size: 26px; line-height: 1; font-variant-numeric: lining-nums tabular-nums; }
 .stub-week { margin-top: 3px; font-size: 12px; font-weight: 550; line-height: 1.1; }
-.item[data-urgency="soon"] .stub { color: var(--accent); }
-.item[data-urgency="today"] .stub { color: var(--accent); }
+.item:is([data-urgency="soon"], [data-urgency="today"]) .stub { color: var(--accent); }
 .item[data-urgency="today"] .stub-day { font-weight: 600; }
 .item[data-urgency="overdue"] .stub { color: var(--danger); }
 .lane-todos .item { grid-template-columns: 8px minmax(0, 1fr); gap: 10px; }
@@ -382,27 +355,15 @@ a.item-title:hover { text-decoration-color: currentColor; }
   .lanes .lane-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
-@media (max-width: 560px) {
-  .site-icon { width: 48px; height: 48px; border-radius: 13px; }
-  .organato-title { font-size: 21px; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
-}
-
-@media (forced-colors: active) {
-  .site-icon, .sheet { border: 1px solid CanvasText; }
-  .action-link { border: 1px solid ButtonText; }
 }
 
 :root[data-tone="custom"] { --air: color-mix(in srgb, var(--custom-seed) 18%, white); --air-deep: color-mix(in srgb, var(--custom-seed) 30%, white); --card: #fff; --ink: #17202a; --muted: #46515e; --accent: oklch(from var(--custom-seed) min(l, .48) min(c, .18) h); }
 :root[data-scheme="dark"][data-tone="custom"] { --air: color-mix(in srgb, var(--custom-seed) 12%, #111318); --air-deep: color-mix(in srgb, var(--custom-seed) 20%, #171a20); --card: color-mix(in srgb, var(--custom-seed) 14%, #272b33); --ink: #f1f3f6; --muted: #bcc3ce; --accent: oklch(from var(--custom-seed) max(l, .78) min(c, .15) h); }
 
-.site { position: relative; }
 .site-remove { position: absolute; top: 4px; right: 5px; width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 50%; color: var(--ink); background: var(--raised); cursor: pointer; opacity: 0; font: inherit; }
 .site:hover .site-remove, .site:focus-within .site-remove { opacity: 1; }
-.site-remove:focus-visible, .shortcut-feedback button:focus-visible, .shortcut-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .shortcut-feedback { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; min-height: 36px; margin-top: 4px; font-size: 12px; color: var(--muted); }
 .shortcut-feedback:has(#shortcut-status:empty):not(:has(button:not([hidden]))) { min-height: 0; margin: 0; }
 #shortcut-status { min-width: 0; }
@@ -410,9 +371,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
 .shortcut-menu { position: fixed; z-index: 100; padding: 5px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--raised); box-shadow: 0 5px 25px #0002; }
 .shortcut-menu button { display: block; padding: 10px 14px; border: 0; border-radius: 5px; color: inherit; background: transparent; font: inherit; cursor: pointer; }
 .shortcut-menu button:hover { background: var(--hover); }
-@media (hover: none) { .site-remove { opacity: 1; } }
-
-.sites { padding-block: 7px; }
 
 .site-add-button { width: 100%; border: 0; background: transparent; cursor: pointer; anchor-name: --shortcut-add; }
 .site-add .site-icon { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 68%, transparent); color: var(--ink); font-size: 25px; font-weight: 400; }
@@ -440,8 +398,7 @@ a.item-title:hover { text-decoration-color: currentColor; }
 /* Below 872px the nine tiles need a second row (48px margins, 88px tracks and 4px gaps). */
 @media (560px < width < 872px) { .sky { --shortcuts-height: 231px; } }
 @media (max-width: 560px) {
-  .sites { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .sites { grid-auto-rows: 76px; row-gap: 4px; }
+  .sites { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 76px; row-gap: 4px; }
   .site { min-height: 0; }
   .site-icon { width: 36px; height: 36px; border-radius: 10px; }
   .site-link { gap: 4px; padding-block: 3px 1px; }
@@ -449,13 +406,9 @@ a.item-title:hover { text-decoration-color: currentColor; }
   .sites > .site-add:only-child { grid-column: 1 / -1; justify-self: center; }
   .sky { --sky-top: 56px; --date-gap: 14px; --date-lines: 2; --shortcuts-height: 236px; }
   .organato-head { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .organato-title { font-size: 21px; }
   .agenda-actions .refresh { padding-left: 0; }
 }
-#refresh:disabled { opacity: .5; cursor: default; }
-
-/* ------------------------------------------------------------ Organato off */
-
-/* The date keeps its position when the optional agenda is turned off. */
 
 /* ---------------------------------------------------------- theme artwork */
 /* Applied AI artwork sits behind everything in an inert, sandboxed frame, over
@@ -477,7 +430,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
 :root[data-artwork="on"] .today { text-shadow: 0 1px 14px color-mix(in srgb, var(--canvas) 80%, transparent); }
 :root[data-artwork="on"] .site:not(.placeholder) .site-name { padding-inline: 4px; border-radius: 4px; background: var(--raised); }
 :root[data-artwork="on"] .site-add .site-icon { background: var(--raised); }
-@media (forced-colors: active) { .theme-image, .theme-artwork, .theme-first-frame, :root[data-artwork="on"] body::before { display: none; } }
 
 /* ---------------------------------------------------------------- experiments
    Everything below applies only when Settings > Experiments turns it on: the
@@ -516,7 +468,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
   pointer-events: none;
   background:
     repeating-radial-gradient(ellipse 125% 72% at 34% 130%, transparent 0 25.5px, var(--isobar) 26.5px 27.5px, transparent 28.5px);
-  -webkit-mask-image: radial-gradient(ellipse 95% 66% at 38% 100%, #000 25%, transparent 78%);
   mask-image: radial-gradient(ellipse 95% 66% at 38% 100%, #000 25%, transparent 78%);
 }
 :root[data-composer="on"] .sky {
@@ -528,10 +479,10 @@ a.item-title:hover { text-decoration-color: currentColor; }
 :root[data-composer="on"] .sky:has(+ .sheet:not([hidden])) { min-height: 0; }
 :root[data-composer="on"] .sites-nav { display: none; }
 
-:root[data-layout-pending] :is(.sky, .sheet) { visibility: hidden; }
+:root[data-layout-pending] :is(.sky, .sheet), .composer-status:empty { visibility: hidden; }
 
-/* The date stays the page's heading for assistive tech but leaves the view. */
-:root[data-composer="on"] .today {
+/* The date and the settings label stay for assistive tech but leave the view. */
+:root[data-composer="on"] :is(.today, .settings-link span), .composer-suggestion-count {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -550,23 +501,11 @@ a.item-title:hover { text-decoration-color: currentColor; }
   background: transparent;
   color: var(--muted);
 }
-:root[data-composer="on"] .settings-link span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 :root[data-composer="on"] .settings-link:hover { color: var(--ink); background: var(--hover); }
 
 .composer { width: min(620px, 100%); margin: 0 auto; text-align: left; }
 
-:root:not([data-composer="on"]) .composer-box {
-  display: flex;
-  align-items: center;
-  padding: 8px 9px 8px 16px;
-}
+:root:not([data-composer="on"]) .composer-box { display: flex; align-items: center; padding: 8px 9px 8px 16px; }
 
 :root:not([data-composer="on"]) .composer-input { flex: 1; min-width: 0; }
 
@@ -575,6 +514,7 @@ a.item-title:hover { text-decoration-color: currentColor; }
   display: grid;
   gap: 10px;
   padding: 15px 10px 10px 16px;
+  position: relative;
   border-radius: 16px;
   background: var(--raised);
   border: 1px solid var(--line);
@@ -644,8 +584,7 @@ a.item-title:hover { text-decoration-color: currentColor; }
   font-weight: 550;
   cursor: pointer;
 }
-.composer-modes button:hover { color: var(--ink); }
-.composer-modes button[aria-checked="true"] { color: var(--ink); }
+.composer-modes button:is(:hover, [aria-checked="true"]) { color: var(--ink); }
 .composer-modes button[data-mode="ask"][aria-checked="true"] { color: var(--accent); }
 .composer-modes button:focus-visible { outline-offset: 1px; border-radius: 7px; }
 
@@ -684,11 +623,9 @@ a.item-title:hover { text-decoration-color: currentColor; }
 
 .composer-status { min-height: 20px; margin: 8px 6px 0; color: var(--muted); font-size: 12.5px; text-align: center; }
 .composer-status[data-state="error"] { color: var(--danger); }
-.composer-status:empty { visibility: hidden; }
 
-/* Raise the header above the Organato sheet while suggestions are open. */
-.composer-box { position: relative; }
-/* The glass filter contains the dropdown in the form’s stacking context. */
+/* Raise the header above the Organato sheet while suggestions are open. The
+   glass filter contains the dropdown in the form’s stacking context. */
 .composer-box:has(.composer-suggestions:not([hidden])) { z-index: 2; }
 .sky:has(.composer-suggestions:not([hidden])) { position: relative; z-index: 3; }
 .composer-suggestions {
@@ -714,16 +651,11 @@ a.item-title:hover { text-decoration-color: currentColor; }
 .suggestion:hover { background: var(--hover); }
 .suggestion[aria-selected="true"] { background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .suggestion-icon { display: grid; place-items: center; flex: none; width: 16px; height: 16px; color: var(--muted); }
-.suggestion-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.suggestion-icon svg { width: 16px; height: 16px; stroke-width: 1.6; }
 .suggestion-icon img { width: 16px; height: 16px; border-radius: 4px; }
 .suggestion-title, .suggestion-detail { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .suggestion-title { flex: 0 1 auto; }
 .suggestion-detail { flex: 1 2 0; color: var(--muted); font-size: 13px; }
-.composer-suggestion-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (forced-colors: active) {
-  .suggestion[aria-selected="true"] { color: HighlightText; background: Highlight; forced-color-adjust: none; }
-  .suggestion[aria-selected="true"] :is(.suggestion-icon, .suggestion-detail) { color: inherit; }
-}
 
 /* Shortcuts: small, unboxed glyphs under the input. */
 .composer-sites {
@@ -757,6 +689,7 @@ a.item-title:hover { text-decoration-color: currentColor; }
 .composer-sites li:is(:hover, :focus-within) .site-remove { opacity: 1; pointer-events: auto; }
 .composer-sites .site-remove:focus-visible { outline-offset: 0; }
 @media (hover: none) {
+  .site-remove { opacity: 1; }
   .composer-sites { gap: 12px; }
   .composer-sites .site-remove { pointer-events: auto; }
 }
@@ -766,9 +699,8 @@ a.item-title:hover { text-decoration-color: currentColor; }
 
 /* Recent chats: one quiet line each, title then a muted trace of the reply. */
 .recent-chats { width: min(440px, 100%); margin: 0 auto 14px; }
-.recent-chats-title { margin: 0 0 4px; padding-inline: 10px; color: var(--muted); font-size: 12px; font-weight: 500; text-align: left; }
+.recent-chats-title { flex: 1 1 auto; margin: 0 0 4px; padding-inline: 10px; color: var(--muted); font-size: 12px; font-weight: 500; text-align: left; }
 .recent-chats-head { display: flex; align-items: baseline; gap: 4px; }
-.recent-chats-head .recent-chats-title { flex: 1 1 auto; }
 .recent-chats-action { padding: 3px 8px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 12px; }
 .recent-chats-action:hover { background: var(--hover); color: var(--ink); }
 .recent-chats-action[data-confirm="true"] { color: var(--danger); }
@@ -807,27 +739,16 @@ a.item-title:hover { text-decoration-color: currentColor; }
 :root[data-glass="glass"] :is(.composer-box, .settings-link, .sheet) {
   background: color-mix(in srgb, var(--raised) var(--glass-opacity, 66%), transparent);
   backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
 }
 :root[data-glass="glass"] .composer-box { border-color: color-mix(in srgb, var(--ink) 12%, transparent); }
-:root[data-glass="glass"][data-composer="on"] .settings-link { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+:root[data-glass="glass"][data-composer="on"] .settings-link { background: transparent; backdrop-filter: none; }
 
 @media (max-width: 560px) {
   :root[data-composer="on"] .sky { width: calc(100vw - 32px); padding-top: clamp(64px, 24vh, 200px); }
   .composer-box { padding: 13px 8px 8px 14px; border-radius: 14px; }
   .composer-modes button { padding: 0 9px; }
-  .composer-style { display: none; }
-  .recent-chat-preview { display: none; }
+  .composer-style, .recent-chat-preview { display: none; }
   .recent-chat-title { max-width: none; flex: 1 1 auto; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .composer-thumb, .composer-box, .composer-send { transition: none; }
-}
-@media (forced-colors: active) {
-  :root[data-composer="on"] body::after { display: none; }
-  .composer-thumb { background: Highlight; }
-  .composer-modes button[aria-checked="true"] { color: HighlightText; }
-  .composer-box { border: 1px solid CanvasText; }
 }
 
 /* Personality looks. Each preset changes the shape and type of the box; the
@@ -883,19 +804,8 @@ a.item-title:hover { text-decoration-color: currentColor; }
 
 /* Theme artwork keeps the page background to itself. */
 :root[data-artwork="on"][data-personality] body { background-image: none; }
-@media (forced-colors: active) {
-  :root[data-personality] body, :root[data-personality] .composer-input { background-image: none; }
 
-  :root[data-personality="direct"] .composer-box { box-shadow: none; }
-}
-
-.composer-box:has(.composer-input:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-@media (forced-colors: active) {
-  .composer-box:has(.composer-input:focus-visible) { outline-color: Highlight; }
-}
+.composer-box:has(.composer-input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 /* ------------------------------------------------------------- Breezer looks
    Chosen in Settings > Appearance > Theme. panel-theme.js marks
@@ -1019,7 +929,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
 /* The sheet is a pane the art glows through, so a look still reads below it. */
 :root[data-look] .sheet {
   background: color-mix(in srgb, var(--sheet) 80%, transparent);
-  -webkit-backdrop-filter: blur(6px) saturate(1.1);
   backdrop-filter: blur(6px) saturate(1.1);
 }
 /* The art: body::before holds far lights, body::after the field. Both replace
@@ -1032,7 +941,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
   z-index: 0;
   pointer-events: none;
   background: none;
-  -webkit-mask-image: none;
   mask-image: none;
 }
 
@@ -1042,8 +950,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
   background:
     radial-gradient(ellipse 30% 8% at 50% 67%, var(--look-glow), transparent 72%),
     radial-gradient(circle, var(--look-dot) 0 .8px, transparent 1.25px) 0 0 / 4px 4px;
-  -webkit-mask-image: radial-gradient(ellipse 150% 108% at 50% 132%, transparent 56%, #000 60%, rgb(0 0 0 / .4) 63%, transparent 70%), radial-gradient(ellipse 46% 60% at 50% 66%, #000 16%, rgb(0 0 0 / .2) 100%);
-  -webkit-mask-composite: source-in;
   mask-image: radial-gradient(ellipse 150% 108% at 50% 132%, transparent 56%, #000 60%, rgb(0 0 0 / .4) 63%, transparent 70%), radial-gradient(ellipse 46% 60% at 50% 66%, #000 16%, rgb(0 0 0 / .2) 100%);
   mask-composite: intersect;
 }
@@ -1067,7 +973,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
   background:
     radial-gradient(circle, var(--look-dot) 0 .75px, transparent 1.2px) 0 0 / 4px 4px,
     radial-gradient(ellipse 60% 40% at 18% 96%, var(--look-glow), transparent 72%);
-  -webkit-mask-image: linear-gradient(158deg, transparent 6%, rgb(0 0 0 / .9) 17%, rgb(0 0 0 / .25) 28%, transparent 38%, transparent 55%, rgb(0 0 0 / .55) 68%, #000 80%, rgb(0 0 0 / .4) 92%);
   mask-image: linear-gradient(158deg, transparent 6%, rgb(0 0 0 / .9) 17%, rgb(0 0 0 / .25) 28%, transparent 38%, transparent 55%, rgb(0 0 0 / .55) 68%, #000 80%, rgb(0 0 0 / .4) 92%);
 }
 :root[data-look="plum"][data-scheme="light"]:not([data-artwork="on"]) body::before { opacity: .4; }
@@ -1080,7 +985,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
 :root[data-look="sage"]:not([data-composer="on"]) .settings-link {
   background-color: var(--raised);
   border-color: var(--look-pane-edge);
-  -webkit-backdrop-filter: blur(22px) saturate(1.25);
   backdrop-filter: blur(22px) saturate(1.25);
 }
 :root[data-look="sage"] .sheet { border: 1px solid var(--look-pane-edge); }
@@ -1105,12 +1009,10 @@ a.item-title:hover { text-decoration-color: currentColor; }
    off the upper right and, more faintly, from the lower left. */
 :root[data-look="fathom"]:not([data-artwork="on"]) body::after {
   background: repeating-radial-gradient(ellipse 120% 100% at 98% -16%, transparent 0 25px, var(--look-line) 26px, transparent 27.5px);
-  -webkit-mask-image: radial-gradient(ellipse 62% 74% at 98% -16%, #000 30%, rgb(0 0 0 / .5) 62%, transparent 92%);
   mask-image: radial-gradient(ellipse 62% 74% at 98% -16%, #000 30%, rgb(0 0 0 / .5) 62%, transparent 92%);
 }
 :root[data-look="fathom"]:not([data-artwork="on"]) body::before {
   background: repeating-radial-gradient(circle at -4% 112%, transparent 0 33px, var(--look-line-far) 34px, transparent 35.5px);
-  -webkit-mask-image: radial-gradient(circle at -4% 112%, #000 20%, transparent 60%);
   mask-image: radial-gradient(circle at -4% 112%, #000 20%, transparent 60%);
 }
 
@@ -1151,7 +1053,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
   filter: var(--moon-dots-filter);
   mix-blend-mode: var(--moon-dots-blend);
   opacity: var(--moon-dots-opacity);
-  -webkit-mask-image: radial-gradient(circle at 34% 32%, transparent 30%, #000 44%);
   mask-image: radial-gradient(circle at 34% 32%, transparent 30%, #000 44%);
 }
 @media (max-width: 1240px) {
@@ -1166,7 +1067,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
    right of the page, over a low glow. */
 :root[data-look="vesper"]:not([data-artwork="on"]) body::after {
   background: repeating-linear-gradient(-28deg, transparent 0, var(--look-slat) 7px 22px, transparent 29px 46px);
-  -webkit-mask-image: radial-gradient(ellipse 40% 52% at 76% 26%, #000 10%, rgb(0 0 0 / .45) 55%, transparent 78%);
   mask-image: radial-gradient(ellipse 40% 52% at 76% 26%, #000 10%, rgb(0 0 0 / .45) 55%, transparent 78%);
 }
 :root[data-look="vesper"]:not([data-artwork="on"]) body::before {
@@ -1178,8 +1078,7 @@ a.item-title:hover { text-decoration-color: currentColor; }
 /* The experimental Home, tuned per look: the box takes the look's surface and
    the send button turns round. Personality shapes still win over these. */
 :root:where([data-look])[data-composer="on"] .composer-box { border-radius: 20px; }
-:root:where([data-look]) .composer-send { border-radius: 999px; }
-:root:where([data-look]) :is(.composer-modes, .composer-thumb, .composer-modes button) { border-radius: 999px; }
+:root:where([data-look]) .composer-send, :root:where([data-look]) :is(.composer-modes, .composer-thumb, .composer-modes button) { border-radius: 999px; }
 :root[data-look][data-composer="on"] .composer-box { border-color: color-mix(in srgb, var(--ink) 9%, transparent); }
 :root[data-look] .composer-input::placeholder { opacity: 1; }
 :root[data-look="charcoal"][data-scheme="dark"][data-composer="on"] {
@@ -1187,7 +1086,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
 }
 :root[data-look="plum"][data-composer="on"] .composer-box {
   background: color-mix(in srgb, var(--raised) 82%, transparent);
-  -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
 }
 :root[data-look="plum"][data-scheme="dark"][data-composer="on"] {
@@ -1210,7 +1108,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
 :root[data-look="lune"][data-composer="on"] .composer-box {
   background: color-mix(in srgb, var(--raised) 80%, transparent);
   border-color: color-mix(in srgb, var(--ink) 12%, transparent);
-  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
 }
 :root:where([data-look="lune"])[data-composer="on"] .composer-box { border-radius: 28px; }
@@ -1232,9 +1129,20 @@ a.item-title:hover { text-decoration-color: currentColor; }
 @media (prefers-reduced-transparency: reduce) {
   :root[data-look="sage"][data-scheme="light"] { --raised: #f2f5f3; --sheet: #f2f5f3; }
   :root[data-look="sage"][data-scheme="dark"] { --raised: #26312b; --sheet: #222c27; }
-  :root[data-look] :is(.composer-box, .settings-link, .sheet, .site-icon) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :root[data-look] :is(.composer-box, .settings-link, .sheet, .site-icon) { backdrop-filter: none; }
 }
+/* Forced colours: system colours, no art. */
 @media (forced-colors: active) {
   :root[data-look] body { background: Canvas; }
-  :root[data-look] body::before, :root[data-look] body::after { display: none; }
+  :root[data-look] body::before, :root[data-look] body::after, :root[data-composer="on"] body::after,
+  .theme-image, .theme-artwork, .theme-first-frame, :root[data-artwork="on"] body::before { display: none; }
+  .site-icon, .sheet, .composer-box { border: 1px solid CanvasText; }
+  .action-link { border: 1px solid ButtonText; }
+  .suggestion[aria-selected="true"] { color: HighlightText; background: Highlight; forced-color-adjust: none; }
+  .suggestion[aria-selected="true"] :is(.suggestion-icon, .suggestion-detail) { color: inherit; }
+  .composer-thumb { background: Highlight; }
+  .composer-modes button[aria-checked="true"] { color: HighlightText; }
+  :root[data-personality] body, :root[data-personality] .composer-input { background-image: none; }
+  :root[data-personality="direct"] .composer-box { box-shadow: none; }
+  .composer-box:has(.composer-input:focus-visible) { outline-color: Highlight; }
 }

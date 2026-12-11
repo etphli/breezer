@@ -1,17 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { mapURL } from '../../features/ai/extension/reply-widgets.js';
-
-let chromium;
-try { ({ chromium } = await import(process.env.BREEZER_PLAYWRIGHT_MODULE || 'playwright')); } catch {}
-const executablePath = process.env.BREEZER_TEST_BROWSER || (process.platform === 'darwin'
-  ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-  : undefined);
-const skip = !chromium ? 'Playwright is not installed' : (executablePath && !existsSync(executablePath)
-  ? `No browser at ${executablePath}`
-  : false);
+import { launch, skip } from './browser-test-utils.mjs';
 
 test('map bounds select the requested zoom at any latitude and stay centered', () => {
   const y = lat => Math.asinh(Math.tan(lat * Math.PI / 180));
@@ -37,7 +28,7 @@ test('map, image and search replies wait for a click and recover from failures',
   const files = Object.fromEntries(await Promise.all(['reply-widgets.js', 'assistant-search.js', 'storage-events.js', 'research-sources.js',
     'render-message.js', 'panel.css'].map(async name =>
     ['/' + name, await readFile(new URL('../../features/ai/extension/' + name, import.meta.url))])));
-  const browser = await chromium.launch({ executablePath, headless: true });
+  const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 340, height: 800 } });
   const external = [];

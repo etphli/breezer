@@ -219,6 +219,11 @@ function createOrganatoTransport(api) {
 const sameDocument = (shown, current) => {
   try { const a = new URL(shown), b = new URL(current); a.hash = b.hash = ''; return a.href === b.href; } catch { return false; }
 };
+// The extension page, without query or fragment, that a non-incognito port came from.
+const ownPage = (api, port) => {
+  if (!port.sender || port.sender.id !== api.runtime.id || port.sender.tab?.incognito) return undefined;
+  try { const url = new URL(port.sender.url); url.hash = ''; url.search = ''; return url.href; } catch { return undefined; }
+};
 const pageIdentity = value => {
   try { const url = new URL(value); if (!['http:', 'https:'].includes(url.protocol)) return undefined; url.hash = ''; return url.href; } catch { return undefined; }
 };
@@ -280,13 +285,9 @@ function createAskWarmer(api) {
   };
   api.runtime.onConnect.addListener(port => {
     if (port.name !== 'breezer-ask') return;
-    const { id, tab, frameId, documentLifecycle, url } = port.sender ?? {};
-    if (id !== api.runtime.id || frameId !== 0 || !Number.isInteger(tab?.id) || tab.incognito
-        || (documentLifecycle !== undefined && documentLifecycle !== 'active')) return;
-    let page;
-    try { page = new URL(url); } catch { return; }
-    page.hash = ''; page.search = '';
-    if (page.href !== api.runtime.getURL('newtab.html')) return;
+    const { tab, frameId, documentLifecycle } = port.sender ?? {};
+    if (frameId !== 0 || !Number.isInteger(tab?.id) || (documentLifecycle !== undefined && documentLifecycle !== 'active')
+        || ownPage(api, port) !== api.runtime.getURL('newtab.html')) return;
     let open = true;
     port.onMessage.addListener(message => {
       void (async () => {
@@ -349,12 +350,7 @@ export function installBackground(api) {
   const cacheOwner = {};
   installReleaseNotes(api);
   if (HAS_APP_UPDATER) api.runtime.onConnect.addListener(port => {
-    if (port.name !== 'breezer-updates') return;
-    if (port.sender?.id !== api.runtime.id || port.sender?.tab?.incognito) return;
-    let url;
-    try { url = new URL(port.sender.url); } catch { return; }
-    url.hash = ''; url.search = '';
-    if (url.href !== api.runtime.getURL('workspace.html')) return;
+    if (port.name !== 'breezer-updates' || ownPage(api, port) !== api.runtime.getURL('workspace.html')) return;
     const pending = new Map();
     let native = null, idleTimer, closed = false, candidate = false, installing = false;
     const release = () => {
@@ -403,11 +399,9 @@ export function installBackground(api) {
   let newTabViewGeneration = 0;
   const serveOrganato = port => {
     if (!['breezer-newtab', 'breezer-organato-settings'].includes(port.name)) return;
-    if (port.sender?.id !== api.runtime.id || port.sender?.tab?.incognito) return;
-    let url; try { url = new URL(port.sender.url); url.hash = ''; url.search = ''; } catch { return; }
     const settings = port.name === 'breezer-organato-settings';
     if (settings && !HAS_NATIVE_HELPER) return;
-    if (url.href !== api.runtime.getURL(settings ? 'workspace.html' : 'newtab.html')) return;
+    if (ownPage(api, port) !== api.runtime.getURL(settings ? 'workspace.html' : 'newtab.html')) return;
     let closed = false, revision = 0, readerController;
     const ask = (type, values = {}, progress, timeoutMs = settings ? 90000 : 65000) => closed
       ? Promise.reject(new Error('Closed'))

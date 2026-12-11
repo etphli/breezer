@@ -1,12 +1,10 @@
 import { HAS_APP_UPDATER, PLATFORM } from './platform.js';
 import { RELEASE_VERSION } from './release-info.js';
-import { localStorageChanges } from './storage-events.js';
 import { parseRoute } from './workspace-store.js';
-import { normalizeExperiments } from './experiments.js';
+import { readExperiments, watchExperiments } from './experiment-preferences.js';
 
 const GITHUB_RELEASES = 'https://github.com/etphli/breezer/releases';
 const INSTALLER = 'Breezer-Windows-x64-Setup.exe';
-const EXPERIMENTS = 'breezerExperiments';
 
 function parts(version) {
   return typeof version === 'string' && /^(0|[1-9]\d{0,5})(\.(0|[1-9]\d{0,5})){2}$/.test(version)
@@ -154,11 +152,10 @@ function mountExperiments(api, sidebar) {
   const bridge = api.breezerPrivate;
   const canEdit = typeof bridge?.queryOmnibox === 'function' && typeof bridge?.openOmnibox === 'function';
   let followAddress, addressEnabled;
-  const render = value => {
-    const experiments = normalizeExperiments(value);
+  const render = experiments => {
     addressEnabled = canEdit && experiments.sidebarSearch;
     if (addressEnabled && !followAddress) {
-      void import('./newtab.js').then(({ installAddressSuggestions }) => {
+      void import('./address-suggestions.js').then(({ installAddressSuggestions }) => {
         followAddress ??= mountAddress(api, sidebar, installAddressSuggestions);
         row.hidden = !addressEnabled;
         followAddress(addressEnabled);
@@ -170,24 +167,19 @@ function mountExperiments(api, sidebar) {
     sidebar.toggleAttribute('data-glass', experiments.glass);
     sidebar.style.setProperty('--glass-opacity', `${experiments.glassOpacity}%`);
   };
-  const events = localStorageChanges(api);
   let changed = false;
-  const refresh = changes => {
-    if (!Object.hasOwn(changes, EXPERIMENTS)) return;
+  const stop = watchExperiments(api, next => {
     changed = true;
-    render(changes[EXPERIMENTS].newValue);
-  };
-  events?.addListener(refresh);
-  void api.storage.local.get(EXPERIMENTS).then(values => {
-    if (!changed) render(values[EXPERIMENTS]);
-  }).catch(() => {});
+    render(next);
+  });
+  void readExperiments(api).then(initial => { if (!changed) render(initial); });
   const openExtensionsPage = () => void Promise.resolve(api.tabs.create({ url: 'chrome://extensions/' })).catch(() => {});
   sidebar.querySelector('#sidebar-extensions').addEventListener('click', () => {
     if (typeof api.breezerPrivate.showExtensionsMenu !== 'function') { openExtensionsPage(); return; }
     // The menu is unavailable while its toolbar button is turned off.
     api.breezerPrivate.showExtensionsMenu(() => { if (api.runtime.lastError) openExtensionsPage(); });
   });
-  addEventListener('pagehide', () => events?.removeListener(refresh), { once: true });
+  addEventListener('pagehide', stop, { once: true });
 }
 
 async function checkWindowsUpdate(container) {
@@ -378,7 +370,7 @@ function mountSidebarChrome() {
     ready.disconnect();
     document.removeEventListener('visibilitychange', check);
     if (HAS_APP_UPDATER && typeof api.runtime.connect === 'function') {
-      const { mountUpdates } = await import('./settings.js');
+      const { mountUpdates } = await import('./settings-controls.js');
       mountUpdates(api, { sidebar: true });
     } else if (PLATFORM === 'windows') {
       await checkWindowsUpdate(update);

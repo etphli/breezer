@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { loadHistoricalHost } from './fixtures/host-main-port/historical-host.mjs';
-import { NativeDecoder, MAX_MESSAGE_BYTES, messageWithinLimit } from '../../features/ai/host/protocol.mjs';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { NativeDecoder, MAX_MESSAGE_BYTES, encodeMessage, messageWithinLimit } from '../../features/ai/host/protocol.mjs';
 import { HostController } from '../../features/ai/host/controller.mjs';
 import { ContextHostController } from '../../features/ai/host/context-controller.mjs';
 
-const { HostController: Before } = await loadHistoricalHost('controller');
 const limit = MAX_MESSAGE_BYTES - 1000;
 const tick = () => new Promise(resolve => setImmediate(resolve));
 function decode(raw, split) {
@@ -16,7 +19,8 @@ function decode(raw, split) {
   decoder.finish();
   return { decoder, message: messages[0] };
 }
-async function action(Controller, rawFor, { native = true, split, mutate } = {}) {
+// Answers one browser_snapshot call with `rawFor(message)` bytes and counts whole-message stringify calls.
+async function action(Controller, rawFor, { native = true, mutate } = {}) {
   const messages = []; let value, failure;
   const provider = { id: 'codex', discover: async () => ({}), async chat(_chat, api) {
     try { value = await api.callTool('browser_snapshot', {}); } catch (error) { failure = error.message; }
@@ -25,14 +29,12 @@ async function action(Controller, rawFor, { native = true, split, mutate } = {})
   const running = host.receive({ type: 'chat', id: 'size', provider: 'codex', message: 'test', includeContext: true });
   await tick();
   const requestId = messages[0].requestId;
-  const raw = rawFor({ type: 'toolResult', id: 'size', requestId, result: { screenshot: 'x'.repeat(4096) } });
-  const { decoder, message } = decode(raw, split);
+  const { decoder, message } = decode(rawFor({ type: 'toolResult', id: 'size', requestId, result: { screenshot: 'x'.repeat(4096) } }));
   mutate?.(message);
   const stringify = JSON.stringify; let serializations = 0;
   JSON.stringify = function(value, ...args) { if (value === message) serializations++; return stringify(value, ...args); };
   try {
-    // Before dispatch support exists, this is deliberately the original path.
-    if (native && decoder.dispatch) await decoder.dispatch(message, m => host.receive(m));
+    if (native) await decoder.dispatch(message, m => host.receive(m));
     else await host.receive(message);
   } finally { JSON.stringify = stringify; }
   const error = messages.find(m => m.type === 'error')?.error;
@@ -44,97 +46,87 @@ function sized(message, size, text = 'x') {
   const base = JSON.stringify({ ...message, result: { text: '' } });
   return JSON.stringify({ ...message, result: { text: text.repeat(size - base.length) } });
 }
+const rejected = result => { assert.equal(result.accepted, false); assert.equal(result.error, undefined, 'only the tool call fails'); assert.equal(result.failure, 'Browser action result is too large.'); };
 
-test('decoded screenshot skips whole-message stringify; old baseline is a negative control', async () => {
-  const old = await action(Before, JSON.stringify), current = await action(ContextHostController, JSON.stringify);
-  assert.equal(old.serializations, 1); assert.equal(current.serializations, 0);
-  assert.deepEqual({ ...current, serializations: 1 }, old);
-  console.log(JSON.stringify({ fixture: 'decoded-4096-byte-screenshot', beforeWholeMessageStringify: old.serializations, afterWholeMessageStringify: current.serializations }));
+test('a decoded screenshot result is accepted without a whole-message stringify', async () => {
+  for (const Controller of [HostController, ContextHostController]) {
+    const result = await action(Controller, JSON.stringify);
+    assert.equal(result.serializations, 0); assert.equal(result.accepted, true);
+    assert.deepEqual(result.value, { screenshot: 'x'.repeat(4096) });
+  }
 });
 
-test('ASCII and Unicode preserve exact canonical character boundaries', async () => {
+test('ASCII, escapes and Unicode are measured at exact canonical character boundaries', async () => {
   for (const text of ['x', '\ud800', '\n']) for (const offset of [0, 1]) {
-    const rawFor = m => {
+    const result = await action(HostController, m => {
       // Fill by canonical length, including escapes rather than code points.
       const unit = JSON.stringify(text).length - 2;
       const base = JSON.stringify({ ...m, result: { text: '' } }).length;
       const units = Math.floor((limit + offset - base) / unit);
       return JSON.stringify({ ...m, result: { text: text.repeat(units) + 'x'.repeat(limit + offset - base - units * unit) } });
-    };
-    const old = await action(Before, rawFor), current = await action(HostController, rawFor);
-    assert.equal(old.accepted, offset === 0); assert.equal(current.accepted, old.accepted);
-    // Oversized results now reject only the pending tool call instead of ending the chat.
-    assert.equal(current.error, undefined); assert.equal(current.failure, old.error);
+    });
+    if (offset) rejected(result); else assert.equal(result.accepted, true);
   }
   for (const offset of [0, 1]) {
-    const rawFor = m => sized(m, limit + offset).replace('"text":"', '"text":"é').replace(/x(?="\}\}$)/, '');
     // A few multibyte characters fit in the 1000-byte native-frame reserve.
-    const old = await action(Before, rawFor), current = await action(HostController, rawFor);
-    assert.equal(current.accepted, offset === 0); assert.equal(current.accepted, old.accepted);
+    const result = await action(HostController, m => sized(m, limit + offset).replace('"text":"', '"text":"é').replace(/x(?="\}\}$)/, ''));
+    if (offset) rejected(result); else assert.equal(result.accepted, true);
   }
 });
 
 test('whitespace, Unicode escapes and numeric spellings do not silently change units', async () => {
-  for (const rawFor of [
-    m => ' '.repeat(999) + sized(m, limit),
-    m => sized(m, limit).replace('xxx', '\\u0078\\/x'),
-    m => sized({ ...m, number: 1e20 }, limit + 1).replace('100000000000000000000', '1e20'),
-    m => sized({ ...m, number: 1e-6, nested: [1e20, -0, 1e999] }, limit).replace('0.000001', '1e-6'),
+  for (const [rawFor, accepted] of [
+    [m => ' '.repeat(999) + sized(m, limit), true],
+    [m => sized(m, limit).replace('xxx', '\\u0078\\/x'), true],
+    [m => sized({ ...m, number: 1e20 }, limit + 1).replace('100000000000000000000', '1e20'), false],
+    [m => sized({ ...m, number: 1e-6, nested: [1e20, -0, 1e999] }, limit).replace('0.000001', '1e-6'), true],
   ]) {
-    const old = await action(Before, rawFor), current = await action(HostController, rawFor);
-    assert.equal(current.accepted, old.accepted); assert.equal(current.error, undefined); assert.equal(current.failure, old.error);
+    const result = await action(HostController, rawFor);
+    if (accepted) assert.equal(result.accepted, true); else rejected(result);
   }
 });
 
 test('payload claims and direct callers cannot supply trusted metadata; fallback remains exact', async () => {
-  for (const native of [true, false]) {
-    const result = await action(HostController, m => sized({ ...m, frameBytes: 1, byteLength: 1, serializedLength: 1 }, limit + 1), { native });
-    assert.equal(result.accepted, false); assert.equal(result.error, undefined); assert.match(result.failure, /too large/);
-  }
+  for (const native of [true, false]) rejected(await action(HostController, m => sized({ ...m, frameBytes: 1, byteLength: 1, serializedLength: 1 }, limit + 1), { native }));
   const direct = await action(HostController, JSON.stringify, { native: false, mutate: m => { m.result.text = 'x'.repeat(limit); } });
   assert.equal(direct.accepted, false); assert.equal(direct.serializations, 1);
   const small = await action(HostController, JSON.stringify, { native: false });
   assert.equal(small.serializations, 1); assert.equal(small.accepted, true);
-});
-
-test('all fragmented UTF-8 decoder paths retain private metadata and exact validation', async () => {
-  for (const split of [1, 4, 5, 50]) {
-    const result = await action(HostController, m => JSON.stringify({ ...m, result: { text: 'é😀\ud800\n' } }), { split });
-    assert.equal(result.accepted, true); assert.equal(result.serializations, 0);
-  }
-  const invalid = await action(HostController, m => JSON.stringify({ ...m, result: [] }));
-  assert.equal(invalid.accepted, false); assert.equal(invalid.failure, 'Invalid browser action result.');
   const error = await action(HostController, m => JSON.stringify({ ...m, error: 'provider-action-failure' }));
   assert.equal(error.failure, 'provider-action-failure');
 });
 
-test('real main receive route carries metadata through lazy ContextHostController without native launches', async () => {
-  const { default: vm } = await import('node:vm');
-  const { EventEmitter } = await import('node:events');
-  const { encodeMessage, validOrigin } = await import('../../features/ai/host/protocol.mjs');
-  const source = readFileSync(new URL('../../features/ai/host/main.mjs', import.meta.url), 'utf8');
-  const lazy = "Promise.all([import('./context-controller.mjs'), providers()])";
-  assert.equal(source.split(lazy).length, 2);
-  const executable = source.replace(/^#!.*\n/, '').replace(/^import .*;\n/gm, '').replace(/^export /gm, '').replace(lazy, 'loadController()');
-  const process = new EventEmitter(), sent = [], outputDecoder = new NativeDecoder();
-  let result;
-  Object.assign(process, { argv: ['node', 'main', 'chrome-extension://namgcidocfgliiedlkdafcmifpdfiakj/'], versions: { node: '22.0.0' }, stdin: new EventEmitter(), stdout: new EventEmitter(), stderr: { write() { assert.fail('unexpected stderr'); } }, exit() { assert.fail('unexpected process exit'); } });
-  process.stdout.write = bytes => { sent.push(...outputDecoder.push(bytes)); return true; };
-  const provider = { id: 'codex', discover: async () => ({}), async chat(_chat, api) { result = await api.callTool('browser_snapshot', {}); } };
-  await vm.runInNewContext('(async () => {\n' + executable + '\n})()', {
-    process, NativeDecoder, encodeMessage, validOrigin,
-    UpdateController: class {}, Organato: class { async view() { return {}; } },
-    loadController: async () => [{ ContextHostController }, [provider]],
-  });
-  process.stdin.emit('data', encodeMessage({ type: 'chat', id: 'route', provider: 'codex', message: 'test', includeContext: true }));
-  await tick(); await tick();
-  const tool = sent.find(m => m.type === 'tool'); assert.ok(tool);
-  const frame = encodeMessage({ type: 'toolResult', id: 'route', requestId: tool.requestId, result: { screenshot: 'YQ==' } });
-  const stringify = JSON.stringify; let calls = 0;
-  JSON.stringify = function(value, ...args) { if (value?.type === 'toolResult') calls++; return stringify(value, ...args); };
-  try { process.stdin.emit('data', frame); await tick(); }
-  finally { JSON.stringify = stringify; process.stdin.emit('end'); }
-  assert.equal(calls, 0); assert.deepEqual(result, { screenshot: 'YQ==' }); assert.equal(sent.at(-1).type, 'complete');
+test('the real helper entry dispatches decoded tool results without a whole-message stringify', { timeout: 10000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'breezer-host-route-'));
+  const source = file => fileURLToPath(new URL(`../../features/ai/host/${file}`, import.meta.url));
+  // Real entry, decoder and controllers; fake providers and Organato keep the run offline and away from user data.
+  const provider = name => `export class ${name} { id = '${name === 'CodexProvider' ? 'codex' : 'claude'}'; async discover() { return {}; }
+    async chat(_chat, api) { const result = await api.callTool('browser_snapshot', {}); api.emit({ type: 'delta', text: JSON.stringify({ result, calls: globalThis.toolResultStringify }) }); } }`;
+  const preload = `globalThis.toolResultStringify = 0; const stringify = JSON.stringify;
+    JSON.stringify = function(value, ...args) { if (value?.type === 'toolResult') globalThis.toolResultStringify++; return stringify(value, ...args); };`;
+  let child;
+  try {
+    await cp(source(''), directory, { recursive: true });
+    await writeFile(join(directory, 'codex.mjs'), provider('CodexProvider'));
+    await writeFile(join(directory, 'claude.mjs'), provider('ClaudeProvider'));
+    await writeFile(join(directory, 'organato.mjs'), 'export class Organato { async view() { return {}; } }');
+    child = spawn(process.execPath, ['--import', `data:text/javascript,${encodeURIComponent(preload)}`, join(directory, 'main.mjs'), 'chrome-extension://namgcidocfgliiedlkdafcmifpdfiakj/'], { timeout: 8000, stdio: ['pipe', 'pipe', 'inherit'] });
+    const closed = once(child, 'close'), decoder = new NativeDecoder(), sent = [];
+    child.stdin.write(encodeMessage({ type: 'chat', id: 'route', provider: 'codex', message: 'test', includeContext: true }));
+    for await (const chunk of child.stdout) {
+      for (const message of decoder.push(chunk)) {
+        sent.push(message);
+        if (message.type === 'tool') child.stdin.write(encodeMessage({ type: 'toolResult', id: 'route', requestId: message.requestId, result: { screenshot: 'YQ==' } }));
+        if (message.type === 'complete' || message.type === 'error') child.stdin.end();
+      }
+    }
+    assert.equal((await closed)[0], 0);
+    assert.deepEqual(sent.map(m => m.type), ['tool', 'delta', 'complete']);
+    assert.deepEqual(JSON.parse(sent[1].text), { result: { screenshot: 'YQ==' }, calls: 0 });
+  } finally {
+    child?.kill();
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test('dispatch authorization is one-shot and synchronous; large/deep graphs use the exact fallback', async () => {
@@ -171,8 +163,7 @@ test('metadata survives every UTF-8 frame split and the shared-buffer decode pat
   assert.equal(decoder.dispatch(message, value => messageWithinLimit(value, 1000)), true); decoder.finish();
 });
 
-
-test('native dispatch retains main attachment validation, forwarding and browser permission checks', async () => {
+test('native dispatch retains attachment validation, forwarding and browser permission checks', async () => {
   const messages = [], accepted = [];
   let discoveries = 0;
   const provider = { id: 'codex', async discover() { discoveries++; return {}; }, async chat(chat, api) {

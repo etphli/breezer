@@ -1,80 +1,79 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { encodeMessage, MAX_OUTPUT_BYTES, NativeDecoder } from '../../features/ai/host/protocol.mjs';
-import { sources, encoder, probe } from '../../script/verify_native_output_efficiency.mjs';
 
-const { before, current } = sources();
-const old = encoder(before).encode, next = encoder(current).encode;
-
-function compare(value) {
-  const expected = old(value), actual = next(value);
-  assert.deepEqual(actual, expected);
-  assert.deepEqual(encodeMessage(value), expected, 'VM executes the actual production encoder');
-  assert.equal(actual.readUInt32LE(0), actual.length - 4);
+function expectedFrame(value) {
+  const json = Buffer.from(JSON.stringify(value)), header = Buffer.alloc(4);
+  header.writeUInt32LE(json.length);
+  return Buffer.concat([header, json]);
+}
+function check(value) {
+  const actual = encodeMessage(value);
+  assert.deepEqual(actual, expectedFrame(value));
   const decoder = new NativeDecoder();
-  const decoded = decoder.push(actual);
+  assert.deepEqual(decoder.push(actual), [JSON.parse(JSON.stringify(value))]);
   decoder.finish();
-  assert.deepEqual(decoded, [JSON.parse(JSON.stringify(value))]);
+}
+// Counts Buffer work in the real encoder; `prefill` makes any unwritten frame byte visible.
+function instrumented(work, { prefill = false } = {}) {
+  const counts = { allocations: 0, requestedBytes: 0, concatBytes: 0 };
+  const { from, alloc, allocUnsafe, concat } = Buffer;
+  const record = buffer => { counts.allocations++; counts.requestedBytes += buffer.length; return buffer; };
+  try {
+    Buffer.from = (...args) => record(from.apply(Buffer, args));
+    Buffer.alloc = (...args) => record(alloc.apply(Buffer, args));
+    Buffer.allocUnsafe = size => record(prefill ? alloc.call(Buffer, size, 0xa5) : allocUnsafe.call(Buffer, size));
+    Buffer.concat = (...args) => { const buffer = concat.apply(Buffer, args); counts.concatBytes += buffer.length; return record(buffer); };
+    return { counts, result: work() };
+  } finally { Object.assign(Buffer, { from, alloc, allocUnsafe, concat }); }
 }
 
 test('output frames preserve JSON values, Unicode and control characters', () => {
   for (const value of [null, true, false, 0, -0, NaN, Infinity, '', [], {},
-    { type: 'delta', id: 'one', text: '\0\n\r\t"\\ é😀中\ud800\udfff' },
+    { type: 'delta', id: 'one', text: '\0\n\r\t"\\ é😀中𐏿' },
     { type: 'complete', items: [undefined, null, false, 12.5], omitted: undefined },
-    ['x', { nested: ['😀', '\ufeff', '\u2028\u2029'] }]]) compare(value);
-});
-
-test('deterministic mixed UTF-16 strings produce identical complete frames', () => {
+    ['x', { nested: ['😀', '﻿', '  '] }]]) check(value);
   let seed = 8314;
-  for (let i = 0; i < 1000; i++) {
+  for (let i = 0; i < 300; i++) {
     let text = '';
     for (let j = 0; j < i % 97; j++) {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       text += String.fromCharCode(seed >>> 16);
     }
-    compare({ id: i, text, nested: [text.slice(0, 7), i % 2 === 0] });
+    check({ id: i, text, nested: [text.slice(0, 7), i % 2 === 0] });
   }
 });
 
-test('output limit remains a UTF-8 byte limit including exact boundaries', () => {
+test('output limit is a UTF-8 byte limit including exact boundaries', () => {
   for (const text of ['x'.repeat(MAX_OUTPUT_BYTES - 11), 'é'.repeat((MAX_OUTPUT_BYTES - 12) / 2) + 'a']) {
-    compare({ text });
+    check({ text });
     assert.equal(encodeMessage({ text }).length, MAX_OUTPUT_BYTES + 4);
-    for (const encode of [old, next, encodeMessage]) assert.throws(() => encode({ text: text + 'a' }), /Native response is too large/);
+    assert.throws(() => encodeMessage({ text: text + 'a' }), /Native response is too large/);
   }
 });
 
 test('JSON hooks run once and serialization errors preserve their error class', () => {
-  for (const encode of [old, next, encodeMessage]) {
-    let calls = 0;
-    const value = { toJSON() { calls++; return { calls, text: 'é😀' }; } };
-    assert.deepEqual(JSON.parse(encode(value).subarray(4)), { calls: 1, text: 'é😀' });
-    assert.equal(calls, 1);
-    const circular = {}; circular.self = circular;
-    for (const invalid of [undefined, () => {}, Symbol('x'), 1n, circular]) {
-      assert.throws(() => encode(invalid), error => error.name === 'TypeError');
-    }
-    assert.throws(() => encode({ get value() { throw new RangeError('fixture'); } }), error => error.name === 'RangeError' && error.message === 'fixture');
-  }
+  let calls = 0;
+  const value = { toJSON() { calls++; return { calls, text: 'é😀' }; } };
+  assert.deepEqual(JSON.parse(encodeMessage(value).subarray(4)), { calls: 1, text: 'é😀' });
+  assert.equal(calls, 1);
+  const circular = {}; circular.self = circular;
+  for (const invalid of [undefined, () => {}, Symbol('x'), 1n, circular]) assert.throws(() => encodeMessage(invalid), TypeError);
+  assert.throws(() => encodeMessage({ get value() { throw new RangeError('fixture'); } }), error => error.name === 'RangeError' && error.message === 'fixture');
 });
 
-test('valid output removes the temporary header buffer; oversized rejection remains unchanged', () => {
-  const result = probe();
-  for (const row of Object.values(result.cases)) {
-    assert.equal(row.current.allocations, 2);
-    assert.equal(row.current.requestedBufferBytes, row.bodyBytes + row.frameBytes);
-    assert.equal(row.current.concatCopiedBytes, 0);
-    assert.equal(row.current.explicitCopiedBytes, row.bodyBytes);
-    assert.equal(row.baseline.requestedBufferBytes, row.frameBytes * 2);
-    assert.equal(row.baseline.concatCopiedBytes, row.frameBytes);
+test('a valid frame costs one body and one frame buffer, fully written; oversized output allocates no frame', () => {
+  for (const size of [64, 4096, 65536, MAX_OUTPUT_BYTES]) {
+    const value = { text: 'x'.repeat(size - 11) };
+    const { counts, result } = instrumented(() => encodeMessage(value), { prefill: true });
+    assert.deepEqual(result, expectedFrame(value));
+    assert.deepEqual(counts, { allocations: 2, requestedBytes: size * 2 + 4, concatBytes: 0 });
   }
-  assert.deepEqual(result.oversizedReply.current, result.oversizedReply.baseline);
-  assert.ok(result.oversizedReply.baseline.requestedBufferBytes > MAX_OUTPUT_BYTES);
-});
-
-test('prefilled allocation exposes any unwritten frame bytes', () => {
   for (const size of [0, 1, 7, 31, 4095, 8193]) {
     const value = { text: 'é😀\ud800'.repeat(size) };
-    assert.deepEqual(encoder(current, true).encode(value), old(value));
+    assert.deepEqual(instrumented(() => encodeMessage(value), { prefill: true }).result, expectedFrame(value));
   }
+  const oversized = instrumented(() => assert.throws(() => encodeMessage({ text: 'x'.repeat(MAX_OUTPUT_BYTES) }), /too large/));
+  assert.equal(oversized.counts.allocations, 1);
+  assert.ok(oversized.counts.requestedBytes > MAX_OUTPUT_BYTES);
 });

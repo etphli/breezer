@@ -111,7 +111,7 @@ test('refresh stays hidden during loading, setup and off with only local storage
     { connected: false }, { enabled: false }, { connected: true }, { connected: true, error: 'offline' },
   ]) {
     const nodes = new Map(), callbacks = new Map();
-    let storageListener, release, started, subscriptions = 0, removals = 0;
+    let storageListener, release, resolveSwitch, started, subscriptions = 0, removals = 0;
     const ready = new Promise(resolve => { started = resolve; });
     const node = id => {
       if (!nodes.has(id)) nodes.set(id, { dataset: {}, hidden: false, attributes: new Map(),
@@ -121,7 +121,10 @@ test('refresh stays hidden during loading, setup and off with only local storage
     };
     const root = { documentElement: { dataset: {} }, getElementById: node, querySelector: node };
     const api = { storage: {
-      local: { async get() { return {}; }, onChanged: {
+      local: { async get(key) {
+        if (key === 'organato.switches.v1') return new Promise(resolve => { resolveSwitch = resolve; });
+        return {};
+      }, onChanged: {
         addListener(fn) { subscriptions++; storageListener = fn; },
         removeListener(fn) { if (fn === storageListener) removals++; },
       } },
@@ -140,6 +143,9 @@ globalThis.run=()=>startNewTab({api,root});`, context);
     const loaded = context.run(); await ready;
     assert.equal(node('refresh').hidden, true, 'loading hides Refresh');
     assert.equal(node('refresh').attributes.get('aria-busy'), 'true');
+    // A later event must win even when the older saved value arrives last.
+    storageListener({ 'organato.switches.v1': { newValue: { enabled: true } } });
+    resolveSwitch({ 'organato.switches.v1': { enabled: false } });
     release({ topSites: [], organato }); await loaded;
     const hidden = organato.connected === false;
     assert.equal(node('refresh').hidden, hidden, JSON.stringify(organato));

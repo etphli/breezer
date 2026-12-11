@@ -4,44 +4,31 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import vm from 'node:vm';
 
-const fixtures = [
-  ['workspace-browser.test.mjs', 11], ['newtab-browser.test.mjs', 8],
-  ['onboarding-browser.test.mjs', 1], ['whats-new-browser.test.mjs', 1], ['workspace-frame.test.mjs', 1],
-];
-for (const [file, minimum] of fixtures) for (const phase of ['launch', 'browser close']) {
-  test(`${file} closes its server after ${phase} failure`, async () => {
-    const source = await readFile(new URL(file, import.meta.url), 'utf8');
-    const callbacks = [];
-    let server;
-    const failure = new Error(`Synthetic ${phase} failure`);
-    const browser = {
-      newPage: async () => { throw new Error('Stop before browser work'); },
-      newContext: async () => { throw new Error('Stop before browser work'); },
-      close: async () => { throw failure; },
-      contexts: () => [{ close: async () => { throw failure; } }],
-    };
-    const context = vm.createContext({
-      test: (_name, _options, callback) => callbacks.push(callback), skip: false,
-      chromium: { launch: async () => { if (phase === 'launch') throw failure; return browser; } },
-      launchBrowser: async () => { if (phase === 'launch') throw failure; return browser; },
-      executablePath: undefined, evidence: '', videoDir: '', mkdir: async () => {}, seed: () => ({}),
-      SITES: [], CONNECTED: { organato: {} },
-      startServer: async () => {
-        server = createServer();
-        await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-        return server;
+import { browserSuite } from './browser-test-utils.mjs';
+
+for (const phase of ['launch', 'browser close']) {
+  test(`shared browser suite releases its server after ${phase} failure`, async () => {
+    const failure = new Error(phase);
+    let finish, reset, closed = 0;
+    const suite = browserSuite({}, {
+      after: fn => { finish = fn; }, afterEach: fn => { reset = fn; },
+      launch: async () => {
+        if (phase === 'launch') throw failure;
+        return { contexts: () => [{ close: () => closed++ }], close: async () => { throw failure; } };
       },
     });
-    vm.runInContext(source.slice(source.indexOf("test('")), context);
-    assert.ok(callbacks.length >= minimum, 'all expected browser scenarios registered');
-    for (const callback of callbacks) {
-      try {
-        await assert.rejects(callback(), error => error === failure);
-        assert.equal(server.listening, false, 'the owned fixture server must close');
-      } finally {
-        if (server?.listening) await new Promise(resolve => server.close(resolve));
-      }
+    const base = await suite.base();
+    assert.equal((await fetch(base + '/favicon.ico')).status, 204);
+    if (phase === 'launch') {
+      await assert.rejects(suite.browser(), failure);
+      await finish();
+    } else {
+      await suite.browser();
+      await reset();
+      assert.equal(closed, 1);
+      await assert.rejects(finish(), failure);
     }
+    await assert.rejects(fetch(base), /fetch failed/);
   });
 }
 

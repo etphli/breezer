@@ -343,3 +343,19 @@ test('the worker prunes expired chats when it starts', async () => {
   await settle();
   assert.equal(CHAT_RECORD_PREFIX + uuid(1) in fake.api.storage.local.data, false);
 });
+
+test('New Tab reads only chat records for live normal windows and eligible chat tabs', async () => {
+  const api = chromeWith();
+  const url = 'chrome-extension://fixture/panel.html?view=chat';
+  api.runtime = { getURL: () => url };
+  api.windows = { getAll: async () => [
+    { id: 3, tabs: [{ id: 4, url }, { id: 5, url, pendingUrl: 'https://example.org' }] },
+    { id: 6, incognito: true }, { id: 7, type: 'popup' },
+  ] };
+  let requested;
+  api.storage.session.get = async keys => { requested = keys; return {}; };
+  await recentChats(api, 3);
+  assert.deepEqual(requested.sort(), [
+    'breezer-conversation-3', 'breezer-full-conversation-tab-4', 'breezer-chat-id-window-3', 'breezer-chat-id-tab-4',
+  ].sort());
+});
