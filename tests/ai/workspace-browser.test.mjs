@@ -1,3 +1,4 @@
+import { captureScreenshot, sharedBrowser } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -15,6 +16,8 @@ const executablePath = process.env.BREEZER_TEST_BROWSER || (process.platform ===
 let chromium = null;
 try { ({ chromium } = await import(process.env.BREEZER_PLAYWRIGHT_MODULE || 'playwright')); } catch { /* reported by skip below */ }
 const skip = !chromium ? 'playwright is not installed' : (executablePath && !existsSync(executablePath) ? `no browser at ${executablePath}` : false);
+
+const launchBrowser = sharedBrowser(chromium, { executablePath, headless: true });
 
 const WINDOW_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
   body{margin:0;background:#ddf2eb;font:13px -apple-system,BlinkMacSystemFont,sans-serif;color:#17302c}
@@ -56,7 +59,7 @@ test('compact folder disclosure stays inside the rail at every sidebar font size
   const server = await startServer();
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     const page = await browser.newPage({ viewport: { width: 42, height: 820 }, reducedMotion: 'reduce' });
     await page.addInitScript(installFixture, { seed: seed(), bridge: true });
     await page.goto(`http://127.0.0.1:${server.address().port}/workspace.html#/sidebar?w=7`);
@@ -77,7 +80,7 @@ test('compact folder disclosure stays inside the rail at every sidebar font size
       }
     }
   } finally {
-    try { await browser?.close(); } finally { await new Promise(done => server.close(done)); }
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally { await new Promise(done => server.close(done)); }
   }
 });
 
@@ -85,7 +88,7 @@ test('sidebar releases unused route markup and reloads Settings and welcome inta
   const server = await startServer();
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     const page = await browser.newPage({ viewport: { width: 1000, height: 900 } });
     await page.addInitScript(installFixture, { seed: seed(), bridge: true });
     const errors = [];
@@ -104,7 +107,7 @@ test('sidebar releases unused route markup and reloads Settings and welcome inta
     assert.equal(await page.locator('#settings, #welcome').count(), 0);
     assert.deepEqual(errors, []);
   } finally {
-    try { await browser?.close(); } finally {
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally {
       await new Promise(done => server.close(done));
     }
   }
@@ -115,7 +118,7 @@ test('empty Settings-created spaces and sidebar controls respond to held clicks'
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     const initial = seed();
     initial.tabs = initial.tabs.filter(tab => [3, 4, 5].includes(tab.id)).map((tab, index) => ({ ...tab, index }));
     initial.local['workspace.v1'].favorites = [];
@@ -162,7 +165,7 @@ test('empty Settings-created spaces and sidebar controls respond to held clicks'
     await page.waitForFunction(() => window.fx.calls.some(([name, props]) => name === 'tabs.create' && props.url?.endsWith('/workspace.html#/settings')));
     assert.deepEqual(errors, []);
   } finally {
-    try { await browser?.close(); } finally {
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally {
       await new Promise(done => server.close(done));
     }
   }
@@ -172,7 +175,7 @@ test('dragging with no Favorites preserves tab geometry and supports reorder and
   const server = await startServer();
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     const initial = seed();
     initial.tabs = initial.tabs.filter(tab => [3, 4, 5].includes(tab.id)).map((tab, index) => ({ ...tab, index }));
     initial.local['workspace.v1'].favorites = [];
@@ -191,7 +194,7 @@ test('dragging with no Favorites preserves tab geometry and supports reorder and
     await page.locator('#sidebar.dragging').waitFor();
     assert.deepEqual(await row(3).boundingBox(), target, 'Starting a drag must keep the intended drop row under the pointer');
     await mkdir(evidence, { recursive: true });
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/workspace-empty-favorites-drag.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/workspace-empty-favorites-drag.png` });
     await page.mouse.move(target.x + target.width / 2, target.y + 3, { steps: 12 });
     await page.mouse.up();
     await page.waitForFunction(() => window.fx.calls.some(([name, id]) => name === 'tabs.move' && id === 4));
@@ -212,7 +215,7 @@ test('dragging with no Favorites preserves tab geometry and supports reorder and
     await page.locator('#favorites .tile').waitFor();
     assert.equal(await page.evaluate(() => window.fx.tabs.find(tab => tab.id === 5).pinned), true);
   } finally {
-    try { await browser?.close(); } finally {
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally {
       await new Promise(done => server.close(done));
     }
   }
@@ -222,7 +225,7 @@ test('folder drops accept the row edges, preserve order and open closed destinat
   const server = await startServer();
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     const initial = seed();
     initial.local['workspace.v1'].spaces[0].pinned[0].open = false;
     const page = await browser.newPage({ viewport: { width: 300, height: 820 }, reducedMotion: 'reduce' });
@@ -239,7 +242,7 @@ test('folder drops accept the row edges, preserve order and open closed destinat
       if (cancel) await page.keyboard.press('Escape');
       else await page.locator('.folder.drop-into').waitFor();
       await mkdir(evidence, { recursive: true });
-      if (!cancel) await page.screenshot({ path: `${evidence}/workspace-folder-drop.png`, animations: 'disabled' });
+      if (!cancel) await captureScreenshot(page, { path: `${evidence}/workspace-folder-drop.png`, animations: 'disabled' });
       await page.mouse.up();
     }
     await drag(page.locator('[data-key="t:3"]'), 5);
@@ -256,7 +259,7 @@ test('folder drops accept the row edges, preserve order and open closed destinat
     await folder.waitFor();
     assert.equal(await folder.locator('[data-key="e:e-linear"]').count(), 1, 'Drop survives sidebar reload');
   } finally {
-    try { await browser?.close(); } finally { await new Promise(done => server.close(done)); }
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally { await new Promise(done => server.close(done)); }
   }
 });
 
@@ -264,7 +267,7 @@ test('sidebar drag scrolls a tall pane and updates the drop target under a stati
   const server = await startServer();
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     const initial = seed();
     initial.local['workspace.v1'].favorites = [];
     const pinned = initial.local['workspace.v1'].spaces[0].pinned;
@@ -363,9 +366,9 @@ test('sidebar drag scrolls a tall pane and updates the drop target under a stati
     await nextFrames();
     assert.equal(await scrollTop(), droppedAt);
     await mkdir(evidence, { recursive: true });
-    await page.screenshot({ path: `${evidence}/workspace-drag-edge-folder.png` });
+    await captureScreenshot(page, { path: `${evidence}/workspace-drag-edge-folder.png` });
   } finally {
-    try { await browser?.close(); } finally { await new Promise(done => server.close(done)); }
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally { await new Promise(done => server.close(done)); }
   }
 });
 
@@ -373,7 +376,7 @@ test('the footer lists audible pages across the profile and jumps or mutes by ta
   const server = await startServer();
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     const context = await browser.newContext({ viewport: { width: 240, height: 720 }, reducedMotion: 'reduce' });
     const page = await context.newPage();
     const initial = seed();
@@ -406,7 +409,7 @@ test('the footer lists audible pages across the profile and jumps or mutes by ta
     assert.equal(await panel.getByRole('listitem').count(), 2);
     assert.equal(await local.evaluate(button => button === document.activeElement), true);
     await mkdir(evidence, { recursive: true });
-    await page.screenshot({ path: `${evidence}/sidebar-playing-audio.png`, animations: 'disabled' });
+    await captureScreenshot(page, { path: `${evidence}/sidebar-playing-audio.png`, animations: 'disabled' });
     await page.keyboard.press('Escape');
     await panel.waitFor({ state: 'hidden' });
     assert.equal(await toggle.evaluate(button => button === document.activeElement), true);
@@ -462,7 +465,7 @@ test('the footer lists audible pages across the profile and jumps or mutes by ta
     assert.equal(await panel.isVisible(), false, 'closing the last playing page dismisses the list');
     assert.equal(await toggle.isVisible(), false, 'an old action response cannot restore a closed tab');
   } finally {
-    try { await browser?.close(); } finally { await new Promise(done => server.close(done)); }
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally { await new Promise(done => server.close(done)); }
   }
 });
 
@@ -470,7 +473,7 @@ test('the media player shows artwork and time and sends playback actions to the 
   const server = await startServer();
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     const page = await browser.newPage({ viewport: { width: 280, height: 620 }, reducedMotion: 'reduce', colorScheme: 'light' });
     const initial = seed();
     const local = initial.tabs.find(tab => tab.id === 7);
@@ -526,10 +529,10 @@ test('the media player shows artwork and time and sends playback actions to the 
     });
 
     await mkdir(evidence, { recursive: true });
-    await panel.screenshot({ path: `${evidence}/sidebar-media-controls-light.png`, animations: 'disabled' });
+    await captureScreenshot(panel, { path: `${evidence}/sidebar-media-controls-light.png`, animations: 'disabled' });
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.waitForFunction(() => document.documentElement.dataset.scheme === 'dark');
-    await panel.screenshot({ path: `${evidence}/sidebar-media-controls-dark.png`, animations: 'disabled' });
+    await captureScreenshot(panel, { path: `${evidence}/sidebar-media-controls-dark.png`, animations: 'disabled' });
     await page.setViewportSize({ width: 110, height: 620 });
     const compactPanel = await panel.boundingBox();
     const compactPause = await piano.getByRole('button', { name: 'Pause Piano practice, Personal' }).boundingBox();
@@ -621,7 +624,7 @@ test('the media player shows artwork and time and sends playback actions to the 
     await panel.waitFor({ state: 'hidden' });
     assert.ok(await toggle.isVisible(), 'closing the player leaves the audio control available');
   } finally {
-    try { await browser?.close(); } finally { await new Promise(done => server.close(done)); }
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally { await new Promise(done => server.close(done)); }
   }
 });
 
@@ -629,7 +632,7 @@ test('sidebar menus, one-line dock, icon palette and space gestures work in Chro
   const server = await startServer();
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     const initial = seed();
     initial.tabs.find(tab => tab.id === 7).audible = false;
     const store = initial.local['workspace.v1'];
@@ -683,7 +686,7 @@ test('sidebar menus, one-line dock, icon palette and space gestures work in Chro
     assert.ok(childBounds.x > mainBounds.x, 'The submenu opens alongside its trigger');
     assert.ok(childBounds.x >= 0 && childBounds.x + childBounds.width <= viewport.width);
     assert.ok(childBounds.y >= 0 && childBounds.y + childBounds.height <= viewport.height);
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-move-submenu.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-move-submenu.png` });
     const newWindow = submenu.getByRole('menuitem', { name: 'New window' });
     await newWindow.hover();
     await newWindow.click();
@@ -709,7 +712,7 @@ test('sidebar menus, one-line dock, icon palette and space gestures work in Chro
     await page.keyboard.press('Escape');
     await page.reload();
     await page.locator('#pinned > [data-key="f:f-design"]').waitFor();
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-folder-preview.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-folder-preview.png` });
 
     await page.setViewportSize({ width: 110, height: 820 });
     const saved = page.locator('[data-key="e:e-linear"]');
@@ -793,7 +796,7 @@ test('sidebar menus, one-line dock, icon palette and space gestures work in Chro
     const name = page.getByRole('textbox', { name: 'Space name' });
     await name.fill('Projects');
     await page.getByRole('radio', { name: 'Code' }).check();
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-space-picker.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-space-picker.png` });
     await page.getByRole('button', { name: 'Create', exact: true }).click();
     await active('Projects').waitFor();
     assert.equal(await active('Projects').locator('.dot').getAttribute('data-icon'), 'code');
@@ -844,7 +847,7 @@ test('sidebar menus, one-line dock, icon palette and space gestures work in Chro
       assert.equal(dock.icon.y, dock.settings.y, 'Space and Settings icons share one row');
       assert.ok(dock.history.right <= dock.icon.left && dock.icon.right <= dock.settings.left && dock.settings.right <= width);
       assert.equal(dock.iconsUseTheme, true);
-      await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-${width}.png` });
+      await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-${width}.png` });
       if (width >= 200) {
         assert.equal(dock.icon.width, 28);
         assert.equal(dock.icon.height, 28);
@@ -855,11 +858,11 @@ test('sidebar menus, one-line dock, icon palette and space gestures work in Chro
         if (width >= 260) assert.equal(await columnCount(), 4);
       }
       if (width === 200 || width === 260) {
-        await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-${width}-light.png` });
+        await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-${width}-light.png` });
         await page.emulateMedia({ colorScheme: 'dark' });
         await page.waitForFunction(() => document.documentElement.dataset.scheme === 'dark');
         assert.equal((await dockMetrics()).iconsUseTheme, true);
-        await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-${width}-dark.png` });
+        await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-${width}-dark.png` });
         await page.emulateMedia({ colorScheme: 'light' });
         await page.waitForFunction(() => document.documentElement.dataset.scheme === 'light');
       }
@@ -912,13 +915,13 @@ test('sidebar menus, one-line dock, icon palette and space gestures work in Chro
     const twoSpaces = await dockMetrics();
     assert.equal(twoSpaces.count, 2);
     assert.ok(Math.abs(twoSpaces.centerOffset) < 1, 'Two spaces are centered in the full sidebar');
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-260-two-spaces.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-260-two-spaces.png` });
     assert.deepEqual(errors, []);
     if (recordVideo) await page.waitForTimeout(500);
     await context.close();
     if (recordVideo) await page.video().saveAs(`${evidence}/sidebar-gesture-picker.webm`);
   } finally {
-    try { await browser?.close(); } finally { await new Promise(done => server.close(done)); }
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally { await new Promise(done => server.close(done)); }
   }
 });
 
@@ -926,7 +929,7 @@ test('delayed tab queries cannot revive closed rows or overwrite navigation and 
   const server = await startServer();
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     const context = await browser.newContext({ viewport: { width: 300, height: 820 } });
     await context.addInitScript(installFixture, { seed: seed(), bridge: true });
     const page = await context.newPage();
@@ -948,7 +951,7 @@ test('delayed tab queries cannot revive closed rows or overwrite navigation and 
     await page.waitForTimeout(150);
     assert.equal(await page.locator('#today [data-key="t:3"]').count(), 0, 'a closed tab must not return as an unresponsive ghost row');
     await mkdir(evidence, { recursive: true });
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/workspace-tab-query-race.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/workspace-tab-query-race.png` });
 
     await page.evaluate(() => {
       window.fx.releaseQuery = null;
@@ -987,7 +990,7 @@ test('delayed tab queries cannot revive closed rows or overwrite navigation and 
     await page.locator('#today [data-key="t:100"].active').waitFor();
     assert.deepEqual(errors, []);
   } finally {
-    try { await browser?.close(); } finally {
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally {
       await new Promise(done => server.close(done));
     }
   }
@@ -1009,7 +1012,7 @@ test('Arc-style sidebar and settings work against the chrome.* fixture', { skip 
   };
   const calls = (page) => page.evaluate(() => window.fx.calls);
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     // ---------------------------------------------------------- sidebar
     const page = await newPage({ bridge: true });
     await page.goto(`${base}/workspace.html#/sidebar?w=7`);
@@ -1022,7 +1025,7 @@ test('Arc-style sidebar and settings work against the chrome.* fixture', { skip 
     assert.equal(await page.getByRole('treeitem', { name: /Pull request #42/ }).getAttribute('aria-selected'), 'true');
     assert.equal(await page.getByRole('treeitem', { name: 'Sidebar spec, asleep' }).count(), 1, 'unbound pinned entry is asleep');
     assert.equal(await page.locator('#collapse').isVisible(), true);
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/workspace-sidebar.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/workspace-sidebar.png` });
 
     const spaceTone = await page.locator('#sidebar').getAttribute('data-tone');
     const changeTheme = theme => page.evaluate(async theme => {
@@ -1047,7 +1050,7 @@ test('Arc-style sidebar and settings work against the chrome.* fixture', { skip 
 
     // Pin from the context menu, then it shows in the pinned tree.
     await tree.getByRole('treeitem', { name: /Arc review notes/ }).click({ button: 'right' });
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/workspace-tab-menu.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/workspace-tab-menu.png` });
     await page.getByRole('menuitem', { name: 'Pin tab' }).click();
     await page.locator('#pinned').getByRole('treeitem', { name: 'Arc review notes' }).waitFor();
     assert.equal(await tree.getByRole('treeitem', { name: /Arc review notes/ }).count(), 0);
@@ -1078,7 +1081,7 @@ test('Arc-style sidebar and settings work against the chrome.* fixture', { skip 
     assert.equal(await page.locator('#sidebar').getAttribute('data-tone'), 'rose');
     await page.waitForFunction(() => window.fx.tabs.find((tab) => tab.active)?.id === 6);
     assert.equal(await tree.getByRole('button', { name: 'Mute tab' }).count(), 1, 'audible tab shows a mute control');
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/workspace-sidebar-personal.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/workspace-sidebar-personal.png` });
 
     // Browser restart: storage.session is gone and every tab gets a new id.
     await page.evaluate(() => {
@@ -1104,7 +1107,7 @@ test('Arc-style sidebar and settings work against the chrome.* fixture', { skip 
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.waitForFunction(() => document.documentElement.dataset.scheme === 'dark');
     await page.waitForTimeout(400); // let the space-switch animation finish before capturing
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/workspace-sidebar-dark.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/workspace-sidebar-dark.png` });
 
     // ---------------------------------------------------------- settings
     const settings = await newPage({ bridge: true }, { width: 1000, height: 1400 });
@@ -1180,9 +1183,9 @@ test('Arc-style sidebar and settings work against the chrome.* fixture', { skip 
     await go(settings, 'Layout');
     await settings.locator('#centered-address-bar').click();
     await settings.waitForFunction(() => window.fx.appearance.centeredAddressBar === true);
-    await settings.screenshot({ animations: 'disabled', path: `${evidence}/workspace-settings.png`, fullPage: true });
+    await captureScreenshot(settings, { animations: 'disabled', path: `${evidence}/workspace-settings.png`, fullPage: true });
     await settings.emulateMedia({ colorScheme: 'dark' });
-    await settings.screenshot({ animations: 'disabled', path: `${evidence}/workspace-settings-dark.png`, fullPage: true });
+    await captureScreenshot(settings, { animations: 'disabled', path: `${evidence}/workspace-settings-dark.png`, fullPage: true });
 
     // A rejected change is reported and the control keeps the browser's value.
     const failing = await newPage({ bridge: true, bridgeFails: true }, { width: 900, height: 900 });
@@ -1223,11 +1226,11 @@ test('Arc-style sidebar and settings work against the chrome.* fixture', { skip 
     const windowPage = await newPage({ bridge: true }, { width: 1280, height: 800 });
     await windowPage.goto(`${base}/__window.html`);
     await windowPage.frameLocator('iframe').getByRole('treeitem', { name: /Pull request #42/ }).waitFor();
-    await windowPage.screenshot({ animations: 'disabled', path: `${evidence}/workspace-window.png` });
+    await captureScreenshot(windowPage, { animations: 'disabled', path: `${evidence}/workspace-window.png` });
 
     assert.deepEqual(errors, []);
   } finally {
-    try { await browser?.close(); } finally {
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally {
       await new Promise(done => server.close(done));
     }
   }
@@ -1237,7 +1240,7 @@ test('tab updates leave unchanged rows and their audio controls intact', { skip 
   const server = await startServer();
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     const context = await browser.newContext({ viewport: { width: 300, height: 820 } });
     await context.addInitScript(installFixture, { seed: seed(), bridge: true });
     const page = await context.newPage();
@@ -1267,9 +1270,9 @@ test('tab updates leave unchanged rows and their audio controls intact', { skip 
     await row.click();
     assert.equal(await row.getAttribute('aria-selected'), 'true');
     await mkdir(evidence, { recursive: true });
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/workspace-efficient-updates.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/workspace-efficient-updates.png` });
   } finally {
-    try { await browser?.close(); } finally {
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally {
       await new Promise(done => server.close(done));
     }
   }
@@ -1297,7 +1300,7 @@ test('numbered favorite command lazily opens the saved first slot, once under ra
   const server = await startServer();
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     const initial = seed();
     initial.tabs = initial.tabs.filter(tab => tab.id === 3).map(tab => ({ ...tab, index: 0 }));
     const page = await browser.newPage({ viewport: { width: 300, height: 820 } });
@@ -1318,7 +1321,7 @@ test('numbered favorite command lazily opens the saved first slot, once under ra
     await page.locator('#favorites .tile.active').first().waitFor();
     await page.waitForFunction(() => !document.querySelector('#today .row.active'));
     await mkdir(evidence, { recursive: true });
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/favorite-number-lazy-fixture.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/favorite-number-lazy-fixture.png` });
     // Failed creation releases the entry for a subsequent deliberate retry.
     await page.evaluate(() => { window.fx.failCreate = true; });
     await numberedCommand(page, 1);
@@ -1329,7 +1332,7 @@ test('numbered favorite command lazily opens the saved first slot, once under ra
     await numberedCommand(page, 0);
     await page.waitForFunction(() => window.fx.tabs.find(tab => tab.active)?.url === 'https://calendar.example.com/week');
   } finally {
-    try { await browser?.close(); } finally {
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally {
       await new Promise(done => server.close(done));
     }
   }
@@ -1339,7 +1342,7 @@ test('numbered saved slots reuse loaded and discarded tabs, follow reorder acros
   const server = await startServer();
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     const initial = seed();
     initial.tabs.find(tab => tab.id === 8).discarded = true;
     initial.local['workspace.v1'].spaces[0].pinned[0].open = false;
@@ -1393,7 +1396,7 @@ test('numbered saved slots reuse loaded and discarded tabs, follow reorder acros
     assert.equal(await page.evaluate(() => window.fx.tabs.length), 2);
     assert.deepEqual(errors, []);
   } finally {
-    try { await browser?.close(); } finally {
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally {
       await new Promise(done => server.close(done));
     }
   }
@@ -1403,7 +1406,7 @@ test('numbered favorite activation is scoped to the host window, including anoth
   const server = await startServer();
   let browser;
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
+    browser = await launchBrowser();
     for (const windowId of [7, 8]) {
       const initial = seed();
       initial.windowId = windowId;
@@ -1420,7 +1423,7 @@ test('numbered favorite activation is scoped to the host window, including anoth
       await page.close();
     }
   } finally {
-    try { await browser?.close(); } finally {
+    try { await Promise.all((browser?.contexts() || []).map(context => context.close())); } finally {
       await new Promise(done => server.close(done));
     }
   }

@@ -1,3 +1,4 @@
+import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -52,7 +53,7 @@ test('all themes keep settings readable and sidebar font boundaries usable', { s
         };
       });
       for (const [name, ratio] of Object.entries(contrast)) assert.ok(ratio >= 4.5, `${theme}/${colorMode} ${name} contrast ${ratio}`);
-      await page.screenshot({ path: `${evidence}/theme-${theme}-${colorMode}.png` });
+      await captureScreenshot(page, { path: `${evidence}/theme-${theme}-${colorMode}.png` });
       await page.setViewportSize({ width: 390, height: 844 });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${theme}/${colorMode} settings overflow`);
       await context.close();

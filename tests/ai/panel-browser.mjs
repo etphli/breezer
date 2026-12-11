@@ -1,3 +1,4 @@
+import { captureScreenshot } from './browser-test-utils.mjs';
 import { attachmentParts } from '../../features/ai/host/attachments.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -68,7 +69,7 @@ try {
   assert.equal(await page.locator('#model-effort').innerText(), 'High', 'the composer names the linked reasoning level');
   assert.equal(await page.locator('#welcome-status').isVisible(), false);
   assert.equal(await page.locator('#context-hint').innerText(), 'Page + screenshot');
-  await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-welcome.png` });
+  await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-welcome.png` });
   for (const width of [400, 320]) {
     await page.setViewportSize({ width, height: width === 320 ? 640 : 850 });
     await page.locator('#control-toggle').hover();
@@ -83,7 +84,7 @@ try {
     assert.ok(tip.y >= suggestion.y + suggestion.height, 'Control explanation leaves the suggestion uncovered');
     const sharing = await page.locator('#context-toggle').boundingBox();
     assert.ok(sharing.x + sharing.width < trigger.x, 'Sharing and control fit side by side without overlap');
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-control-tooltip${width === 320 ? '-narrow' : ''}.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-control-tooltip${width === 320 ? '-narrow' : ''}.png` });
     await page.mouse.move(1, 1);
   }
   await page.setViewportSize({ width: 400, height: 850 });
@@ -97,7 +98,7 @@ try {
   assert.equal(await page.evaluate(() => document.activeElement.textContent), 'GPT-6.1 Sol✓');
   await page.keyboard.press('ArrowDown');
   assert.equal(await page.evaluate(() => document.activeElement.textContent), 'GPT-6 Luna');
-  await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-model-menu.png` });
+  await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-model-menu.png` });
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#model-menu').isVisible(), false);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'model-button');
@@ -109,7 +110,7 @@ try {
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.locator('#model-button').click();
   assert.equal(await closeModelPicker.isVisible(), true, 'the model list has a visible close button');
-  await modelMenu.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-model-menu-close.png` });
+  await captureScreenshot(modelMenu, { animations: 'disabled', path: `${evidence}/sidebar-model-menu-close.png` });
   await page.setViewportSize({ width: 320, height: 340 });
   assert.ok(await modelMenu.evaluate(node => {
     node.scrollTop = node.scrollHeight;
@@ -143,7 +144,7 @@ try {
     const plus = await attach.locator('svg').boundingBox();
     assert.ok(plus && plus.width >= 14 && plus.x + plus.width <= width, 'the attach plus stays visible');
     assert.equal(await attach.innerText(), '', 'the attach button has no visible caption');
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-model-picker-${width}.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-model-picker-${width}.png` });
     // Typing on a model moves into search.
     await page.keyboard.type('lu');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'model-search');
@@ -197,7 +198,7 @@ try {
 
   await page.getByRole('button', { name: 'Edit your personal context' }).click();
   await page.getByLabel('Your name', { exact: true }).fill('Ethan');
-  await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-profile-dialog.png` });
+  await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-profile-dialog.png` });
   await page.setViewportSize({ width: 320, height: 640 });
   assert.equal(await page.locator('#profile-dialog').evaluate(node => node.scrollWidth <= node.clientWidth), true);
   captureChecks.push({ file: 'sidebar-profile-dialog-narrow.png', ...await captureStablePanel(page, `${evidence}/sidebar-profile-dialog-narrow.png`, { surfaceSelector: '#profile-dialog', corruptFixture: resolve('tests/ai/fixtures/panel-dialog-corrupt.png') }) });
@@ -215,7 +216,7 @@ try {
   assert.equal(await page.locator('#inference-model').innerText(), 'GPT-6.1 Sol');
   assert.equal(await page.locator('#model-effort').innerText(), 'Medium, Fast');
   assert.equal(await page.locator('.suggestions').isVisible(), false, 'no clipped starter text behind the menu');
-  await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-model-options.png` });
+  await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-model-options.png` });
   await page.setViewportSize({ width: 320, height: 640 });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const optionsBounds = await page.locator('#inference-options').boundingBox();
@@ -338,7 +339,7 @@ try {
   assert.equal(await page.locator('#speed-setting').isVisible(), true);
   assert.equal(await checked('speed'), 'fast');
   await choose('#reasoning-setting', 'Extra high');
-  await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-settings.png` });
+  await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-settings.png` });
   await page.keyboard.press('Escape');
 
   await page.setViewportSize({ width: 320, height: 640 });
@@ -379,7 +380,7 @@ try {
   const copyGlyph = await copyPath.getAttribute('d');
   assert.ok(copyGlyph);
   await page.locator('#conversation').evaluate(node => { node.scrollTop = 0; });
-  await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-table-and-copy.png` });
+  await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-table-and-copy.png` });
   await page.keyboard.press('Enter');
   await page.waitForFunction(text => window.copiedCommand === text, originalPrompt);
   assert.notEqual(await copyPath.getAttribute('d'), copyGlyph);
@@ -417,7 +418,7 @@ try {
   assert.equal(await page.locator('.assistant .message-body li').count(), 3);
   assert.equal(await page.getByRole('button', { name: 'Send message', exact: true }).isVisible(), true);
   for (const id of ['model-button', 'reasoning-setting', 'speed-setting']) assert.equal(await page.locator(`#${id}`).evaluate(node => node.disabled), false);
-  await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-conversation.png` });
+  await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-conversation.png` });
 
   const controlToggle = page.getByRole('button', { name: 'Browser control', exact: true });
   await controlToggle.click();
@@ -452,7 +453,7 @@ try {
   await page.evaluate((id) => window.emit({ type: 'activity', id, active: true, label: 'Scrolling this page' }), controlChat.id);
   assert.equal(await page.locator('#activity-label').innerText(), 'Browser control · Scrolling this page');
   assert.equal(await page.locator('#send-arrow').isVisible(), false);
-  await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-working.png` });
+  await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-working.png` });
   await page.getByRole('button', { name: 'Stop response', exact: true }).click();
   assert.equal(await page.evaluate((id) => window.sent.some((message) => message.type === 'cancel' && message.id === id), controlChat.id), true);
   assert.equal(await page.locator('#activity').isVisible(), false);
@@ -475,7 +476,7 @@ try {
 
   await page.getByRole('button', { name: 'New conversation' }).click();
   await page.setViewportSize({ width: 320, height: 640 });
-  await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-narrow.png` });
+  await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-narrow.png` });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await page.evaluate(() => {
     window.testProviders[0].models.push(
@@ -498,12 +499,12 @@ try {
   assert.equal(await page.getByText('CLI test rejection', { exact: true }).isVisible(), false, 'technical provider detail is initially disclosed');
   await page.locator('.error-details summary').last().click();
   assert.equal(await page.getByText('CLI test rejection', { exact: true }).isVisible(), true, 'exact provider detail remains available');
-  await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-error-details-narrow.png` });
+  await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-error-details-narrow.png` });
   await page.locator('.error-details summary').last().click();
   assert.equal(await page.locator('.message.failed').count(), 1);
   assert.equal(await page.locator('#notice').isVisible(), false, 'The failure is shown once, in the reply');
   assert.match(await page.locator('#announcer').textContent(), /The assistant could not complete this response/);
-  await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-error-narrow.png` });
+  await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-error-narrow.png` });
   await page.getByRole('button', { name: 'Edit and resend' }).click();
   assert.equal(await page.getByLabel('Message Breezer').inputValue(), 'Exercise the error path');
   assert.equal(await page.evaluate(() => window.sent.filter(message => message.type === 'chat').at(-1).id), failedChat.id, 'No automatic retry');
@@ -539,7 +540,7 @@ try {
   await page.getByRole('button', { name: /GPT-6.1 Sol/ }).waitFor();
   assert.equal(await checked('reasoning'), 'xhigh');
   assert.equal(await checked('speed'), 'fast');
-  await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-dark.png` });
+  await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-dark.png` });
   await page.evaluate(() => window.emit({ type: 'context', context: { title: 'New tab', url: 'chrome://newtab/' } }));
   assert.equal(await page.locator('#context-toggle').isDisabled(), true);
   assert.equal(await page.locator('#prompt').getAttribute('placeholder'), 'Ask anything…');
@@ -547,7 +548,7 @@ try {
   assert.equal(await page.locator('#control-toggle').isDisabled(), true);
   assert.match(await page.locator('#welcome-status').innerText(), /Open a web page/);
   assert.equal(await page.locator('.suggestions').isHidden(), true, 'non-web pages omit unavailable page actions');
-  await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-dark-no-page.png` });
+  await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-dark-no-page.png` });
   assert.equal(await page.locator('#context-toggle').isHidden(), true, 'unavailable pages have no Include affordance');
   assert.equal(await page.locator('#control-toggle').isVisible(), false, 'browser control is unavailable on a non-web page');
   // Reduced motion: the thinking indicator does not animate.
@@ -594,7 +595,7 @@ try {
       return { prefixesMatch: first && second && third && fourth, staysAbove, keptNode, followsBottom, finalMatches: body.innerHTML === expected.innerHTML };
     });
     assert.deepEqual(streamed, { prefixesMatch: true, staysAbove: true, keptNode: true, followsBottom: true, finalMatches: true });
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-stream-scroll-${width}.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-stream-scroll-${width}.png` });
   }
 
   // Attachments use actual browser File APIs and remain in follow-up history.
@@ -617,7 +618,7 @@ try {
   await page.getByRole('button', { name: 'Remove button.png' }).waitFor();
   await page.setViewportSize({ width: 320, height: 850 });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await page.screenshot({ path: `${evidence}/sidebar-files.png` });
+  await captureScreenshot(page, { path: `${evidence}/sidebar-files.png` });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await page.locator('#send').click();
   const attachedChat = await page.evaluate(() => window.sent.filter(message => message.type === 'chat').at(-1));
@@ -681,19 +682,19 @@ try {
   const accountWidth = await page.locator('#model-button').evaluate(node => node.getBoundingClientRect().width);
   const composerWidth = await page.locator('#composer').evaluate(node => node.getBoundingClientRect().width);
   assert.ok(accountWidth < composerWidth * .65, 'Accounts keeps a content-width focus target');
-  await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-signed-out-narrow.png` });
+  await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-signed-out-narrow.png` });
   assert.equal(await page.locator('#welcome-account-steps code').first().isVisible(), false, 'commands are secondary to the sign-in explanation');
   await page.getByRole('button', { name: 'Set up an account', exact: true }).click();
   assert.equal(await page.locator('#welcome-account-steps code').first().isVisible(), true, 'sign-in instructions remain available');
   assert.equal(await page.locator('#prompt').isVisible(), false, 'the draft stays collapsed while signing in');
-  await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-signed-out-instructions-narrow.png` });
+  await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-signed-out-instructions-narrow.png` });
   await page.getByRole('button', { name: 'Copy Codex sign-in command' }).click();
   await page.waitForFunction(() => window.copiedCommand === 'codex login');
   await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('Clipboard unavailable'); }; });
   await page.getByRole('button', { name: 'Copy Claude sign-in command' }).click();
   await page.waitForFunction(() => window.getSelection().toString() === 'claude auth login');
   assert.match(await page.locator('.copy-feedback').innerText(), /keyboard to copy/);
-  await page.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-command-copy-fallback-narrow.png` });
+  await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-command-copy-fallback-narrow.png` });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   const sentRefreshes = await modelRefreshes();
   await page.getByRole('button', { name: 'Refresh accounts' }).click();
@@ -706,7 +707,7 @@ try {
   await loading.getByRole('button', { name: /GPT-6.1 Sol/ }).waitFor();
   assert.equal(await loading.locator('#context-toggle').isHidden(), true, 'unresolved page context has no sharing control');
   assert.equal(await loading.locator('#context-hint').innerText(), 'Loading current page…');
-  await loading.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-page-loading-narrow.png` });
+  await captureScreenshot(loading, { animations: 'disabled', path: `${evidence}/sidebar-page-loading-narrow.png` });
   await loading.evaluate(() => window.emit({ type: 'context', context: { title: 'Designing a calmer browser', url: 'https://example.com/design', tabId: 11 } }));
   assert.equal(await loading.locator('.context-row').isVisible(), true);
   assert.equal(await loading.locator('#context-hint').innerText(), 'Page + screenshot');
@@ -729,7 +730,7 @@ try {
   });
   await studio.getByRole('button', { name: /GPT-6.1 Sol/ }).waitFor();
   await studio.getByRole('button', { name: 'Browser tools' }).click();
-  await studio.screenshot({ path: `${evidence}/sidebar-browser-tools.png` });
+  await captureScreenshot(studio, { path: `${evidence}/sidebar-browser-tools.png` });
   await studio.getByRole('button', { name: 'Close browser tools' }).click();
   await studio.getByLabel('Message Breezer').fill('What browser tabs are open and which one uses the most RAM?');
   await studio.getByRole('button', { name: 'Clear Browser stats' }).waitFor();
@@ -753,7 +754,7 @@ try {
   const stats = studio.locator('.browser-stats');
   assert.deepEqual(await stats.locator('dt').allTextContents(), ['Tabs in this window', 'Tabs in all regular windows', 'Breezer memory', 'System RAM available']);
   assert.deepEqual(await stats.locator('dd').allTextContents(), ['3', '4', '512 MiB', '2 GiB of 8 GiB']);
-  await studio.screenshot({ animations: 'disabled', path: `${evidence}/sidebar-measured-browser-stats.png` });
+  await captureScreenshot(studio, { animations: 'disabled', path: `${evidence}/sidebar-measured-browser-stats.png` });
   await studio.evaluate(id => {
     window.emit({ type: 'delta', id, text: 'The 3 tabs in this window use two renderer processes.' });
     window.emit({ type: 'complete', id });
@@ -801,7 +802,7 @@ try {
   assert.equal(await studio.locator('.assistant iframe').count(), 1, 'the completed theme appears as a live preview');
   assert.equal(await studio.locator('.assistant iframe').getAttribute('sandbox'), '');
   assert.equal(await studio.locator('.assistant img[src^="data:image/png;"]').count(), 1, 'the completed theme previews the attached photo');
-  await studio.screenshot({ path: `${evidence}/sidebar-theme-preview.png` });
+  await captureScreenshot(studio, { path: `${evidence}/sidebar-theme-preview.png` });
   assert.equal(await studio.evaluate(() => window.testAppearance.theme), 'mint', 'preview leaves the active theme alone');
   await studio.getByRole('button', { name: 'Apply theme', exact: true }).click();
   await studio.waitForFunction(() => window.testAppearance.theme === '#273e66');
@@ -882,7 +883,7 @@ try {
   await preview.getByRole('link', { name: 'Open in a new tab' }).scrollIntoViewIfNeeded();
   await studio.getByText('1 web result', { exact: true }).click();
   assert.equal(await studio.locator('.search-sources').getByRole('link', { name: 'Tower visitor information' }).getAttribute('href'), 'https://example.com/tower');
-  await studio.screenshot({ path: `${evidence}/sidebar-web-search-preview.png` });
+  await captureScreenshot(studio, { path: `${evidence}/sidebar-web-search-preview.png` });
   await studio.getByLabel('Message Breezer').fill('Search the web for ferry times');
   await studio.getByRole('button', { name: 'Send message', exact: true }).click();
   const fallbackId = await studio.evaluate(() => window.sent.findLast(message => message.type === 'chat').id);
@@ -949,7 +950,7 @@ try {
   }, handedOff.id);
   await draft.getByText('Start with a short story tonight.', { exact: false }).waitFor();
   await draft.waitForFunction(() => testStorage.session['breezer-full-conversation-tab-11']?.length === 2);
-  await draft.screenshot({ animations: 'disabled', path: `${evidence}/experimental-ask-chat.png` });
+  await captureScreenshot(draft, { animations: 'disabled', path: `${evidence}/experimental-ask-chat.png` });
   await draft.close();
 
   const pdf = await browser.newPage({ viewport: { width: 360, height: 650 } });
@@ -1045,7 +1046,7 @@ try {
   await diagramDialog.waitFor();
   const zoomed = diagramDialog.locator('svg');
   const width = (await zoomed.boundingBox()).width;
-  await visuals.screenshot({ animations: 'disabled', path: evidence + '/sidebar-expanded-diagram.png' });
+  await captureScreenshot(visuals, { animations: 'disabled', path: evidence + '/sidebar-expanded-diagram.png' });
   await diagramDialog.getByRole('button', { name: 'Zoom in' }).click();
   assert.ok((await zoomed.boundingBox()).width > width, 'expanded diagrams zoom');
   await diagramDialog.getByRole('button', { name: 'Fit' }).click();
@@ -1066,7 +1067,7 @@ try {
   assert.equal(await visuals.locator('.reply-widget figcaption').getByText('Invalid coordinates').count(), 0);
   assert.equal(await visuals.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await visuals.locator('.reply-flow').scrollIntoViewIfNeeded();
-  await visuals.screenshot({ animations: 'disabled', path: evidence + '/sidebar-visual-replies.png' });
+  await captureScreenshot(visuals, { animations: 'disabled', path: evidence + '/sidebar-visual-replies.png' });
   await visuals.getByLabel('Message Breezer').fill('Show me an image of Belém Tower');
   await visuals.getByRole('button', { name: 'Clear Web search' }).waitFor();
   await visuals.getByRole('button', { name: 'Send message', exact: true }).click();
@@ -1098,7 +1099,7 @@ try {
   assert.ok(Math.abs((conversation.x + conversation.width / 2) - (composer.x + composer.width / 2)) < 3, 'conversation and composer align');
   await full.waitForFunction(() => testStorage.session['breezer-full-conversation-tab-11']?.length === 2);
   await full.locator('.reply-flow').scrollIntoViewIfNeeded();
-  await full.screenshot({ animations: 'disabled', path: evidence + '/full-chat-visual-replies.png' });
+  await captureScreenshot(full, { animations: 'disabled', path: evidence + '/full-chat-visual-replies.png' });
   await full.getByLabel('Message Breezer').fill('Draw the browser login as a sequence diagram.');
   await full.getByRole('button', { name: 'Send message', exact: true }).click();
   const sequenceId = await full.evaluate(() => sent.findLast(message => message.type === 'chat').id);

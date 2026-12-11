@@ -1,3 +1,4 @@
+import { captureScreenshot } from './browser-test-utils.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { mkdir } from 'node:fs/promises';
@@ -128,10 +129,10 @@ try {
     assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-breezer-ai]') ?? null, [x, y]), null, `the wave at ${x},${y} must not block input`);
   }
   await new Promise(resolve => setTimeout(resolve, 400));
-  await page.screenshot({ path: `${evidence}/browser-control-wave.png` });
+  await captureScreenshot(page, { path: `${evidence}/browser-control-wave.png` });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.deepEqual(await waveAnimations(), [], 'reduced motion stops the wave');
-  await page.screenshot({ path: `${evidence}/browser-control-wave-reduced-motion.png` });
+  await captureScreenshot(page, { path: `${evidence}/browser-control-wave-reduced-motion.png` });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   let snapshot = await tools.snapshot(tab, session);
   assert.match(snapshot.screenshot, /^data:image\/jpeg;base64,/);

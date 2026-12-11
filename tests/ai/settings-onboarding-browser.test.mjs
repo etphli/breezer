@@ -1,3 +1,4 @@
+import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -114,7 +115,7 @@ test('settings onboarding, Organato and updates render and respond in a real bro
       assert.equal(await noOverflow(page), true);
       await page.mouse.move(4, 4);
       await page.evaluate(() => document.activeElement.blur());
-      await page.screenshot({ path: join(evidence, `settings-onboarding-expanded-${colorMode}${width < 800 ? '-narrow' : ''}.png`) });
+      await captureScreenshot(page, { path: join(evidence, `settings-onboarding-expanded-${colorMode}${width < 800 ? '-narrow' : ''}.png`) });
       await details.locator('summary').focus();
       await page.keyboard.press('Space');
       assert.equal(await details.locator('p').last().isVisible(), false);
@@ -123,7 +124,7 @@ test('settings onboarding, Organato and updates render and respond in a real bro
     }
     // ---------------------------------------------------- light, first run
     const { page, context } = await open();
-    await page.screenshot({ path: join(evidence, 'settings-onboarding-light.png') });
+    await captureScreenshot(page, { path: join(evidence, 'settings-onboarding-light.png') });
     assert.equal(await page.locator('#organato-disconnect').isDisabled(), true, 'Disconnect is unavailable until connected');
     // Subtle buttons must not inherit the sidebar's hover-only .quiet opacity.
     assert.equal(await page.getByRole('button', { name: 'Hide getting started' }).evaluate((node) => getComputedStyle(node).opacity), '1');
@@ -143,7 +144,7 @@ test('settings onboarding, Organato and updates render and respond in a real bro
     assert.equal(await page.locator('.nav-item[aria-current="page"]').innerText(), 'Passwords', 'password steps open the Passwords category');
     assert.equal(await page.evaluate(() => document.activeElement.tagName), 'SUMMARY');
     assert.equal(await page.evaluate(() => window.fx.opened.length), 1, 'password steps do not open the importer by themselves');
-    await page.screenshot({ path: join(evidence, 'settings-password-guide-light.png') });
+    await captureScreenshot(page, { path: join(evidence, 'settings-password-guide-light.png') });
 
     // ---------------------------------------------------- Organato busy and error
     await page.getByRole('link', { name: 'New tab and Organato' }).click();
@@ -155,13 +156,13 @@ test('settings onboarding, Organato and updates render and respond in a real bro
     assert.equal(await page.locator('#dashboard-enabled').isDisabled(), true);
     const spinner = await page.locator('#organato-status').evaluate((node) => getComputedStyle(node, '::before').content);
     assert.notEqual(spinner, 'none', 'busy indicator is visible while connecting');
-    await page.locator('#organato-settings').screenshot({ path: join(evidence, 'settings-organato-busy-light.png') });
+    await captureScreenshot(page.locator('#organato-settings'), { path: join(evidence, 'settings-organato-busy-light.png') });
     await page.evaluate(() => { const org = window.fx.ports['breezer-organato-settings']; org.reply({ id: org.sent.at(-1).id, ok: false, error: 'Organato API key is invalid or expired.' }); });
     assert.equal(await page.locator('#organato-connect').isDisabled(), false);
     assert.equal(await page.locator('#organato-status').evaluate(node => Math.abs(node.getBoundingClientRect().width - node.parentElement.clientWidth + parseFloat(getComputedStyle(node.parentElement).paddingLeft) + parseFloat(getComputedStyle(node.parentElement).paddingRight)) < 1), true, 'Organato error spans its available column');
     assert.match(await page.locator('#organato-status').innerText(), /invalid or expired/);
     assert.equal(await page.locator('#organato-status').evaluate((node) => getComputedStyle(node, '::before').content), 'none');
-    await page.locator('#organato-settings').screenshot({ path: join(evidence, 'settings-organato-error-light.png') });
+    await captureScreenshot(page.locator('#organato-settings'), { path: join(evidence, 'settings-organato-error-light.png') });
     // Toggles stay real checkboxes and respond to the keyboard.
     await page.locator('#organato-ai').focus();
     await page.keyboard.press('Space');
@@ -178,16 +179,16 @@ test('settings onboarding, Organato and updates render and respond in a real bro
     assert.match(await page.locator('#update-status').innerText(), /unavailable/);
     assert.match(await page.locator('#update-status').innerText(), /Choose Check for updates to retry\./);
     assert.equal(await page.locator('#update-status').evaluate(node => Math.abs(node.getBoundingClientRect().width - node.parentElement.clientWidth) < 1), true, 'Update error spans the settings column');
-    await page.locator('#update-settings').screenshot({ path: join(evidence, 'settings-update-unavailable-light.png') });
+    await captureScreenshot(page.locator('#update-settings'), { path: join(evidence, 'settings-update-unavailable-light.png') });
     await page.getByRole('button', { name: 'Check for updates' }).click();
     await page.evaluate(() => { const upd = window.fx.ports['breezer-updates']; upd.reply({ id: upd.sent.at(-1).id, ok: true, value: { available: true, version: '1.1.1' } }); });
     assert.equal(await page.getByRole('button', { name: 'Update and restart' }).isVisible(), true);
     assert.equal(await page.getByRole('button', { name: 'Check for updates' }).isHidden(), true, 'Available update has one primary action');
-    await page.locator('#update-settings').screenshot({ path: join(evidence, 'settings-update-available-light.png') });
+    await captureScreenshot(page.locator('#update-settings'), { path: join(evidence, 'settings-update-available-light.png') });
     const updateViewport = page.viewportSize();
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.locator('#update-settings').evaluate(node => node.scrollWidth <= node.clientWidth), true);
-    await page.locator('#update-settings').screenshot({ path: join(evidence, 'settings-update-available-narrow.png') });
+    await captureScreenshot(page.locator('#update-settings'), { path: join(evidence, 'settings-update-available-narrow.png') });
     await page.setViewportSize(updateViewport);
     await page.clock.install();
     await page.getByRole('button', { name: 'Update and restart', exact: true }).click();
@@ -195,7 +196,7 @@ test('settings onboarding, Organato and updates render and respond in a real bro
     assert.match(await page.locator('#update-status').innerText(), /Choose Check for updates/);
     assert.equal(await page.getByRole('button', { name: 'Check for updates', exact: true }).isVisible(), true);
     assert.equal(await page.getByRole('button', { name: 'Check for updates', exact: true }).isEnabled(), true);
-    await page.locator('#update-settings').screenshot({ path: join(evidence, 'settings-update-timeout-light.png') });
+    await captureScreenshot(page.locator('#update-settings'), { path: join(evidence, 'settings-update-timeout-light.png') });
     await page.clock.resume();
 
     // ---------------------------------------------------- dismiss persists
@@ -206,7 +207,7 @@ test('settings onboarding, Organato and updates render and respond in a real bro
     await page.locator('#settings-title').waitFor();
     await page.waitForTimeout(100);
     assert.equal(await page.locator('[data-onboarding]').isHidden(), true, 'stays hidden after reload');
-    await page.screenshot({ path: join(evidence, 'settings-general-setup-dismissed.png') });
+    await captureScreenshot(page, { path: join(evidence, 'settings-general-setup-dismissed.png') });
     await page.getByRole('link', { name: 'Browser tools' }).click();
     assert.equal(await page.locator('#settings button[data-url="chrome://settings/importData"]').count(), 1, 'browser import remains in Browser tools');
     await context.close();

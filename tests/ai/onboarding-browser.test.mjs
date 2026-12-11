@@ -1,3 +1,4 @@
+import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -140,7 +141,7 @@ test('first-run setup walks through name, layout, theme, import, Organato and th
   // Screenshots wait for one-off animations; looping tour hints keep running.
   const shot = async (page, name) => {
     await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== 'running' || animation.effect.getTiming().iterations === Infinity));
-    await page.screenshot({ path: join(evidence, `onboarding-${name}.png`), fullPage: true });
+    await captureScreenshot(page, { path: join(evidence, `onboarding-${name}.png`), fullPage: true });
   };
   const holdStartupSave = page => page.evaluate(() => {
     const setPref = chrome.settingsPrivate.setPref;

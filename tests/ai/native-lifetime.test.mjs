@@ -27,7 +27,8 @@ function fixture() {
   return { port, open, natives, answer };
 }
 
-test('an open settings page starts no helper until a request and releases the idle helper', async () => {
+test('an open settings page starts no helper until a request and releases the idle helper', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { port, natives, answer } = fixture();
   try {
     assert.equal(natives.length, 0);
@@ -36,7 +37,7 @@ test('an open settings page starts no helper until a request and releases the id
     answer(natives[0]);
     await tick();
     assert.equal(port.sent[0].ok, true);
-    await new Promise(resolve => setTimeout(resolve, 300));
+    t.mock.timers.tick(300);
     assert.equal(natives[0].disconnected, true);
     assert.equal(port.sent.length, 1, 'idle shutdown is not an error');
     port.onMessage.emit({ id: 'second', type: 'view' });
@@ -47,7 +48,8 @@ test('an open settings page starts no helper until a request and releases the id
   } finally { port.onDisconnect.emit(); }
 });
 
-test('progress and overlapping requests retain the helper until every request finishes', async () => {
+test('progress and overlapping requests retain the helper until every request finishes', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { port, natives, answer } = fixture();
   try {
     port.onMessage.emit({ id: 'configure', type: 'configure', settings: { enabled: false } });
@@ -57,7 +59,7 @@ test('progress and overlapping requests retain the helper until every request fi
     native.onMessage.emit({ type: 'organato-progress', id: native.sent[0].id, stage: 'Saving' });
     assert.equal(port.sent[0].stage, 'Saving');
     answer(native);
-    await new Promise(resolve => setTimeout(resolve, 300));
+    t.mock.timers.tick(300);
     assert.equal(native.disconnected, false, 'pending work prevents idle shutdown');
     answer(native, 1);
     await tick();
@@ -66,7 +68,8 @@ test('progress and overlapping requests retain the helper until every request fi
   assert.equal(natives[0].disconnected, true);
 });
 
-test('pages share one helper and route colliding UI request IDs independently', async () => {
+test('pages share one helper and route colliding UI request IDs independently', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { port, open, natives, answer } = fixture(), other = open();
   try {
     port.onMessage.emit({ id: '1', type: 'configure', settings: { enabled: false } });
@@ -81,17 +84,18 @@ test('pages share one helper and route colliding UI request IDs independently', 
     await tick();
     assert.equal(other.sent[0].ok, true);
     assert.equal(port.sent.length, 1);
-    await new Promise(resolve => setTimeout(resolve, 300));
+    t.mock.timers.tick(300);
     assert.equal(native.disconnected, false, 'the other page still has pending work');
     answer(native, 0);
     await tick();
     assert.equal(port.sent[1].ok, true);
-    await new Promise(resolve => setTimeout(resolve, 300));
+    t.mock.timers.tick(300);
     assert.equal(native.disconnected, true);
   } finally { port.onDisconnect.emit(); other.onDisconnect.emit(); }
 });
 
-test('closing one page leaves another page request alive and ignores late replies', async () => {
+test('closing one page leaves another page request alive and ignores late replies', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { port, open, natives, answer } = fixture(), other = open();
   try {
     port.onMessage.emit({ id: 'closed', type: 'view' });
@@ -109,7 +113,8 @@ test('closing one page leaves another page request alive and ignores late replie
   assert.equal(natives[0].disconnected, true);
 });
 
-test('a shared helper exit fails each pending request and a later page reconnects', async () => {
+test('a shared helper exit fails each pending request and a later page reconnects', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { port, open, natives, answer } = fixture(), other = open();
   try {
     port.onMessage.emit({ id: 'first', type: 'view' });
