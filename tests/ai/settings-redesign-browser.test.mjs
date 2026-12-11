@@ -368,3 +368,43 @@ test('RecallOS connector checks status on open and clears the token on connect',
     await status.getByText('Disconnected', { exact: true }).waitFor();
   } finally { await browser.close(); server.closeAllConnections(); await new Promise(done => server.close(done)); }
 });
+
+test('settings search reuses its DOM index and sees synchronous content changes', { skip }, async () => {
+  const server = await startServer();
+  const browser = await chromium.launch({ executablePath, headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.addInitScript(installFixture, { colorMode: 'light', theme: 'mint' });
+    await page.goto(`http://127.0.0.1:${server.address().port}/workspace.html#/settings/general`);
+    await page.locator('#theme-swatches [role="radio"]').first().waitFor({ state: 'attached' });
+    await page.waitForTimeout(500);
+    const result = await page.evaluate(() => {
+      const root = document.querySelector('#settings');
+      const query = root.querySelectorAll.bind(root);
+      let scans = 0;
+      root.querySelectorAll = selector => {
+        if (selector === '.settings-page[data-page]') scans++;
+        return query(selector);
+      };
+      const search = document.querySelector('#settings-search');
+      const run = value => { search.value = value; search.dispatchEvent(new Event('input', { bubbles: true })); };
+      for (let i = 0; i < 10; i++) run(i % 2 ? 'tab' : 'theme');
+      const cachedScans = scans;
+      const row = document.createElement('div');
+      row.className = 'setting-row';
+      row.innerHTML = '<label class="setting-label">Zebrafish setting</label>';
+      document.querySelector('.settings-page[data-page="general"]').append(row);
+      run('zebrafish');
+      const added = document.querySelector('#settings-results').textContent.includes('Zebrafish setting');
+      row.hidden = true;
+      run('zebrafish');
+      const hidden = !document.querySelector('#settings-results').textContent.includes('Zebrafish setting');
+      row.hidden = false;
+      row.querySelector('label').textContent = 'Axolotl setting';
+      run('axolotl');
+      const renamed = document.querySelector('#settings-results').textContent.includes('Axolotl setting');
+      return { cachedScans, scans, added, hidden, renamed };
+    });
+    assert.deepEqual(result, { cachedScans: 1, scans: 4, added: true, hidden: true, renamed: true });
+  } finally { await browser.close(); server.closeAllConnections(); await new Promise(done => server.close(done)); }
+});
