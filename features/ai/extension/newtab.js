@@ -1,4 +1,5 @@
 import { localStorageChanges } from './storage-events.js';
+import { installShortcutAdder } from './shortcut-add.js';
 import { ShortcutPreferences, installShortcutActions, HIDDEN_SITES_KEY, CUSTOM_SITES_KEY } from './top-sites.js';
 // Breezer new tab: one row of frequently visited sites and what's coming up in
 // Organato: one Upcoming list (exams and assignments together) and To-dos.
@@ -1250,22 +1251,7 @@ export function startNewTab({ api = globalThis.chrome, root = document, now = ()
     await filterSites(true);
     paint({ sitesOnly: true });
   };
-  const shortcutForm = root.getElementById('shortcut-add');
-  let shortcutLoading;
-  const openShortcutAdder = event => {
-    if (event.newState !== 'open' || disposed) return;
-    event.preventDefault();
-    shortcutLoading ??= import('./shortcut-add.js').then(({ installShortcutAdder }) => {
-      if (disposed) return;
-      installShortcutAdder({ api, root, preferences: shortcuts, update: updateSites });
-      shortcutForm.removeEventListener('beforetoggle', openShortcutAdder);
-      shortcutForm.showPopover();
-    }).catch(() => {
-      shortcutLoading = null;
-      status.textContent = 'Could not open shortcut editor. Try again.';
-    });
-  };
-  shortcutForm.addEventListener('beforetoggle', openShortcutAdder);
+  installShortcutAdder({ api, root, preferences: shortcuts, update: updateSites });
   const disposeShortcuts = installShortcutActions({ root, remove: async site => {
     try { undoKey = await shortcuts.hide(site.url); undoUrl = site.url; await updateSites(); status.textContent = 'Shortcut removed.'; undo.hidden = false; undo.focus(); }
     catch { status.textContent = 'Could not save shortcut preferences. Try again.'; }
