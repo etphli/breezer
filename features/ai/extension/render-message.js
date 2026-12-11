@@ -181,11 +181,13 @@ export function createMessageStream(container) {
   let mutableNodes = [];
   let plainText = null;
   let codeText = null;
+  let listTail = null;
   let plainAllowed = true;
   const target = {
     replaceChildren() {
       plainText = null;
       codeText = null;
+      listTail = null;
       for (const node of mutableNodes) node.remove();
       mutableNodes = [];
     },
@@ -217,6 +219,13 @@ export function createMessageStream(container) {
         plainText = null;
         plainAllowed = true;
       }
+      // Whole list lines cannot change preceding items or their inline markup.
+      if (listTail && completeList(delta, listTail.localName)) {
+        const fragment = document.createDocumentFragment();
+        renderMessage(fragment, delta);
+        listTail.append(...fragment.lastChild.childNodes);
+        return;
+      }
       // The opener is complete and the current code line has no backticks.
       // A possible closing fence must rebuild, including its preceding newline.
       if (codeText && !delta.includes('`')) {
@@ -240,6 +249,7 @@ export function createMessageStream(container) {
         plainText = null;
       }
       renderMessage(target, tail);
+      if (!fenced && mutableNodes.length === 1 && completeList(tail, mutableNodes[0].localName)) listTail = mutableNodes[0];
       if (fenced && !tail.includes('`', lineStart)) {
         codeText = mutableNodes.at(-1).lastChild.lastChild;
       }
@@ -248,6 +258,7 @@ export function createMessageStream(container) {
       container = null;
       plainText = null;
       codeText = null;
+      listTail = null;
       plainAllowed = false;
       tail = '';
       mutableNodes = [];
@@ -255,4 +266,9 @@ export function createMessageStream(container) {
       fenced = false;
     },
   };
+}
+
+function completeList(text, tag) {
+  return tag === 'ul' ? /^(?:[^\S\n]*[-*][^\S\n]+[^\n]*\n)+$/.test(text)
+    : tag === 'ol' && /^(?:[^\S\n]*\d+\.[^\S\n]+[^\n]*\n)+$/.test(text);
 }

@@ -102,7 +102,7 @@ test('committed nodes stay attached; disposing releases the renderer and prevent
   assert.match(source, /container = null;[\s\S]*tail = '';[\s\S]*mutableNodes = \[\];/);
 });
 
-test('formatted work decreases and long single-block work remains explicitly unchanged', () => {
+test('formatted replies and complete list chunks reduce parser work', () => {
   const chunks = formattedChunks.flatMap(chunk => chunk.match(/[\s\S]{1,17}/g));
   const before = workload(oldSource, chunks, false), after = workload(source, chunks, true);
   assert.ok(after.includingFinalRender.nodes < before.includingFinalRender.nodes / 50);
@@ -110,7 +110,8 @@ test('formatted work decreases and long single-block work remains explicitly unc
   const single = Array.from({ length: 100 }, () => '- synthetic streaming line\n');
   const oldSingle = workload(oldSource, single, false), nextSingle = workload(source, single, true);
   for (const phase of ['streaming', 'includingFinalRender']) {
-    for (const count of ['nodes', 'parsedCharacters', 'renders']) assert.equal(nextSingle[phase][count], oldSingle[phase][count]);
+    for (const count of ['nodes', 'parsedCharacters']) assert.ok(nextSingle[phase][count] < oldSingle[phase][count] / 10);
+    assert.equal(nextSingle[phase].renders, oldSingle[phase].renders);
   }
   assert.equal(nextSingle.streaming.scannedCharacters, nextSingle.finalCharacters);
   assert.ok(after.streaming.scannedCharacters <= after.finalCharacters);
@@ -294,5 +295,22 @@ test('plain streams avoid repeated parser/node work while ambiguous single block
     const fallback = [first, ...Array.from({ length: 40 }, () => '**mutable** text ')];
     const current = workload(source, fallback, true), baseline = workload(oldSource, fallback, false);
     for (const key of ['nodes', 'renders', 'parsedCharacters']) assert.equal(current.streaming[key], baseline.streaming[key]);
+  }
+});
+
+test('completed streamed list items match the full parser through partial lines and block transitions', () => {
+  for (const chunks of [
+    ['- **one**\n', '* [two](https://example.test)\n', '- three\n- four\n', 'partial', '\n\nend'],
+    ['1. one\n', '2. two\n3. three\n', '- changed type\n', '- next\n', '\n# heading'],
+    ['- one\n', '- two\n', '\n', '- next list\n', '- last\n'],
+    ['- one\n', '- two\n', '- partial', ' end\n', '- last\n'],
+  ]) {
+    const f = fixture(source), root = f.root(), expected = f.root(), stream = f.createMessageStream(root);
+    let text = '';
+    for (const chunk of chunks) {
+      text += chunk; stream.append(chunk); f.renderMessage(expected, text);
+      assert.deepEqual(tree(root), tree(expected));
+    }
+    stream.dispose();
   }
 });
