@@ -1149,15 +1149,6 @@ dialog .privacy-note { font-size: 12px; margin: 12px 0 18px; }
 :root[data-look="umber"][data-scheme="dark"] { --page: #1a110c; --paper: #271b14; --ink: #f3e7dd; --muted: #c4aa99; --line: #3d2b20; --accent: #e3a37d; --accent-soft: #3d2618; --accent-ink: #f4cdb4; --neutral: #170f0b; --neutral-raised: #261a13; --primary-fill: #e3a37d; --on-accent: #1a110c; --look-light: rgb(222 124 72 / .2); }
 :root[data-look="umber"][data-scheme="light"] { --page: #efe2d7; --paper: #fbf5f0; --ink: #2f1c13; --muted: #6f5344; --line: #e0cbbb; --accent: #8a4a2c; --accent-soft: #f0dccd; --accent-ink: #6b3820; --neutral: #efe2d7; --neutral-raised: #fbf5f0; --look-light: rgb(204 112 70 / .16); }
 
-:root[data-look="fathom"][data-scheme="dark"] { --page: #0b1724; --paper: #12212f; --ink: #e1ebf3; --muted: #9db1c4; --line: #22354a; --accent: #86bde6; --accent-soft: #173049; --accent-ink: #c4e0f5; --neutral: #08121c; --neutral-raised: #102030; --primary-fill: #86bde6; --on-accent: #08121c; --look-light: rgb(134 189 230 / .09); }
-:root[data-look="fathom"][data-scheme="light"] { --page: #e6eef3; --paper: #fbfdfe; --ink: #0f2436; --muted: #46596b; --line: #cddbe5; --accent: #1d5a8a; --accent-soft: #dae7f0; --accent-ink: #164769; --neutral: #e6eef3; --neutral-raised: #fbfdfe; --primary-fill: #1d5a8a; --on-accent: #fbfdfe; --look-light: rgb(29 90 138 / .12); }
-:root[data-look="linen"][data-scheme="dark"] { --page: #1b1915; --paper: #25221c; --ink: #efe8da; --muted: #b5ab98; --line: #38342b; --accent: #b9c8de; --accent-soft: #2c2f33; --accent-ink: #d7e1ef; --neutral: #171512; --neutral-raised: #24211b; --primary-fill: #efe8da; --on-accent: #171512; --look-light: rgb(240 228 200 / .04); }
-:root[data-look="linen"][data-scheme="light"] { --page: #f2ece0; --paper: #fffdf8; --ink: #22201c; --muted: #5d564a; --line: #e0d7c6; --accent: #2c3d58; --accent-soft: #e6e3da; --accent-ink: #2c3d58; --neutral: #f2ece0; --neutral-raised: #fffdf8; --primary-fill: #2c3d58; --on-accent: #fffdf8; --look-light: rgb(120 100 70 / .07); }
-:root[data-look="lune"][data-scheme="dark"] { --page: #10121a; --paper: #191c26; --ink: #e9ebf2; --muted: #a3a8b8; --line: #272b38; --accent: #c9d2e8; --accent-soft: #232838; --accent-ink: #dfe5f3; --neutral: #0d0f15; --neutral-raised: #181b25; --primary-fill: #e9ebf2; --on-accent: #0d0f15; --look-light: rgb(214 222 244 / .06); --moon-lit: #e9e8e3; --moon-mid: #a3a5b0; --moon-low: rgb(84 88 104 / .55); --moon-dots-blend: screen; --moon-dots-filter: contrast(18); --moon-dots-opacity: .7; }
-:root[data-look="lune"][data-scheme="light"] { --page: #eceff4; --paper: #fcfdfe; --ink: #161a24; --muted: #4d5466; --line: #d8dde6; --accent: #3b4a6b; --accent-soft: #e1e6ef; --accent-ink: #2f3c58; --neutral: #eceff4; --neutral-raised: #fcfdfe; --primary-fill: #161a24; --on-accent: #fcfdfe; --look-light: rgb(255 255 255 / .7); --moon-lit: #ffffff; --moon-mid: #e2e6ee; --moon-low: rgb(206 212 226 / .35); --moon-dots-blend: multiply; --moon-dots-filter: contrast(18) invert(1); --moon-dots-opacity: .45; }
-:root[data-look="vesper"][data-scheme="dark"] { --page: #1b0e13; --paper: #26151c; --ink: #f7e6ea; --muted: #caa5ae; --line: #3d2129; --accent: #f294a6; --accent-soft: #3e1d27; --accent-ink: #f9c4cf; --neutral: #160b0f; --neutral-raised: #24131a; --primary-fill: #f294a6; --on-accent: #1b0e13; --look-light: rgb(246 146 166 / .07); }
-:root[data-look="vesper"][data-scheme="light"] { --page: #f5e9ea; --paper: #fffafa; --ink: #331920; --muted: #6a4650; --line: #e6d0d4; --accent: #a1354f; --accent-soft: #f3dde1; --accent-ink: #7e263c; --neutral: #f5e9ea; --neutral-raised: #fffafa; --primary-fill: #a1354f; --on-accent: #fffafa; --look-light: rgb(236 120 142 / .16); }
-
 :root[data-look="charcoal"] {
   --look-art: radial-gradient(ellipse 135% 32% at 50% 99%,
     transparent 53%, color-mix(in srgb, var(--ink) 12%, transparent) 60%, transparent 67%) fixed;
@@ -1174,53 +1165,6 @@ dialog .privacy-note { font-size: 12px; margin: 12px 0 18px; }
     radial-gradient(ellipse 105% 16% at 81% 95%, color-mix(in srgb, var(--canvas) 94%, var(--accent)) 96%, transparent 100%) fixed,
     radial-gradient(110% 35% at 56% 88%, var(--look-light), transparent 70%) fixed;
 }
-:root[data-look="fathom"] {
-  --look-art:
-    linear-gradient(170deg, var(--canvas) 30%, transparent 78%) fixed,
-    repeating-radial-gradient(circle at 104% 106%, transparent 0 29px, color-mix(in srgb, var(--accent) 16%, transparent) 30px, transparent 31.5px) fixed;
-}
-:root[data-look="linen"] {
-  --look-art:
-    repeating-linear-gradient(0deg, var(--look-light) 0 1px, transparent 1px 3px) fixed,
-    repeating-linear-gradient(90deg, color-mix(in srgb, var(--look-light) 70%, transparent) 0 1px, transparent 1px 4px) fixed;
-}
-:root[data-look="vesper"] {
-  --look-art:
-    radial-gradient(ellipse 70% 42% at 86% 12%, transparent 0, var(--canvas) 80%) fixed,
-    repeating-linear-gradient(-28deg, transparent 0, var(--look-light) 6px 18px, transparent 24px 38px) fixed;
-}
-:root[data-look="lune"] { --look-art: radial-gradient(44% 26% at 86% 9%, var(--look-light), transparent 72%) fixed; }
-/* Lune: a small moon, high on the right and behind the conversation; its shadow
-   edge stipples out as on New Tab. */
-:root[data-look="lune"] body::before,
-:root[data-look="lune"] body::after {
-  content: "";
-  position: fixed;
-  z-index: -1;
-  top: 68px;
-  right: 30px;
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  pointer-events: none;
-}
-:root[data-look="lune"] body::before {
-  background: radial-gradient(circle at 34% 32%, var(--moon-lit) 0, var(--moon-mid) 30%, var(--moon-low) 47%, transparent 63%);
-  opacity: .85;
-}
-:root[data-look="lune"] body::after {
-  background:
-    radial-gradient(closest-side, #6c6c6c, #000) 0 0 / 3px 3px,
-    radial-gradient(closest-side, #fff 84%, #000 100%),
-    radial-gradient(circle at 34% 32%, #fff 0, #c8c8c8 34%, #6a6a6a 52%, #303030 64%, #1c1c1c 72%, #121212 80%, #000 88%);
-  background-blend-mode: screen, multiply, normal;
-  filter: var(--moon-dots-filter);
-  mix-blend-mode: var(--moon-dots-blend);
-  opacity: var(--moon-dots-opacity);
-  -webkit-mask-image: radial-gradient(circle at 34% 32%, transparent 30%, #000 44%);
-  mask-image: radial-gradient(circle at 34% 32%, transparent 30%, #000 44%);
-}
-:root:where([data-look="lune"]) .composer::before { border-radius: 22px; }
 :root[data-look] body {
   background: var(--look-art, radial-gradient(120% 42% at 50% 104%, var(--look-light), transparent 72%) fixed), var(--canvas);
 }

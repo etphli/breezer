@@ -50,11 +50,11 @@ async function openSettings({ appearance = {}, local = {} } = {}) {
   return { ...dom, storage, native, bridge: breezerPrivate, calls, swatches, look, status, cancel };
 }
 
-test('the theme picker offers all fourteen looks in one radio group', async () => {
+test('the theme picker offers all ten looks in one radio group', async () => {
   const page = await openSettings();
   const radios = page.swatches.querySelectorAll('[role="radio"]');
-  assert.equal(radios.length, 14);
-  assert.deepEqual(radios.map((radio) => radio.dataset.value), ['charcoal', 'plum', 'sage', 'umber', 'fathom', 'linen', 'lune', 'vesper', 'coast', 'night', 'mist', 'amber', 'dusk-sea', 'fjord'].map((id) => `look:${id}`));
+  assert.equal(radios.length, 10);
+  assert.deepEqual(radios.map((radio) => radio.dataset.value), ['charcoal', 'plum', 'sage', 'umber', 'coast', 'night', 'mist', 'amber', 'dusk-sea', 'fjord'].map((id) => `look:${id}`));
   for (const id of Object.keys(THEME_LOOKS)) {
     assert.equal(page.look(id).getAttribute('aria-checked'), 'false');
     assert.equal(page.look(id).querySelector('.look-preview').dataset.look, id);

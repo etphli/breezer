@@ -809,17 +809,13 @@ a.item-title:hover { text-decoration-color: currentColor; }
 
 /* ------------------------------------------------------------- Breezer looks
    Chosen in Settings > Appearance > Theme. panel-theme.js marks
-   <html data-look="…"> while the browser shows the look's seed colour. Every
-   look is drawn here in CSS: no images, fonts or other resources.
+   <html data-look="…"> while the browser shows the look's seed colour. The four
+   classic designs use CSS. Landscapes use local WebP images.
 
      charcoal  near-black; a pale horizon of fine dots low on the page, a few far lights
      plum      plum twilight; a dot field drifting across in two soft bands
-     sage      muted green behind frosted panes; glossier with the Glass experiment
+     sage      muted green behind frosted panes; glossier with glass enabled
      umber     clay and umber; a low sun behind two hills
-     fathom    deep water drawn as a sea chart; depth contours ripple out from two corners
-     linen     ivory cloth; a fine weave, one soft fold, ink-blue type
-     lune      a quiet night; a softly shaded moon whose shadow edge dissolves into a fine stipple
-     vesper    rose evening; light falling through slatted blinds
 
    Each has a light and a dark variant and keeps the person's colour mode. */
 
@@ -870,59 +866,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
   --canvas: #eddfd3; --raised: #fbf5f0; --sheet: #fbf5f0;
   --look-field: linear-gradient(180deg, #f3e8df 0%, #ecdccf 50%, #e3c6b2 100%);
   --look-dot: rgb(80 40 20 / .035); --look-glow: rgb(204 112 70 / .34); --look-hill: #d2ad97; --look-hill-far: #dcbda9;
-}
-
-:root[data-look="fathom"][data-scheme="dark"] {
-  --air: #0c1926; --air-deep: #12233a; --card: #13243a; --ink: #e1ebf3; --muted: #9db1c4; --accent: #86bde6;
-  --canvas: #08121c; --raised: #0f1d2c; --sheet: #0d1a28;
-  --look-field: radial-gradient(70% 60% at 96% -10%, #12304d, transparent 70%), linear-gradient(180deg, #07101a, #0a1724 55%, #0c1c2d);
-  --look-line: rgb(134 189 230 / .24); --look-line-far: rgb(134 189 230 / .13);
-}
-:root[data-look="fathom"][data-scheme="light"] {
-  --air: #e3ecf1; --air-deep: #cfdde6; --card: #fbfdfe; --ink: #0f2436; --muted: #46596b; --accent: #1d5a8a;
-  --canvas: #e6eef3; --raised: #fbfdfe; --sheet: #fbfdfe;
-  --look-field: radial-gradient(70% 60% at 96% -10%, #c9dbe7, transparent 70%), linear-gradient(180deg, #eef4f7, #e5edf2 60%, #dbe6ed);
-  --look-line: rgb(29 90 138 / .24); --look-line-far: rgb(29 90 138 / .13);
-}
-:root[data-look="linen"][data-scheme="dark"] {
-  --air: #1d1b17; --air-deep: #29251f; --card: #29261f; --ink: #efe8da; --muted: #b5ab98; --accent: #b9c8de;
-  --canvas: #171512; --raised: #23201b; --sheet: #201d18;
-  --look-field: radial-gradient(120% 90% at 50% 38%, #1f1c17 40%, #12100d 100%);
-  --look-thread: rgb(240 228 200 / .045); --look-thread-cross: rgb(240 228 200 / .03);
-  --look-fold-shade: rgb(0 0 0 / .32); --look-fold-light: rgb(255 245 220 / .055);
-}
-:root[data-look="linen"][data-scheme="light"] {
-  --air: #f1ebdf; --air-deep: #e6dccb; --card: #fffdf8; --ink: #22201c; --muted: #5d564a; --accent: #2c3d58;
-  --canvas: #f2ece0; --raised: #fffdf8; --sheet: #fffdf8;
-  --look-field: radial-gradient(120% 90% at 50% 38%, #f6f1e7 40%, #e6dbc7 100%);
-  --look-thread: rgb(120 100 70 / .075); --look-thread-cross: rgb(120 100 70 / .05);
-  --look-fold-shade: rgb(110 90 60 / .11); --look-fold-light: rgb(255 255 255 / .75);
-}
-:root[data-look="lune"][data-scheme="dark"] {
-  --air: #12141c; --air-deep: #1a1d28; --card: #1b1e29; --ink: #e9ebf2; --muted: #a3a8b8; --accent: #c9d2e8;
-  --canvas: #0d0f15; --raised: #161922; --sheet: #141720;
-  --look-field: radial-gradient(48% 46% at 84% 12%, #1b1f2c, transparent 72%), linear-gradient(180deg, #0b0d12, #0f1118 60%, #13151e);
-  --moon-lit: #e9e8e3; --moon-mid: #a3a5b0; --moon-low: rgb(84 88 104 / .55);
-  --moon-dots-blend: screen; --moon-dots-filter: contrast(18); --moon-dots-opacity: .8;
-}
-:root[data-look="lune"][data-scheme="light"] {
-  --air: #e9ecf2; --air-deep: #d9dee8; --card: #fcfdfe; --ink: #161a24; --muted: #4d5466; --accent: #3b4a6b;
-  --canvas: #eceff4; --raised: #fcfdfe; --sheet: #fcfdfe;
-  --look-field: radial-gradient(48% 46% at 84% 12%, #f8f9fc, transparent 72%), linear-gradient(180deg, #f1f3f7, #e8ebf1 60%, #dfe3eb);
-  --moon-lit: #ffffff; --moon-mid: #e4e8ef; --moon-low: rgb(206 212 226 / .35);
-  --moon-dots-blend: multiply; --moon-dots-filter: contrast(18) invert(1); --moon-dots-opacity: .5;
-}
-:root[data-look="vesper"][data-scheme="dark"] {
-  --air: #1e1015; --air-deep: #2a161d; --card: #2a171e; --ink: #f7e6ea; --muted: #caa5ae; --accent: #f294a6;
-  --canvas: #160b0f; --raised: #22131a; --sheet: #1f1117;
-  --look-field: linear-gradient(180deg, #120709, #190c11 50%, #26111a);
-  --look-slat: rgb(246 146 166 / .085); --look-glow: rgb(200 66 100 / .32);
-}
-:root[data-look="vesper"][data-scheme="light"] {
-  --air: #f6e8ea; --air-deep: #edd5d9; --card: #fffafa; --ink: #331920; --muted: #6a4650; --accent: #a1354f;
-  --canvas: #f5e9ea; --raised: #fffafa; --sheet: #fffafa;
-  --look-field: linear-gradient(180deg, #f9f0f0, #f4e4e6 55%, #edd4d8);
-  --look-slat: rgb(236 120 142 / .2); --look-glow: rgb(238 150 162 / .38);
 }
 
 :root[data-look] body { background: var(--look-field) fixed, var(--canvas); }
@@ -988,7 +931,7 @@ a.item-title:hover { text-decoration-color: currentColor; }
   backdrop-filter: blur(22px) saturate(1.25);
 }
 :root[data-look="sage"] .sheet { border: 1px solid var(--look-pane-edge); }
-/* Gloss: with the Glass experiment the panes catch a light along their top edge. */
+/* Gloss: with glass enabled the panes catch a light along their top edge. */
 :root[data-look="sage"][data-glass="glass"] :is(.composer-box, .sheet) {
   background-color: color-mix(in srgb, var(--raised) var(--glass-opacity, 66%), transparent);
   background-image: linear-gradient(180deg, var(--look-gloss), transparent 42%);
@@ -1003,76 +946,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
     radial-gradient(circle, var(--look-dot) 0 .6px, transparent 1px) 0 0 / 3px 3px,
     radial-gradient(ellipse 54% 34% at 56% 100%, var(--look-glow), transparent 72%),
     radial-gradient(ellipse 120% 52% at 50% 104%, color-mix(in srgb, var(--look-glow) 45%, transparent), transparent 72%);
-}
-
-/* Fathom: depth contours drawn as on a sea chart, rippling out from a deep
-   off the upper right and, more faintly, from the lower left. */
-:root[data-look="fathom"]:not([data-artwork="on"]) body::after {
-  background: repeating-radial-gradient(ellipse 120% 100% at 98% -16%, transparent 0 25px, var(--look-line) 26px, transparent 27.5px);
-  mask-image: radial-gradient(ellipse 62% 74% at 98% -16%, #000 30%, rgb(0 0 0 / .5) 62%, transparent 92%);
-}
-:root[data-look="fathom"]:not([data-artwork="on"]) body::before {
-  background: repeating-radial-gradient(circle at -4% 112%, transparent 0 33px, var(--look-line-far) 34px, transparent 35.5px);
-  mask-image: radial-gradient(circle at -4% 112%, #000 20%, transparent 60%);
-}
-
-/* Linen: a fine plain weave over the cloth, with one soft vertical fold. */
-:root[data-look="linen"]:not([data-artwork="on"]) body::after {
-  background:
-    repeating-linear-gradient(0deg, var(--look-thread) 0 1px, transparent 1px 3px),
-    repeating-linear-gradient(90deg, var(--look-thread-cross) 0 1px, transparent 1px 4px);
-}
-:root[data-look="linen"]:not([data-artwork="on"]) body::before {
-  background: linear-gradient(97deg, transparent 57%, var(--look-fold-shade) 61.6%, var(--look-fold-light) 62%, transparent 66.5%);
-}
-
-/* Lune: a softly shaded moon set into the upper right. body::before is the disc;
-   body::after is a halftone of the same light (a dot screen thresholded by
-   contrast()) masked to the shadow edge, so the terminator dissolves into a
-   fine stipple that thins out toward the dark limb. */
-:root[data-look="lune"] { --moon: 116px; --moon-top: 52px; --moon-right: 120px; }
-:root[data-look="lune"]:not([data-artwork="on"]) body::before,
-:root[data-look="lune"]:not([data-artwork="on"]) body::after {
-  inset: var(--moon-top) var(--moon-right) auto auto;
-  width: var(--moon);
-  height: var(--moon);
-  border-radius: 50%;
-}
-:root[data-look="lune"]:not([data-artwork="on"]) body::before {
-  background:
-    radial-gradient(circle at 44% 46%, rgb(120 122 134 / .1) 0 6%, transparent 11%),
-    radial-gradient(circle at 30% 60%, rgb(120 122 134 / .08) 0 8%, transparent 13%),
-    radial-gradient(circle at 34% 32%, var(--moon-lit) 0, var(--moon-mid) 30%, var(--moon-low) 47%, transparent 63%);
-}
-:root[data-look="lune"]:not([data-artwork="on"]) body::after {
-  background:
-    radial-gradient(closest-side, #6c6c6c, #000) 0 0 / 4px 4px,
-    radial-gradient(closest-side, #fff 84%, #000 100%),
-    radial-gradient(circle at 34% 32%, #fff 0, #c8c8c8 34%, #6a6a6a 52%, #303030 64%, #1c1c1c 72%, #121212 80%, #000 88%);
-  background-blend-mode: screen, multiply, normal;
-  filter: var(--moon-dots-filter);
-  mix-blend-mode: var(--moon-dots-blend);
-  opacity: var(--moon-dots-opacity);
-  mask-image: radial-gradient(circle at 34% 32%, transparent 30%, #000 44%);
-}
-@media (max-width: 1240px) {
-  :root[data-look="lune"] { --moon: 96px; --moon-top: 48px; --moon-right: 56px; }
-}
-@media (max-width: 760px) {
-  :root[data-look="lune"]:not([data-artwork="on"]) body::before,
-  :root[data-look="lune"]:not([data-artwork="on"]) body::after { display: none; }
-}
-
-/* Vesper: rose evening light falling through slatted blinds onto the upper
-   right of the page, over a low glow. */
-:root[data-look="vesper"]:not([data-artwork="on"]) body::after {
-  background: repeating-linear-gradient(-28deg, transparent 0, var(--look-slat) 7px 22px, transparent 29px 46px);
-  mask-image: radial-gradient(ellipse 40% 52% at 76% 26%, #000 10%, rgb(0 0 0 / .45) 55%, transparent 78%);
-}
-:root[data-look="vesper"]:not([data-artwork="on"]) body::before {
-  background:
-    radial-gradient(ellipse 46% 40% at 78% 24%, color-mix(in srgb, var(--look-glow) 60%, transparent), transparent 72%),
-    radial-gradient(ellipse 90% 34% at 30% 104%, var(--look-glow), transparent 72%);
 }
 
 /* The experimental Home, tuned per look: the box takes the look's surface and
@@ -1097,25 +970,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
 }
 :root[data-look="umber"][data-scheme="dark"][data-composer="on"] {
   --lift: inset 0 1px 0 rgb(255 230 210 / .05), 0 0 0 1px rgb(12 6 3 / .55), 0 30px 60px -30px #0a0503;
-}
-:root[data-look="fathom"][data-scheme="dark"][data-composer="on"] {
-  --lift: inset 0 1px 0 rgb(200 230 255 / .05), 0 0 0 1px rgb(2 8 14 / .6), 0 30px 60px -30px #02070c;
-}
-:root[data-look="linen"][data-scheme="light"][data-composer="on"] {
-  --lift: 0 1px 0 rgb(110 90 60 / .08), 0 1px 2px rgb(110 90 60 / .1), 0 22px 40px -28px rgb(80 60 30 / .35);
-}
-/* Lune's box is a quiet glass pill, so the moon keeps the page's attention. */
-:root[data-look="lune"][data-composer="on"] .composer-box {
-  background: color-mix(in srgb, var(--raised) 80%, transparent);
-  border-color: color-mix(in srgb, var(--ink) 12%, transparent);
-  backdrop-filter: blur(14px);
-}
-:root:where([data-look="lune"])[data-composer="on"] .composer-box { border-radius: 28px; }
-:root[data-look="lune"][data-scheme="dark"][data-composer="on"] {
-  --lift: inset 0 1px 0 rgb(230 236 255 / .05), 0 0 0 1px rgb(4 5 9 / .6), 0 30px 60px -30px #030407;
-}
-:root[data-look="vesper"][data-scheme="dark"][data-composer="on"] {
-  --lift: inset 0 1px 0 rgb(255 225 232 / .05), 0 0 0 1px rgb(14 4 8 / .6), 0 30px 60px -30px #0b0306;
 }
 :root[data-look][data-composer="on"] .composer-site:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 

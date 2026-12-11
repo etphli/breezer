@@ -10,7 +10,7 @@ The 1.4 edition opens once on update in a regular window. New profiles go to set
 
 - Sidebar address search, the space dock, glass, Search and Ask, recent conversations and site shortcuts are standard settings. Glass starts at 67% opacity where supported.
 - Version 1 preference records saved every switch. Breezer preserves those values because it cannot distinguish a deliberate opt-out from an old default. New writes store only choices present in the record and subsequent changes.
-- The New Tab clock starts off. The six landscape looks are optional. The release keeps the previous theme until the user picks a new one.
+- The New Tab clock starts off. The six landscape looks are optional. Charcoal, Plum, Sage and Umber keep their artwork. Profiles using Fathom, Linen, Lune or Vesper retain their theme color and mode without the retired artwork.
 - The blue wind button opens Breezer AI. Split View uses the native chooser where available. Downloads fit progress and actions into the sidebar.
 
 ## Performance evidence

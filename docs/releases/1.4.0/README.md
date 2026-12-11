@@ -8,6 +8,12 @@ Choose **Settings → Appearance → Theme** for Coast, Mist, Night, Amber, Dusk
 
 Type to search. Press **Tab** or click the wind icon to ask Breezer AI. The screenshot shows Coast with the clock on and shortcuts hidden.
 
+### Four classics and six landscapes
+
+Charcoal, Plum, Sage and Umber keep their original artwork. If you used Fathom, Linen, Lune or Vesper, your browser keeps its color and light or dark setting. You can choose a new background at any time.
+
+![The ten available backgrounds in dark mode](backgrounds.jpg)
+
 ## Start browsing in one click
 
 ![The first screen offers Start browsing and Customize setup against a coastal landscape](welcome.jpg)

@@ -19,7 +19,7 @@ New Tab search readiness improved by 42% at p99. Median first paint held at 40 m
 
 The optional clock and scenery were off in the default New Tab fixture. The search measurement ends when Breezer registers the submission handler. First paint measures when Chromium shows content, which can occur later.
 
-Each version ran 200 times after warmup on Apple M1 using Playwright 1.64.1. The p99 is the 198th sorted observation. A few slow samples can shift it noticeably. Sidebar loads alternated versions, reversing order each pair. The synthetic fixture clears web storage, observes when the sidebar becomes visible in the DOM and checks the row count and update request. The 2,000 activation samples per version exclude later rendering. New Tab also alternated versions in pairs, with fresh contexts and identical data. Earlier separate batches were sensitive to competing work, so the paired measurements are reported here.
+The timing, memory and transfer figures use candidate [6bcb2ed12](https://github.com/etphli/breezer/commit/6bcb2ed12d85a70af1a30deb15e269c068885ac4), before four unused background styles were removed. Each version ran 200 times after warmup on Apple M1 using Playwright 1.64.1. The p99 is the 198th sorted observation. A few slow samples can shift it noticeably. Sidebar loads alternated versions, reversing order each pair. The synthetic fixture clears web storage, observes when the sidebar becomes visible in the DOM and checks the row count and update request. The 2,000 activation samples per version exclude later rendering. New Tab also alternated versions in pairs, with fresh contexts and identical data. Earlier separate batches were sensitive to competing work, so the paired measurements are reported here.
 
 ## CPU work and memory
 
@@ -35,7 +35,7 @@ In a separate 30-load run per version, Chromium reported the following medians. 
 ## Size and scope
 
 - The sidebar requested 533,100 versus 259,633 unique resource bytes. New Tab transferred 273,463 versus 262,005 bytes and built 269 versus 251 elements.
-- Extension JS, HTML and CSS went from 26,661 to 25,489 lines (4.4% fewer) and 1,350,439 to 1,300,800 bytes. The six optional WebP landscapes add 1.77 MB separately. This includes new modules and shorter CSS formatting. The 60% reduction goal remains unmet. Tests and [design concepts](design/breezer-coast.html) are separate.
+- Extension JS, HTML and CSS went from 26,661 to 25,207 lines (5.5% fewer) and 1,350,439 to 1,281,447 bytes. The six optional WebP landscapes add 1.77 MB separately. This includes new modules and shorter CSS formatting. The 60% reduction goal remains unmet. Tests and [design concepts](design/breezer-coast.html) are separate.
 - The branch started at e5ca6b78d, which already skipped hidden shortcut hashing when the exclusion list was empty. The comparison includes intervening changes since v1.3.7.
 
 ## Reproduce from the repository root

@@ -1,4 +1,4 @@
-// Breezer looks: fourteen appearance presets chosen in the Settings theme picker.
+// Breezer looks: ten appearance presets chosen in the Settings theme picker.
 // Covers the native seed path, Cancel (also after a restart), what pages draw,
 // and that the art stays local with a light and dark variant everywhere.
 import test from 'node:test';
@@ -14,7 +14,7 @@ import { THEME_LOOKS, activeLook, applyTheme, startPanelTheme } from '../../feat
 const extension = new URL('../../features/ai/extension/', import.meta.url);
 const read = (name) => readFile(new URL(name, extension), 'utf8');
 const SCENES = ['coast', 'night', 'mist', 'amber', 'dusk-sea', 'fjord'];
-const IDS = ['charcoal', 'plum', 'sage', 'umber', 'fathom', 'linen', 'lune', 'vesper', ...SCENES];
+const IDS = ['charcoal', 'plum', 'sage', 'umber', ...SCENES];
 const settle = () => new Promise((done) => setTimeout(done, 0));
 
 // The native bridge requires a complete theme write and a matching snapshot.
@@ -53,7 +53,7 @@ function fakeApi({ appearance = { theme: 'tide', colorMode: 'dark', themeCanRest
   };
 }
 
-test('there are fourteen looks, each with a distinct native seed, name and description', () => {
+test('there are ten looks, each with a distinct native seed, name and description', () => {
   assert.deepEqual(Object.keys(THEME_LOOKS), IDS);
   const seeds = IDS.map((id) => THEME_LOOKS[id].seed);
   assert.equal(new Set(seeds).size, IDS.length);
@@ -104,7 +104,7 @@ test('applying a look writes its seed and the existing colour mode atomically', 
 
 test('choosing a plain tone from a look keeps the mode and clears Cancel', async () => {
   const api = fakeApi();
-  await applyThemeLook('lune', { api });
+  await applyThemeLook('coast', { api });
   await applyThemeColor('rose', { api });
   assert.equal(api.current.theme, 'rose');
   assert.equal(api.current.colorMode, 'dark');
@@ -211,24 +211,17 @@ test('classic looks are CSS-only and landscapes use bundled WebP art', async () 
   assert.match(newtab, /prefers-reduced-transparency: reduce/);
 });
 
-test('Lune draws a shaded moon whose shadow edge is a halftone stipple, in both schemes', async () => {
-  const [newtab, panel, settings] = await Promise.all([read('newtab.css'), read('panel.css'), read('settings.css')]);
-  for (const [name, css] of [['newtab', newtab], ['panel', panel], ['settings', settings]]) {
-    const looks = css.slice(css.search(/Breezer looks/));
-    // The stipple is a dot screen thresholded by contrast() and kept to the shadow edge by a mask.
-    assert.match(looks, /data-look="lune"\][^{]*::after \{[^}]*radial-gradient\(closest-side[^}]*background-blend-mode: screen, multiply, normal;[^}]*filter: var\(--moon-dots-filter\);[^}]*mask-image: radial-gradient/, `${name} stipple`);
-    assert.match(looks, /data-look="lune"\][^{]*::before[^{]*\{[^}]*var\(--moon-lit\)/, `${name} disc`);
+test('retired designs leave the saved native color alone and allow a new choice', async () => {
+  for (const [preset, theme] of Object.entries({ fathom: '#1f3b5a', linen: '#d8cbb1', lune: '#2b2f3d', vesper: '#8d3550' })) {
+    const record = { name: preset, preset, theme, colorMode: 'dark' };
+    const api = fakeApi({ appearance: { theme, colorMode: 'dark', themeCanRestore: true }, store: { [ARTWORK_KEY]: record } });
+    assert.equal(activeLook(record, theme), null);
+    assert.deepEqual(await readThemeLook({ api, theme }), { look: null, canCancel: false });
+    assert.equal(api.current.theme, theme);
+    await applyThemeLook('sage', { api });
+    await cancelThemeLook({ api });
+    assert.equal(api.current.theme, theme);
   }
-  for (const scheme of ['light', 'dark']) {
-    for (const token of ['--moon-lit', '--moon-mid', '--moon-dots-blend', '--moon-dots-filter', '--moon-dots-opacity']) {
-      assert.match(newtab, new RegExp(`:root\\[data-look="lune"\\]\\[data-scheme="${scheme}"\\] \\{[^}]*${token}:`), `newtab ${scheme} ${token}`);
-      assert.match(panel, new RegExp(`:root\\[data-look="lune"\\]\\[data-scheme="${scheme}"\\] \\{[^}]*${token}:`), `panel ${scheme} ${token}`);
-    }
-  }
-  // Light scheme inverts the stipple to dark dots instead of white ones.
-  assert.match(newtab, /data-look="lune"\]\[data-scheme="light"\] \{[^}]*--moon-dots-filter: contrast\(18\) invert\(1\)/);
-  // No generated text: the moon is drawn, not typed.
-  assert.doesNotMatch(newtab.slice(newtab.indexOf('/* Lune:')), /content: "[^"]/);
 });
 
 test('extension resources fit the GRIT reservation', async () => {
