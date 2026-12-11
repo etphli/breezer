@@ -564,7 +564,7 @@ test('sidebar menus, one-line dock, icon palette and space gestures work in Chro
   assert.deepEqual(await page.locator('#space-dock > *').evaluateAll(nodes => nodes.map(node => node.id)), ['open-updates', 'spaces', 'open-settings', 'tab-audio-toggle']);
   assert.ok(await page.locator('.divider-row').evaluate(divider =>
     [...document.querySelectorAll('#pinned .row, #today .row')].every(row => divider.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)));
-  assert.equal(await sidebar.getAttribute('data-space-dock'), 'default');
+  assert.equal(await sidebar.getAttribute('data-space-dock'), 'alternate');
   assert.equal(await page.locator('#favorites .tile').count(), 12);
   const favorites = page.locator('#favorites');
   const columnCount = () => favorites.evaluate(node => getComputedStyle(node).gridTemplateColumns.split(' ').length);

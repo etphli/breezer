@@ -17,7 +17,7 @@ export const NAME_MAX = 80;
 
 const SIDEBAR_SLIDES = [
   { focus: 'tabs', title: 'Your tabs run down the side', body: 'Click a tab to switch to it. Drag tabs to reorder them, and right-click one to pin it or put it in a folder.', keys: [['⌘ T', 'New tab'], ['⌘ W', 'Close tab']] },
-  { focus: 'favorites', title: 'Favorites and spaces', body: 'Favorites sit at the top in every space. Spaces keep separate sets of tabs for school, work or anything else. Switch with the dots at the bottom.', keys: [['⌃ 1–4', 'Switch space']] },
+  { focus: 'favorites', title: 'Favorites and spaces', body: 'Favorites sit at the top in every space. Spaces keep separate sets of tabs for school, work or anything else. Switch spaces at the foot of the sidebar.', keys: [['⌃ 1–4', 'Switch space']] },
   { focus: 'settings', title: 'Settings, one click away', body: 'The slider icon at the bottom of the sidebar opens Settings, where you can change anything you chose today.', keys: [['⌘ ,', 'Open Settings']] },
 ];
 const TOP_SLIDES = [

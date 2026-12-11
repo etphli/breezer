@@ -481,13 +481,13 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
   let mirror = {};
   try { mirror = JSON.parse(globalThis.localStorage?.getItem(EXPERIMENT_MIRROR_KEY) || '{}') || {}; } catch { mirror = {}; }
   const layout = () => {
-    const on = experiments ?? { newTabComposer: mirror.composer !== false, glass: mirror.glass === true, glassOpacity: mirror.glassOpacity, personality: mirror.personality };
+    const on = experiments ?? { newTabComposer: mirror.composer !== false, glass: mirror.glass !== false, glassOpacity: mirror.glassOpacity, personality: mirror.personality };
     const html = root.documentElement, opacity = on.glassOpacity;
     if (on.newTabComposer) html.dataset.composer = 'on'; else delete html.dataset.composer;
     if (on.personality && on.personality !== 'off' && Object.hasOwn(PERSONALITIES, on.personality)) html.dataset.personality = on.personality;
     else delete html.dataset.personality;
     html.dataset.glass = glassMode({ enabled: on.glass, fullscreen: fullscreenQuery.matches || windowFullscreen, reducedTransparency: transparencyQuery.matches || forcedQuery.matches });
-    html.style.setProperty('--glass-opacity', Number.isInteger(opacity) && opacity >= 0 && opacity <= 100 ? `${opacity}%` : '66%');
+    html.style.setProperty('--glass-opacity', Number.isInteger(opacity) && opacity >= 0 && opacity <= 100 ? `${opacity}%` : '67%');
   };
   layout();
 
@@ -540,7 +540,7 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
       button.setAttribute('aria-checked', String(checked));
       button.tabIndex = checked ? 0 : -1;
     }
-    const placeholder = mode === 'ask' ? 'Ask Breezer AI anything' : 'Search the web or type an address';
+    const placeholder = mode === 'ask' ? 'Ask Breezer AI anything' : experiments?.newTabClock && askable() ? 'Search the web or ask Breezer' : 'Search the web or type an address';
     input.placeholder = placeholder;
     input.setAttribute('aria-label', placeholder);
     send.setAttribute('aria-label', mode === 'ask' ? 'Ask Breezer AI' : 'Search');
@@ -782,9 +782,29 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
     win.requestAnimationFrame?.(() => { modes.dataset.ready = 'true'; });
   };
 
+  const clock = root.getElementById('newtab-clock');
+  let tick, timeFormat;
+  function syncClock() {
+    clearTimeout(tick);
+    if (!clock || disposed) return;
+    clock.hidden = !experiments?.newTabClock;
+    if (clock.hidden) delete root.documentElement.dataset.clock;
+    else root.documentElement.dataset.clock = 'on';
+    if (clock.hidden || root.hidden) return;
+    const now = new Date();
+    timeFormat ??= new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+    clock.dateTime = now.toISOString();
+    clock.textContent = timeFormat.format(now);
+    renderToday(root, now);
+    tick = setTimeout(syncClock, 60000 - now.getTime() % 60000);
+  }
+  listen(root, 'visibilitychange', syncClock);
+  cleanups.push(() => clearTimeout(tick));
+
   const apply = (next) => {
     experiments = next;
-    mirror = { version: 2, composer: next.newTabComposer, glass: next.glass, glassOpacity: next.glassOpacity, personality: next.personality };
+    syncClock();
+    mirror = { version: 2, composer: next.newTabComposer, clock: next.newTabClock, glass: next.glass, glassOpacity: next.glassOpacity, personality: next.personality };
     try { globalThis.localStorage?.setItem(EXPERIMENT_MIRROR_KEY, JSON.stringify(mirror)); } catch { /* per-viewer convenience only */ }
     layout();
     delete root.documentElement.dataset.layoutPending;

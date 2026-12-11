@@ -15,7 +15,6 @@ const SVG = 'http://www.w3.org/2000/svg';
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 const workspace = new WorkspaceStore({ storage: api.storage });
-const EXPERIMENTS_KEY = 'breezerExperiments';
 const OPEN_SPACE_MESSAGE = 'breezer.workspace.open-space';
 const REVEAL_AUDIO_TAB_MESSAGE = 'breezer.workspace.reveal-audio-tab';
 const windowOpenSpaceKey = (windowId) => `workspace.open-space.${windowId}`;
@@ -156,7 +155,6 @@ const state = {
   suppressClick: false,
   closeFallback: null,
   swipe: null,
-  spaceDock: false,
   drawn: false,
   instant: false,
 };
@@ -927,7 +925,6 @@ function paintSidebar() {
   const sidebar = $('sidebar');
   sidebar.dataset.tone = /^#[0-9a-fA-F]{6}$/.test(state.appearance.theme) ? 'custom' : model.space.tone;
   sidebar.dataset.close = model.prefs.closeButton;
-  sidebar.dataset.spaceDock = state.spaceDock ? 'alternate' : 'default';
   if (sidebar.dataset.folderColors !== model.prefs.folderColors) sidebar.dataset.folderColors = model.prefs.folderColors;
 
   // Favorites
@@ -2673,14 +2670,12 @@ async function initSidebar(route) {
     showToast('Couldn’t find this window.');
     return;
   }
-  const [{ appearance }, tabs, saved, experiments] = await Promise.all([
+  const [{ appearance }, tabs, saved] = await Promise.all([
     loadAppearance(),
     api.tabs.query({ windowId: state.windowId }),
     api.storage.session.get(windowStateKey(state.windowId)).catch(() => ({})),
-    api.storage.local.get(EXPERIMENTS_KEY).catch(() => ({})),
   ]);
   state.appearance = appearance;
-  state.spaceDock = experiments[EXPERIMENTS_KEY]?.spaceDock === true;
   applyAppearance(appearance);
   const windowState = saved[windowStateKey(state.windowId)] || {};
   state.lastActive = windowState.lastActive && typeof windowState.lastActive === 'object' ? windowState.lastActive : {};
@@ -2759,10 +2754,6 @@ function bindSidebar() {
       render();
     }
     if (changes[MEMBERS_KEY] && linkWaits.size) adoptLinks(normalizeMembers(changes[MEMBERS_KEY].newValue));
-    if (changes[EXPERIMENTS_KEY]) {
-      state.spaceDock = changes[EXPERIMENTS_KEY].newValue?.spaceDock === true;
-      render();
-    }
     if (changes[APPEARANCE_REV_KEY]) void refreshAppearance();
   });
   // Space commands are forwarded by the background worker.

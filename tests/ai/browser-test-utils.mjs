@@ -40,7 +40,7 @@ export function collectErrors(page, errors = [], { console: logged = false } = {
   return errors;
 }
 
-const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.mjs': 'application/javascript', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.mjs': 'application/javascript', '.webp': 'image/webp', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json' };
 export const contentType = path => TYPES[extname(path)] || 'application/octet-stream';
 
 // Serves `root` on a free port. `handle(url, response, request)` answers

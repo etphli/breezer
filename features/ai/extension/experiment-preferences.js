@@ -1,8 +1,10 @@
 import { localStorageChanges } from './storage-events.js';
 
 export const EXPERIMENTS_KEY = 'breezerExperiments';
-export const EXPERIMENTS_VERSION = 1;
-const FLAGS = ['glass', 'sidebarSearch', 'newTabComposer', 'newTabRecentChats', 'newTabShortcuts', 'spaceDock'];
+// Version 2 stores only the choices a person made, so later default changes reach
+// everyone who has not chosen. Version 1 records held every field and are kept as saved.
+export const EXPERIMENTS_VERSION = 2;
+const FLAGS = ['glass', 'sidebarSearch', 'newTabComposer', 'newTabRecentChats', 'newTabShortcuts', 'spaceDock', 'newTabClock'];
 
 export const PERSONALITIES = Object.freeze({
   off: { label: 'Standard', description: 'Breezer AI answers in its usual style.', instruction: '' },
@@ -34,11 +36,15 @@ export const PERSONALITIES = Object.freeze({
 
 export const DEFAULT_EXPERIMENTS = Object.freeze({
   version: EXPERIMENTS_VERSION,
-  ...Object.fromEntries(FLAGS.map((flag) => [flag, false])),
+  glass: true,
+  sidebarSearch: true,
   newTabComposer: true,
   newTabRecentChats: true,
   newTabShortcuts: true,
-  glassOpacity: 66,
+  spaceDock: true,
+  // Still an experiment, so it starts off.
+  newTabClock: false,
+  glassOpacity: 67,
   personality: 'off',
 });
 
@@ -75,6 +81,16 @@ export function validateExperimentsPatch(patch) {
   return clean;
 }
 
+// Only the valid choices actually stored, without defaults filled in.
+export function savedExperimentChoices(raw) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const saved = {};
+  for (const flag of FLAGS) if (typeof source[flag] === 'boolean') saved[flag] = source[flag];
+  if (validOpacity(source.glassOpacity)) saved.glassOpacity = source.glassOpacity;
+  if (Object.hasOwn(PERSONALITIES, source.personality)) saved.personality = source.personality;
+  return saved;
+}
+
 export async function readExperiments(api = globalThis.chrome) {
   try {
     const values = await api?.storage?.local?.get?.(EXPERIMENTS_KEY);
@@ -85,14 +101,19 @@ export async function readExperiments(api = globalThis.chrome) {
 }
 
 // Writes are merged with the latest stored record so two pages can change different flags.
-export async function writeExperiments(api, patch) {
+export async function writeExperiments(api, patch, beforeSave) {
   const clean = validateExperimentsPatch(patch);
   const write = async () => {
-    const current = await readExperiments(api);
-    const next = normalizeExperiments({ ...current, ...clean });
-    await api.storage.local.set({ [EXPERIMENTS_KEY]: next });
-    return next;
+    const stored = (await api.storage.local.get(EXPERIMENTS_KEY))?.[EXPERIMENTS_KEY];
+    await beforeSave?.();
+    const record = { ...savedExperimentChoices(stored), ...clean, version: EXPERIMENTS_VERSION };
+    await api.storage.local.set({ [EXPERIMENTS_KEY]: record });
+    return normalizeExperiments(record);
   };
+  return withExperimentLock(write);
+}
+
+export function withExperimentLock(write) {
   const locks = globalThis.navigator?.locks;
   return locks ? locks.request(EXPERIMENTS_KEY, write) : write();
 }

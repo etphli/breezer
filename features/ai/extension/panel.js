@@ -66,6 +66,7 @@ function buttonEl(className, text) {
   return button;
 }
 const fullChat = globalThis.location?.search === '?view=chat';
+if (fullChat) document.documentElement.dataset.view = 'chat';
 const state = {
   profile: { name: '', context: '' },
   recallOS: null,
@@ -521,9 +522,8 @@ function createMessageArticle(message, index) {
   if (message.role === 'assistant') {
     const heading = el('div', 'assistant-heading');
     if (index !== state.messages.findIndex(item => item.role === 'assistant')) heading.classList.add('sr-only');
-    const logo = el('img');
-    logo.src = 'icon128.png';
-    logo.alt = '';
+    const logo = el('span', 'brand-mark');
+    logo.innerHTML = '<svg aria-hidden="true"><use href="#wind"/></svg>';
     heading.append(logo, el('span', '', 'Breezer'));
     article.append(heading);
     if (message.text) renderMessage(body, message.text, renderReplyWidget);

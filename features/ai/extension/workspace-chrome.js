@@ -157,13 +157,14 @@ function mountExperiments(api, sidebar) {
     if (addressEnabled && !followAddress) {
       void import('./address-suggestions.js').then(({ installAddressSuggestions }) => {
         followAddress ??= mountAddress(api, sidebar, installAddressSuggestions);
-        row.hidden = !addressEnabled;
+        row.dataset.address = addressEnabled ? 'on' : 'off';
         followAddress(addressEnabled);
       });
     } else {
       followAddress?.(addressEnabled);
-      row.hidden = !addressEnabled;
+      row.dataset.address = addressEnabled ? 'on' : 'off';
     }
+    sidebar.dataset.spaceDock = experiments.spaceDock ? 'alternate' : 'default';
     sidebar.toggleAttribute('data-glass', experiments.glass);
     sidebar.style.setProperty('--glass-opacity', `${experiments.glassOpacity}%`);
   };
@@ -180,6 +181,71 @@ function mountExperiments(api, sidebar) {
     api.breezerPrivate.showExtensionsMenu(() => { if (api.runtime.lastError) openExtensionsPage(); });
   });
   addEventListener('pagehide', stop, { once: true });
+}
+
+// FULL_CHAT_PATH in experiments.js, which the sidebar does not load.
+const CHAT_PATH = 'panel.html?view=chat';
+
+// Breezer AI and Split View, beside the sidebar address.
+function mountQuickActions(api, sidebar) {
+  const ai = sidebar.querySelector('#sidebar-ai');
+  const split = sidebar.querySelector('#sidebar-split');
+  const routeWindow = parseRoute(location.hash).windowId;
+  let windowId = routeWindow, activeTab;
+  if (windowId === null) void Promise.resolve(api.windows?.getCurrent?.()).then(win => { windowId ??= win?.id ?? null; }).catch(() => {});
+
+  // A compact chat window when the side panel cannot open here.
+  const openCompact = async () => {
+    const url = api.runtime.getURL(CHAT_PATH);
+    try {
+      if (api.windows?.create) return await api.windows.create({ url, type: 'popup', width: 420, height: 640, focused: true });
+    } catch { /* A blocked popup can still open as a tab. */ }
+    await api.tabs.create({ url }).catch(() => {});
+  };
+  ai.addEventListener('click', () => {
+    // sidePanel.open needs this click's gesture, so call it before awaiting anything.
+    let opening;
+    try {
+      opening = Number.isInteger(windowId) && typeof api.sidePanel?.open === 'function'
+        ? api.sidePanel.open({ windowId }) : null;
+    } catch { opening = null; }
+    if (!opening) { void openCompact(); return; }
+    void Promise.resolve(opening).catch(openCompact);
+  });
+
+  if (typeof api.breezerPrivate?.toggleSplitView !== 'function' || !api.tabs?.query) return;
+  const here = id => windowId === null || id === windowId;
+  const paint = tab => {
+    activeTab = tab;
+    const splitOn = Number.isInteger(tab?.splitViewId) && tab.splitViewId >= 0;
+    const label = splitOn ? 'Exit Split View' : 'Split View';
+    split.hidden = !tab;
+    split.setAttribute('aria-pressed', String(splitOn));
+    split.setAttribute('aria-label', label);
+    split.title = label;
+  };
+  const refresh = async () => {
+    try {
+      const [tab] = await api.tabs.query(routeWindow === null ? { active: true, currentWindow: true } : { active: true, windowId: routeWindow });
+      paint(tab);
+    } catch {
+      // The window is closing.
+    }
+  };
+  const onActivated = info => { if (here(info.windowId)) void refresh(); };
+  const onUpdated = (id, _change, tab) => { if (tab?.active && here(tab.windowId)) paint(tab); };
+  split.addEventListener('click', () => {
+    if (!activeTab) return;
+    // Exits an existing split, or opens Chromium's tab chooser for a new one.
+    api.breezerPrivate.toggleSplitView(activeTab.id, () => { void api.runtime.lastError; void refresh(); });
+  });
+  api.tabs.onActivated?.addListener(onActivated);
+  api.tabs.onUpdated?.addListener(onUpdated);
+  addEventListener('pagehide', () => {
+    api.tabs.onActivated?.removeListener(onActivated);
+    api.tabs.onUpdated?.removeListener(onUpdated);
+  }, { once: true });
+  void refresh();
 }
 
 async function checkWindowsUpdate(container) {
@@ -360,6 +426,7 @@ function mountSidebarChrome() {
       || parseRoute(location.hash).view !== 'sidebar') return;
   const sidebar = document.getElementById('sidebar');
   const update = sidebar.querySelector('#sidebar-update');
+  mountQuickActions(api, sidebar);
   mountExperiments(api, sidebar);
   mountDownloads(api, sidebar);
 

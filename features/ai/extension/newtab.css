@@ -1146,3 +1146,63 @@ a.item-title:hover { text-decoration-color: currentColor; }
   :root[data-personality="direct"] .composer-box { box-shadow: none; }
   .composer-box:has(.composer-input:focus-visible) { outline-color: Highlight; }
 }
+:root[data-look="coast"] { --landscape: url("coast.webp"); }
+:root[data-look="night"] { --landscape: url("night.webp"); }
+:root[data-look="mist"] { --landscape: url("mist.webp"); }
+:root[data-look="amber"] { --landscape: url("amber.webp"); }
+:root[data-look="dusk-sea"] { --landscape: url("dusk-sea.webp"); }
+:root[data-look="fjord"] { --landscape: url("fjord.webp"); }
+
+.composer-modes :is(svg, kbd) { display: none; }
+:root[data-clock] .sky { text-align: center; padding-top: clamp(58px, 20vh, 246px); }
+#newtab-clock {
+  font: 200 clamp(60px, min(12vw, 15vh), 128px)/1.15 var(--sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.069em;
+}
+:root[data-clock] .sky .today {
+  position: static; width: auto; height: auto; clip-path: none; white-space: normal;
+  margin: 0 0 clamp(20px, 5vh, 46px); font: 450 clamp(16px, 2vw, 20px)/1.5 var(--sans);
+  letter-spacing: -.015em;
+}
+:root[data-clock][data-composer] .composer-box[data-mode="search"] {
+  display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-radius: 22px;
+}
+:root[data-clock] [data-mode="search"] .composer-input { flex: 1; min-width: 0; font-size: clamp(14px, 2vw, 19px); }
+:root[data-clock] [data-mode="search"] .composer-bar { display: contents; }
+:root[data-clock] [data-mode="search"] .composer-send {
+  order: -1; margin: 0; background: none; color: var(--muted); width: 36px; height: 40px;
+}
+:root[data-clock] [data-mode="search"] .composer-send svg { width: 24px; height: 24px; stroke-width: 1.25; }
+:root[data-clock] [data-mode="search"] .composer-modes { background: none; padding: 0; border: none; }
+:root[data-clock] [data-mode="search"] .composer-thumb { display: none; }
+:root[data-clock] [data-mode="search"] .composer-modes button[data-mode="search"] {
+  position: absolute; width: 1px; height: 1px; padding: 0; clip-path: inset(50%);
+}
+:root[data-clock] [data-mode="search"] .composer-modes:focus-within { outline: 2px solid var(--accent); }
+:root[data-clock] [data-mode="search"] .composer-modes button {
+  display: flex; align-items: center; padding: 0 5px; font-size: 0;
+}
+:root[data-clock] [data-mode="search"] button[data-mode="ask"] kbd {
+  display: block; margin-right: 12px; padding: 5px 8px; border-radius: 6px; background: var(--hover); font: 500 13px var(--sans);
+}
+:root[data-clock] [data-mode="search"] .composer-modes svg { display: block; width: 28px; height: 28px; color: #4667ff; }
+@media (width < 500px) {
+  :root[data-clock] [data-mode="search"] button[data-mode="ask"] kbd { display: none; }
+  :root[data-clock][data-composer] .composer-box[data-mode="search"] { padding-inline: 6px; gap: 2px; }
+}
+@media (forced-colors: none) {
+  :root[data-landscape]:not([data-artwork="on"]) body {
+    background: linear-gradient(#06193330, transparent 65%), var(--landscape) center 52% / cover fixed, var(--canvas);
+  }
+  :root[data-landscape]:not([data-artwork="on"]) body::before, :root[data-landscape]:not([data-artwork="on"]) body::after { display: none; }
+  :root[data-landscape]:not([data-artwork="on"]) :is(#newtab-clock, .sky .today) {
+    color: white; text-shadow: 0 2px 16px #001a3859;
+  }
+  :root[data-landscape] .sky .composer-box { box-shadow: 0 14px 40px #061a3433; }
+  :root[data-landscape] .composer-box:has(.composer-input:focus-visible) {
+    outline: 2px solid #ffffffad; outline-offset: 1px; border-color: #23477442;
+  }
+  :root[data-landscape] .recent-chats { background: var(--raised); padding: 12px; border-radius: 18px; }
+  :root[data-landscape] .composer-status:not(:empty) { background: var(--raised); border-radius: 8px; padding: 4px; }
+}

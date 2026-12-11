@@ -10,14 +10,24 @@ const LOOK_MESSAGES = {
   unchanged: () => '',
 };
 
-const ROWS = [
+// Former experiments now live in their usual categories. Each group names the
+// container in preferences.html that receives it; the Experiments page keeps only
+// features that are still taking shape.
+const GROUPS = [
   {
-    group: 'Look',
+    target: 'appearance-glass-settings', id: 'glass', title: 'Glass',
+    terms: 'glass translucent blur transparency vibrancy window material opacity',
     rows: [
       { flag: 'glass', label: 'Glossy glass', terms: 'glass translucent blur transparency vibrancy window material',
         description: (support) => (support.native
           ? 'Translucent window and New Tab surfaces. Fullscreen and Reduce transparency stay solid.'
           : 'Translucent New Tab surfaces. This build keeps the window frame solid, as do fullscreen and Reduce transparency.') },
+    ],
+  },
+  {
+    target: 'layout-sidebar-settings', id: 'sidebar-tools', title: 'Sidebar tools',
+    terms: 'sidebar address search spaces dock',
+    rows: [
       { flag: 'sidebarSearch', label: 'Address search in the sidebar', terms: 'address bar url search omnibox sidebar location',
         description: () => 'Moves address search and editing into the sidebar and hides the top bar.' },
       { flag: 'spaceDock', label: 'Space dock', terms: 'spaces dock switcher bottom sidebar icons',
@@ -25,7 +35,8 @@ const ROWS = [
     ],
   },
   {
-    group: 'New tab',
+    target: 'newtab-layout-settings', id: 'newtab-layout', title: 'New Tab',
+    terms: 'new tab page layout composer',
     rows: [
       { flag: 'newTabComposer', label: 'Search and ask box', terms: 'new tab composer search ask ai minimal',
         description: () => 'Adds Ask Breezer to search and uses a compact New Tab layout.' },
@@ -33,6 +44,15 @@ const ROWS = [
         description: () => 'Lists your chats under the box. They stay on this device for seven days after the last message.' },
       { flag: 'newTabShortcuts', label: 'Site shortcuts', parent: 'newTabComposer', terms: 'shortcuts sites favorites icons frequent',
         description: () => 'Shows your frequent sites as small icons under the box.' },
+    ],
+  },
+  {
+    target: null, id: 'experiments', title: 'Experiments',
+    terms: 'experiments labs beta preview features',
+    note: 'Features still taking shape. Each one starts off, and turning it off brings back the usual Breezer.',
+    rows: [
+      { flag: 'newTabClock', label: 'New Tab clock', terms: 'clock time date new tab',
+        description: () => 'Shows the time and date on New Tab, following your system’s 12- or 24-hour setting.' },
     ],
   },
 ];
@@ -56,14 +76,25 @@ export async function mountExperimentSettings({ container, api, appearanceReady 
   const supportReady = appearanceReady ? appearanceReady.then(({ nativeGlass }) => ({ native: nativeGlass })) : glassSupport(api);
   const [support, initial] = await Promise.all([supportReady, readExperiments(api)]);
   let value = initial;
-  const section = el('section', 'settings-section experiments', { 'aria-labelledby': 'experiments-heading', 'data-search-terms': 'experiments labs beta preview features' });
-  const heading = el('h2', 'sr-only', { id: 'experiments-heading', text: 'Experiments' });
-  const note = el('p', 'section-note', { text: 'Features still taking shape. Each one starts off and turning it off brings back the usual Breezer.' });
-  section.append(heading, note);
+  const doc = container.ownerDocument;
+  // Groups go to their category's container, or here when a page lacks it.
+  const placed = new Map();
+  const place = (target, node) => {
+    const host = (target && doc.getElementById(target)) || container;
+    if (!placed.has(host)) placed.set(host, []);
+    placed.get(host).push(node);
+  };
   const inputs = new Map();
-  const error = el('p', 'field-error', { id: 'experiments-error', role: 'alert' });
-  error.hidden = true;
-  const opacityRow = el('div', 'setting-row experiment-child', { 'data-search-terms': 'glass opacity transparency translucent' });
+  const errors = new Map();
+  const sectionFor = ({ id, title, terms, note, experiments }) => {
+    const section = el('section', `settings-section${experiments ? ' experiments' : ''}`, { 'aria-labelledby': `${id}-heading`, 'data-search-terms': terms });
+    section.append(el('h2', experiments ? 'sr-only' : '', { id: `${id}-heading`, text: title }));
+    if (note) section.append(el('p', 'section-note', { text: note }));
+    const error = el('p', 'field-error', { id: `${id}-error`, role: 'alert' });
+    error.hidden = true;
+    return { section, error };
+  };
+  const opacityRow = el('div', 'setting-row experiment-child', { 'data-search-terms': 'glass opacity transparency translucent', 'data-experiment-row': 'glassOpacity' });
   const opacityLabel = el('label', 'setting-label', { for: 'experiment-glass-opacity', text: 'Glass opacity' });
   const opacityHelp = el('small', '', { id: 'glass-opacity-help', text: 'Adjusts glossy surfaces on New Tab and the sidebar.' });
   opacityLabel.append(opacityHelp);
@@ -73,10 +104,11 @@ export async function mountExperimentSettings({ container, api, appearanceReady 
   opacityControls.append(opacity, opacityValue);
   opacityRow.append(opacityLabel, opacityControls);
 
-  for (const { group, rows } of ROWS) {
-    const label = el('h3', 'experiment-group-title', { text: group });
+  for (const group of GROUPS) {
+    const { section, error } = sectionFor({ ...group, experiments: group.id === 'experiments' });
+    if (group.id === 'experiments') section.id = 'experiments-section';
     const list = el('div', 'setting-group experiment-group');
-    for (const row of rows) {
+    for (const row of group.rows) {
       const id = `experiment-${row.flag}`;
       const node = el('div', `setting-row${row.parent ? ' experiment-child' : ''}`, { 'data-search-terms': row.terms, 'data-experiment-row': row.flag });
       const text = el('label', 'setting-label', { for: id });
@@ -87,15 +119,17 @@ export async function mountExperimentSettings({ container, api, appearanceReady 
       input.dataset.experiment = row.flag;
       if (row.parent) input.dataset.parent = row.parent;
       inputs.set(row.flag, input);
+      errors.set(input, error);
       node.append(text, input);
       list.append(node);
-      if (row.flag === 'newTabShortcuts') list.append(clearChatsRow(api));
-      if (row.flag === 'glass') list.append(opacityRow);
+      if (row.flag === 'glass') { list.append(opacityRow); errors.set(opacity, error); }
     }
-    section.append(label, list);
+    section.append(list, error);
+    place(group.target, section);
   }
 
-  const personalityTitle = el('h3', 'experiment-group-title', { text: 'Personality' });
+  // Assistant: reply style and saved chats.
+  const { section: assistantSection, error: assistantError } = sectionFor({ id: 'assistant-style', title: 'Personality', terms: 'personality reply style tone voice theme look colors concise brief warm tutor direct assistant command k saved chats' });
   const personalityGroup = el('div', 'setting-group experiment-group');
   const personalityRow = el('div', 'setting-row experiment-personality', { 'data-search-terms': 'personality reply style tone voice theme look colors concise brief warm tutor direct assistant command k' });
   const personalityLabel = el('span', 'setting-label', { id: 'experiment-personality-label' });
@@ -113,9 +147,12 @@ export async function mountExperimentSettings({ container, api, appearanceReady 
   const personalityNote = el('p', 'experiment-note', { text: 'Applies to the sidebar and New Tab. Choose Standard to return to your previous look.' });
   const lookStatus = el('p', 'experiment-note experiment-look-status', { role: 'status', 'aria-live': 'polite' });
   lookStatus.hidden = true;
-  personalityGroup.append(personalityRow, personalityNote, lookStatus);
-  section.append(personalityTitle, personalityGroup, error);
-  container.replaceChildren(section);
+  personalityGroup.append(personalityRow, personalityNote, lookStatus, clearChatsRow(api));
+  assistantSection.append(personalityGroup, assistantError);
+  if (HAS_NATIVE_HELPER) place('assistant-style-settings', assistantSection);
+
+  for (const [host, nodes] of placed) host.replaceChildren(...nodes);
+  if (!placed.has(container)) container.replaceChildren();
 
   const render = () => {
     opacity.value = value.glassOpacity;
@@ -143,20 +180,21 @@ export async function mountExperimentSettings({ container, api, appearanceReady 
   let personalityQueued = false;
 
   const saveNow = async (patch, input) => {
+    const error = errors.get(input) ?? assistantError;
     error.hidden = true;
     if (input) input.dataset.saving = 'true';
     try {
       // The native material changes first; the experiment is stored only after it succeeds.
-      if ('glass' in patch) await applyGlassMaterial(api, patch.glass);
+      const material = 'glass' in patch ? () => applyGlassMaterial(api, patch.glass) : null;
       let look = null;
       if ('personality' in patch) look = await applyPersonalityLook(api, patch.personality);
-      value = await writeExperiments(api, patch);
+      value = await writeExperiments(api, patch, material);
       if (look) {
         lookStatus.textContent = LOOK_MESSAGES[look.colors](look.reason);
         lookStatus.hidden = !lookStatus.textContent;
       }
     } catch (failure) {
-      error.textContent = `Couldn’t save that experiment. ${failure?.message || 'Try again.'}`;
+      error.textContent = `Couldn’t save that setting. ${failure?.message || 'Try again.'}`;
       error.hidden = false;
     } finally {
       if (input) delete input.dataset.saving;
@@ -190,8 +228,7 @@ export async function mountExperimentSettings({ container, api, appearanceReady 
   wireRadioGroup(choices, choose);
   if (!HAS_NATIVE_HELPER) {
     // Builds without the local assistant have nothing for these to change.
-    personalityTitle.remove(); personalityGroup.remove();
-    for (const row of ['newTabRecentChats', 'savedChats']) section.querySelector(`[data-experiment-row="${row}"]`)?.remove();
+    inputs.get('newTabRecentChats')?.closest('.setting-row').remove();
     inputs.delete('newTabRecentChats');
   }
   const stop = watchExperiments(api, (next) => { value = next; render(); });

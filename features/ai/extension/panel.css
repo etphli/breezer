@@ -1390,3 +1390,78 @@ dialog .privacy-note { font-size: 12px; margin: 12px 0 18px; }
 .reply-scale-control input { width: 100%; accent-color: var(--accent); }
 .reply-scale-totals { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; margin-bottom: 0; }
 .reply-scale-totals dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
+
+/* Coast assistant: a crisp blue wind mark, quieter chrome and a composer that reads as one surface.
+   The mark stays Breezer blue in every tone; everything else follows the tone's accent. */
+:root { --wind: #2f6fe4; --wind-ink: #fff; --composer-ring: color-mix(in srgb, var(--ink) 13%, transparent); }
+:root[data-scheme="dark"], :root:not([data-scheme]) { --wind-dark: #5b93f5; }
+@media(prefers-color-scheme:dark) { :root:not([data-scheme]) { --wind: var(--wind-dark); --wind-ink: #0d1a2e; } }
+:root[data-scheme="dark"] { --wind: var(--wind-dark); --wind-ink: #0d1a2e; }
+
+.brand-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--wind);
+  color: var(--wind-ink);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .12), 0 1px 2px color-mix(in srgb, var(--wind) 35%, transparent);
+}
+.brand-mark svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+.brand { font-size: 13.5px; font-weight: 650; letter-spacing: -.012em; }
+.toolbar { padding: 11px 12px 10px 16px; border-bottom-color: transparent; box-shadow: 0 1px 0 var(--hairline); }
+
+.assistant-heading { gap: 8px; color: var(--ink); font-size: 12.5px; font-weight: 650; letter-spacing: -.005em; margin-bottom: 10px; }
+.assistant-heading .brand-mark { width: 20px; height: 20px; border-radius: 6px; }
+.assistant-heading .brand-mark svg { width: 12px; height: 12px; stroke-width: 2.3; }
+
+h1 { font-size: 22px; font-weight: 650; letter-spacing: -.024em; line-height: 1.22; text-wrap: balance; }
+.welcome > .brand-mark {
+  width: 36px; height: 36px; margin-bottom: 16px; border-radius: 10px;
+  box-shadow: 0 6px 18px -8px color-mix(in srgb, var(--wind) 70%, transparent);
+}
+.welcome > .brand-mark svg { width: 21px; height: 21px; }
+.suggestions { gap: 4px; margin-top: 18px; }
+.suggestions button { min-height: 40px; padding: 9px 12px; border-radius: 10px; border-color: transparent; background: var(--tint); font-size: 13.5px; transition: background .15s; }
+.suggestions button:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.suggestions svg { color: var(--accent-ink); }
+
+.messages { padding: 16px 20px 28px; }
+.message { margin-bottom: 28px; }
+.message.user .message-body {
+  background: color-mix(in oklab, var(--accent-soft) 55%, var(--raised));
+  border: 1px solid color-mix(in srgb, var(--accent) 12%, transparent);
+  border-radius: 16px 16px 5px 16px;
+  padding: 9px 14px;
+  max-width: 88%;
+}
+.message.assistant .message-body { font-size: 14px; line-height: 1.62; }
+.message-body pre { border-radius: 10px; }
+
+.compose-area { padding: 6px 12px 12px; }
+.context-row { min-height: 30px; margin-bottom: 6px; padding: 0 6px; background: transparent; border-radius: 9px; }
+.composer::before {
+  border-color: var(--composer-ring);
+  border-radius: 16px;
+  background: var(--raised);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 8px 24px -14px rgb(0 0 0 / .22);
+  transition: border-color .15s, box-shadow .15s;
+}
+.composer:has(textarea:focus)::before { border-color: color-mix(in srgb, var(--accent) 70%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent), 0 8px 24px -14px rgb(0 0 0 / .22); }
+.composer textarea { padding: 13px 54px 13px 14px; }
+.send-button { border-radius: 10px; }
+.composer-tools > .send-button { margin: 0 10px 10px 0; }
+
+/* Full-page chat: a centred reading column with room to breathe. */
+:root[data-view="chat"] .messages { width: min(100%, 720px); align-self: center; padding-inline: 28px; }
+:root[data-view="chat"] .compose-area { width: min(100%, 720px); padding-bottom: 20px; }
+:root[data-view="chat"] .welcome { width: min(100%, 560px); }
+:root[data-view="chat"] h1 { font-size: 28px; max-width: none; }
+:root[data-view="chat"] .toolbar { padding-inline: 20px; }
+
+@media (max-width: 340px) {
+  .messages { padding-inline: 14px; }
+  .compose-area { padding-inline: 8px; }
+}

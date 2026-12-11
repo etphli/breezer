@@ -84,6 +84,38 @@ async function openNewTab(browser, base, { experiments, conversations, chatTabs,
   return { page, context, errors };
 }
 
+test('the optional clock follows local time and keeps Ask available over the landscape', { skip }, async () => {
+  const { page, context, errors } = await openNewTab(await suite.browser(), await suite.base(), {
+    experiments: { newTabClock: true, newTabShortcuts: false },
+  });
+  try {
+    await page.evaluate(() => chrome.storage.local.set({ 'theme.artwork.v1': { preset: 'coast', theme: '#365e8c' } }));
+    await page.waitForFunction(() => document.documentElement.dataset.look === 'coast');
+    const clock = page.locator('#newtab-clock');
+    assert.equal(await clock.innerText(), await page.evaluate(() => new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })));
+    const fill = () => page.locator('#composer-form').evaluate(el => {
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.fillStyle = getComputedStyle(el).backgroundColor;
+      ctx.fillRect(0, 0, 1, 1);
+      return ctx.getImageData(0, 0, 1, 1).data[3];
+    });
+    const glossy = await fill();
+    await page.evaluate(() => chrome.storage.local.set({ breezerExperiments: { newTabClock: true, glassOpacity: 0 } }));
+    assert.equal(await fill(), 0);
+    await page.evaluate(() => chrome.storage.local.set({ breezerExperiments: { newTabClock: true, glassOpacity: 100 } }));
+    const opaque = await fill();
+    assert.equal(opaque, 255);
+    assert.ok(glossy > 0 && glossy < opaque);
+    await page.evaluate(() => chrome.storage.local.set({ breezerExperiments: { newTabClock: true, glass: false, glassOpacity: 0 } }));
+    assert.equal(await fill(), opaque);
+    await page.locator('button[data-mode="ask"] svg').click();
+    assert.equal(await page.locator('#composer-form').getAttribute('data-mode'), 'ask');
+    await page.evaluate(() => chrome.storage.local.set({ breezerExperiments: { newTabClock: false } }));
+    await clock.waitFor({ state: 'hidden' });
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test('New Tab defaults work alongside optional experiments', { skip, timeout: 120_000 }, async () => {
   const base = await suite.base();
   const browser = await suite.browser();
@@ -93,7 +125,8 @@ test('New Tab defaults work alongside optional experiments', { skip, timeout: 12
     const html = await page.evaluate(() => ({ ...document.documentElement.dataset }));
     assert.equal(html.composer, 'on');
     assert.equal(html.personality, undefined);
-    assert.equal(html.glass, 'solid');
+    // Glass is on by default.
+    assert.equal(html.glass, 'glass');
     assert.equal(await page.locator('#composer').isVisible(), true);
     assert.equal(await page.locator('#composer-modes').isVisible(), true);
     await page.waitForFunction(() => document.activeElement?.id === 'composer-input');
@@ -337,10 +370,10 @@ test('New Tab recents return to the exact live chat tab', { skip, timeout: 30_00
   await context.close();
 });
 
-test('Settings > Experiments saves each toggle, gates native glass and personality looks', { skip, timeout: 90_000 }, async () => {
+test('Settings places former experiments in their categories, keeps the clock in Experiments, gates native glass and personality looks', { skip, timeout: 90_000 }, async () => {
   const base = `${await suite.base()}/workspace.html`;
   const browser = await suite.browser();
-  const open = async ({ nativeGlass, failGlass = false, colorMode = 'light', video } = {}) => {
+  const open = async ({ nativeGlass, failGlass = false, colorMode = 'light', video, experiments } = {}) => {
     const viewport = { width: 1200, height: 900 };
     const context = await browser.newContext({ viewport, colorScheme: colorMode, reducedMotion: video ? 'no-preference' : 'reduce', ...(video ? { recordVideo: { dir: video, size: viewport } } : {}) });
     await context.addInitScript(({ nativeGlass }) => {
@@ -352,6 +385,7 @@ test('Settings > Experiments saves each toggle, gates native glass and personali
       }));
     }, { nativeGlass });
     await context.addInitScript(installSettingsFixture, { colorMode, theme: 'mint' });
+    if (experiments) await context.addInitScript((value) => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); chrome.storage.local.set({ breezerExperiments: value }); } }, experiments);
     if (failGlass) await context.addInitScript(() => {
       const set = chrome.breezerPrivate.setAppearance;
       chrome.breezerPrivate.setAppearance = async (patch) => { if ('nativeGlass' in patch) throw new Error('The window material could not change.'); return set(patch); };
@@ -359,80 +393,133 @@ test('Settings > Experiments saves each toggle, gates native glass and personali
     const page = await context.newPage();
     const errors = collectErrors(page);
     await page.goto(`${base}#/settings/experiments`);
-    await page.locator('#experiments-heading').waitFor();
+    await page.locator('#experiments-heading').waitFor({ state: 'attached' });
     return { page, context, errors };
   };
+  const go = async (page, category) => { await page.evaluate((c) => { location.hash = `#/settings/${c}`; }, category); await page.locator(`.settings-page[data-page="${category}"]:not([hidden])`).waitFor(); };
   const record = (page) => page.evaluate(() => fx.local.breezerExperiments);
   {
     const { page, context, errors } = await open({ nativeGlass: false });
     assert.equal(await page.locator('.nav-item[aria-current="page"]').innerText(), 'Experiments');
+    // Experiments holds only the clock, and it starts off.
     const toggles = page.locator('#experiments-settings input.toggle');
-    const glassOpacity = page.getByRole('slider', { name: 'Glass opacity' });
-    assert.equal(await toggles.count(), 6);
-    assert.equal(await glassOpacity.isDisabled(), true);
-    assert.deepEqual(await toggles.evaluateAll(nodes => nodes.filter(node => node.checked).map(node => node.id)), ['experiment-newTabComposer', 'experiment-newTabRecentChats', 'experiment-newTabShortcuts']);
-    assert.equal(await page.locator('#experiment-newTabRecentChats').isDisabled(), false);
-    assert.equal(await page.locator('[role="radio"][aria-checked="true"]', { hasText: 'Standard' }).count(), 1);
-    assert.match(await page.locator('[data-experiment-row="glass"] small').innerText(), /Translucent window/);
+    assert.deepEqual(await toggles.evaluateAll(nodes => nodes.map(node => [node.id, node.checked])), [['experiment-newTabClock', false]]);
     await captureScreenshot(page, { path: join(evidence, 'settings-experiments-default.png'), fullPage: true });
+    await page.getByLabel('New Tab clock').check();
+    await page.waitForFunction(() => fx.local.breezerExperiments?.newTabClock === true);
+    // The fixture has no extension service worker. Exercise its real startup sync.
+    await page.evaluate(async () => (await import('./experiments.js')).installNativeAddressExperiments(chrome));
+    assert.equal(await page.evaluate(() => fx.appearance.nativeGlass), true);
 
-    await page.getByLabel('Search and ask box').uncheck();
-    await page.waitForFunction(() => fx.local.breezerExperiments?.newTabComposer === false);
-    await page.getByLabel('Search and ask box').check();
-    await page.waitForFunction(() => fx.local.breezerExperiments?.newTabComposer === true);
-    await page.getByLabel('Recent conversations').check();
-    await page.getByLabel('Space dock').check();
-    await page.getByLabel('Address search in the sidebar').check();
-    await page.waitForFunction(() => fx.local.breezerExperiments?.sidebarSearch === true);
-    await page.getByLabel('Glossy glass').check();
-    await page.waitForFunction(() => fx.local.breezerExperiments?.glass === true);
+    await go(page, 'appearance');
+    const glassOpacity = page.getByRole('slider', { name: 'Glass opacity' });
+    assert.equal(await page.getByLabel('Glossy glass').isChecked(), true);
+    assert.equal(await glassOpacity.inputValue(), '67');
+    assert.match(await page.locator('[data-experiment-row="glass"] small').innerText(), /Translucent window/);
+    await captureScreenshot(page, { path: join(evidence, 'settings-appearance-glass.png'), fullPage: true });
     await glassOpacity.press('Home');
     await page.waitForFunction(() => fx.local.breezerExperiments?.glassOpacity === 0);
     await glassOpacity.press('End');
     await page.waitForFunction(() => fx.local.breezerExperiments?.glassOpacity === 100);
-    const calls = await page.evaluate(() => fx.calls.filter(([name, patch]) => name === 'setAppearance' && 'nativeGlass' in patch));
-    assert.deepEqual(calls.map(([, patch]) => patch), [{ nativeGlass: true }]);
 
+    await go(page, 'layout');
+    for (const label of ['Address search in the sidebar', 'Space dock']) assert.equal(await page.getByLabel(label).isChecked(), true);
+    await page.getByLabel('Space dock').uncheck();
+    await page.waitForFunction(() => fx.local.breezerExperiments?.spaceDock === false);
+
+    await go(page, 'newtab');
+    for (const label of ['Search and ask box', 'Recent conversations', 'Site shortcuts']) assert.equal(await page.getByLabel(label).isChecked(), true);
+    await page.getByLabel('Search and ask box').uncheck();
+    await page.waitForFunction(() => fx.local.breezerExperiments?.newTabComposer === false);
+    assert.equal(await page.getByLabel('Site shortcuts').isDisabled(), true);
+    await page.getByLabel('Search and ask box').check();
+    await page.waitForFunction(() => fx.local.breezerExperiments?.newTabComposer === true);
+
+    await go(page, 'assistant');
+    assert.equal(await page.locator('[role="radio"][aria-checked="true"]', { hasText: 'Standard' }).count(), 1);
+    await page.getByRole('button', { name: 'Clear' }).waitFor();
     await page.getByRole('radio', { name: 'Tutor' }).click();
     await page.getByText('Browser colors changed to match.', { exact: false }).waitFor();
     assert.equal((await record(page)).personality, 'tutor');
     assert.equal(await page.evaluate(() => fx.appearance.theme), '#2d6b5a');
-    await captureScreenshot(page, { path: join(evidence, 'settings-experiments-on.png'), fullPage: true });
+    await captureScreenshot(page, { path: join(evidence, 'settings-assistant-personality.png'), fullPage: true });
     await page.getByRole('radio', { name: 'Standard' }).click();
     await page.getByText('Your previous browser colors are back.').waitFor();
     assert.equal(await page.evaluate(() => fx.appearance.theme), 'mint');
 
-    const saved = await record(page);
-    assert.deepEqual(saved, { version: 1, glass: true, glassOpacity: 100, sidebarSearch: true, newTabComposer: true, newTabRecentChats: true, newTabShortcuts: true, spaceDock: true, personality: 'off' });
-    await page.locator('#settings-search').fill('personality');
-    await page.locator('#settings-results .result-title', { hasText: /^Style$/ }).waitFor();
+    // Only explicit choices are stored.
+    assert.deepEqual(await record(page), { version: 2, newTabClock: true, glassOpacity: 100, spaceDock: false, newTabComposer: true, personality: 'off' });
+    for (const [query, title] of [['personality', /^Style$/], ['glass opacity', /^Glass opacity$/], ['space dock', /^Space dock$/], ['clock', /^New Tab clock$/]]) {
+      await page.locator('#settings-search').fill(query);
+      await page.locator('#settings-results .result-title', { hasText: title }).first().waitFor();
+    }
     assert.deepEqual(errors, []);
+    await context.close();
+  }
+  {
+    // Hold a worker read while Settings requests solid glass. The user's
+    // change must finish last, even when the worker captured an old record.
+    const { page, context } = await open({ nativeGlass: false });
+    await go(page, 'appearance');
+    await page.evaluate(async () => {
+      const { installNativeAddressExperiments } = await import('./experiments.js');
+      const bridge = chrome.breezerPrivate, get = bridge.getAppearance;
+      const captured = Promise.withResolvers(), resume = Promise.withResolvers();
+      bridge.getAppearance = async () => {
+        bridge.getAppearance = get;
+        const snapshot = await get();
+        captured.resolve();
+        await resume.promise;
+        return snapshot;
+      };
+      window.finishStartup = resume.resolve;
+      window.startup = installNativeAddressExperiments(chrome);
+      await captured.promise;
+    });
+    await page.getByLabel('Glossy glass').uncheck();
+    await page.evaluate(() => { finishStartup(); return startup; });
+    await page.waitForFunction(() => fx.local.breezerExperiments?.glass === false);
+    assert.equal(await page.evaluate(() => fx.appearance.nativeGlass), false);
+    await context.close();
+  }
+  {
+    // A saved choice of solid glass stays, and the native material is left alone.
+    const { page, context } = await open({ nativeGlass: false, experiments: { version: 1, glass: false, glassOpacity: 66, sidebarSearch: false, newTabComposer: true, newTabRecentChats: true, newTabShortcuts: true, spaceDock: false, personality: 'off' } });
+    await go(page, 'appearance');
+    await page.waitForFunction(() => document.getElementById('experiment-glass')?.checked === false);
+    assert.equal(await page.getByRole('slider', { name: 'Glass opacity' }).isDisabled(), true);
+    await go(page, 'layout');
+    assert.equal(await page.getByLabel('Space dock').isChecked(), false);
+    assert.equal(await page.evaluate(() => fx.calls.some(([, patch]) => patch && 'nativeGlass' in patch)), false);
     await context.close();
   }
   {
     // Without native glass the description says so and nothing native is called.
     const { page, context } = await open({ colorMode: 'dark' });
+    await go(page, 'appearance');
     assert.match(await page.locator('[data-experiment-row="glass"] small').innerText(), /keeps the window frame solid/);
-    await page.getByLabel('Glossy glass').check();
-    await page.waitForFunction(() => fx.local.breezerExperiments?.glass === true);
+    await page.getByLabel('Glossy glass').uncheck();
+    await page.waitForFunction(() => fx.local.breezerExperiments?.glass === false);
     assert.equal(await page.evaluate(() => fx.calls.some(([, patch]) => patch && 'nativeGlass' in patch)), false);
-    await captureScreenshot(page, { path: join(evidence, 'settings-experiments-dark.png'), fullPage: true });
+    await captureScreenshot(page, { path: join(evidence, 'settings-appearance-dark.png'), fullPage: true });
     await context.close();
   }
   {
-    // A failed native change leaves the experiment off and says why.
-    const { page, context } = await open({ nativeGlass: false, failGlass: true });
+    // A failed native change keeps the saved setting and says why.
+    const { page, context } = await open({ nativeGlass: true, failGlass: true });
+    await go(page, 'appearance');
     await page.getByLabel('Glossy glass').click();
     await page.getByText('The window material could not change.', { exact: false }).waitFor();
-    assert.equal(await page.getByLabel('Glossy glass').isChecked(), false);
-    assert.equal((await record(page))?.glass ?? false, false);
+    assert.equal(await page.getByLabel('Glossy glass').isChecked(), true);
+    assert.equal((await record(page))?.glass, undefined);
     await context.close();
   }
   if (evidenceEnabled) {
     const dir = join(evidence, 'video-tmp');
     const { page, context } = await open({ nativeGlass: false, video: dir });
     await page.waitForTimeout(400);
-    for (const label of ['Search and ask box', 'Recent conversations', 'Site shortcuts', 'Glossy glass']) { await page.getByLabel(label).check(); await page.waitForTimeout(450); }
+    await page.getByLabel('New Tab clock').check(); await page.waitForTimeout(450);
+    await go(page, 'assistant');
     for (const name of ['Brief', 'Warm', 'Tutor', 'Direct', 'Standard']) { await page.getByRole('radio', { name }).click(); await page.waitForTimeout(500); }
     const path = await page.video().path();
     await context.close();

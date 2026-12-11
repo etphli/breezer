@@ -1,4 +1,4 @@
-import { EXPERIMENTS_KEY, PERSONALITIES, normalizeExperiments, readExperiments, watchExperiments } from './experiment-preferences.js';
+import { EXPERIMENTS_KEY, PERSONALITIES, normalizeExperiments, readExperiments, watchExperiments, withExperimentLock } from './experiment-preferences.js';
 export * from './experiment-preferences.js';
 import { readAppearance } from './panel-theme.js';
 import { APPEARANCE_REV_KEY } from './workspace-store.js';
@@ -22,8 +22,8 @@ export const openChatKey = (tabId) => `breezer-open-chat-${tabId}`;
 export function installNativeAddressExperiments(api) {
   if (typeof api?.breezerPrivate?.setAppearance !== 'function') return;
   let pending = Promise.resolve();
-  const update = () => {
-    pending = pending.then(async () => {
+  const update = (startup = false) => {
+    pending = pending.then(() => withExperimentLock(async () => {
       const values = await api.storage.local.get(EXPERIMENTS_KEY);
       const { sidebarSearch, newTabComposer } = normalizeExperiments(values[EXPERIMENTS_KEY]);
       const appearance = await readAppearance(api);
@@ -32,14 +32,19 @@ export function installNativeAddressExperiments(api) {
           appearance.sidebarAddressSearch !== sidebarSearch) patch.sidebarAddressSearch = sidebarSearch;
       if (typeof appearance?.newTabComposer === 'boolean' &&
           appearance.newTabComposer !== newTabComposer) patch.newTabComposer = newTabComposer;
-      if (Object.keys(patch).length) await setNativeExperiment(api, patch);
-    }).catch(() => {});
+      // Native policies can reject the entire patch. Keep glass independent
+      // and hold the same lock as Settings until the profile write finishes.
+      if (Object.keys(patch).length) await setNativeExperiment(api, patch).catch(() => {});
+      if (startup && appearance?.nativeGlass === false && typeof values[EXPERIMENTS_KEY]?.glass !== 'boolean') {
+        await setNativeExperiment(api, { nativeGlass: true });
+      }
+    })).catch(() => {});
     return pending;
   };
   watchExperiments(api, (next, previous) => {
     if (next.sidebarSearch !== previous.sidebarSearch || next.newTabComposer !== previous.newTabComposer) void update();
   });
-  return update();
+  return update(true);
 }
 
 // ------------------------------------------------------------------ personality

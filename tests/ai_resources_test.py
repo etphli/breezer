@@ -59,7 +59,7 @@ class ResourceBudgetTests(unittest.TestCase):
     "includes": [5980],
   },
 }'''
-        for key, size in [(old, 50), (overlay.RESOURCE_KEY, 50), (overlay.RESOURCE_KEY, 64)]:
+        for key, size in [(old, 50), (overlay.RESOURCE_KEY, 50), (overlay.RESOURCE_KEY, 64), (overlay.RESOURCE_KEY, 72)]:
             with self.subTest(key=key, size=size), tempfile.TemporaryDirectory() as directory:
                 tree = Path(directory)
                 target = tree / 'tools/gritsettings/resource_ids.spec'

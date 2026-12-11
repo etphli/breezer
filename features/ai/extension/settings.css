@@ -922,3 +922,9 @@ input[type="range"] { width: 220px; accent-color: var(--accent); }
 #recallos-settings summary { cursor: pointer; font-weight: 600; }
 #recallos-form { display: grid; gap: 7px; margin-top: 12px; }
 #recallos-form .text-input { width: 100%; }
+.look-preview[data-look="coast"] { --lp-art: url("coast.webp") center 60% / cover; --lp-field: #365e8c; }
+.look-preview[data-look="night"] { --lp-art: url("night.webp") center 60% / cover; --lp-field: #263667; }
+.look-preview[data-look="mist"] { --lp-art: url("mist.webp") center 60% / cover; --lp-field: #315f62; }
+.look-preview[data-look="amber"] { --lp-art: url("amber.webp") center 60% / cover; --lp-field: #a95140; }
+.look-preview[data-look="dusk-sea"] { --lp-art: url("dusk-sea.webp") center 60% / cover; --lp-field: #69679b; }
+.look-preview[data-look="fjord"] { --lp-art: url("fjord.webp") center 60% / cover; --lp-field: #415e73; }

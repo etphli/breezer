@@ -2,9 +2,9 @@ import { mountExperimentSettings } from '../../features/ai/extension/experiment-
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createDom, userClick } from './settings-dom.mjs';
+import { createDom, event, userClick } from './settings-dom.mjs';
 import {
-  EXPERIMENTS_KEY, PERSONALITIES, applyPersonalityLook, readExperiments,
+  EXPERIMENTS_KEY, PERSONALITIES, applyPersonalityLook, readExperiments, installNativeAddressExperiments,
 } from '../../features/ai/extension/experiments.js';
 import { ARTWORK_KEY, applyThemeColor } from '../../features/ai/extension/browser-theme.js';
 
@@ -76,7 +76,7 @@ test('quick personality choices settle on the last one chosen', { timeout: 5000 
   dom.document.body.append(container);
   const ui = await mountExperimentSettings({ container, api });
   t.after(() => { release.resolve(); ui.dispose(); });
-  const radio = (id) => container.querySelector(`[role="radio"][data-value="${id}"]`);
+  const radio = (id) => dom.document.querySelector(`#assistant-style-settings [role="radio"][data-value="${id}"]`);
   userClick(radio('concise'));
   await applying.promise;
   userClick(radio('off'));
@@ -115,4 +115,58 @@ test('Standard does not restore over a colour picked after its personality check
   };
   assert.deepEqual(await applyPersonalityLook(api, 'off'), { colors: 'unchanged' });
   assert.equal(state.appearance.theme, '#123456');
+});
+
+test('former experiments mount in their categories and Experiments holds only the clock', async (t) => {
+  const dom = createDom(html);
+  Object.assign(globalThis, dom.globals);
+  globalThis.window = dom.window;
+  const { api, data, state } = fakeApi();
+  state.appearance.nativeGlass = false;
+  await installNativeAddressExperiments(api);
+  const container = dom.document.getElementById('experiments-settings');
+  const ui = await mountExperimentSettings({ container, api });
+  t.after(() => ui.dispose());
+  const page = (id) => dom.document.getElementById(id).closest('.settings-page').dataset.page;
+  const rowPage = (row) => dom.document.querySelector(`[data-experiment-row="${row}"]`).closest('.settings-page').dataset.page;
+  assert.equal(page('appearance-glass-settings'), 'appearance');
+  assert.deepEqual(['glass', 'glassOpacity', 'sidebarSearch', 'spaceDock', 'newTabComposer', 'newTabShortcuts', 'savedChats', 'newTabClock'].map(rowPage),
+    ['appearance', 'appearance', 'layout', 'layout', 'newtab', 'newtab', 'assistant', 'experiments']);
+  assert.equal(dom.document.querySelector('#assistant-style-settings [role="radiogroup"]') !== null, true);
+  assert.deepEqual([...container.querySelectorAll('input.toggle')].map((input) => input.id), ['experiment-newTabClock']);
+  for (const id of ['glass', 'sidebarSearch', 'spaceDock', 'newTabComposer']) assert.equal(dom.document.getElementById(`experiment-${id}`).checked, true);
+  assert.equal(dom.document.getElementById('experiment-newTabClock').checked, false);
+  assert.equal(dom.document.getElementById('experiment-glass-opacity').value, '67');
+  // Startup syncs the native default before Settings opens.
+  assert.equal(state.appearance.nativeGlass, true);
+  const clock = dom.document.getElementById('experiment-newTabClock');
+  clock.checked = true;
+  clock.dispatchEvent(event('change'));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(data[EXPERIMENTS_KEY], { newTabClock: true, version: 2 });
+});
+
+test('the glass default never overrides a saved choice of solid glass', async () => {
+  const { api, data, state } = fakeApi();
+  state.appearance.nativeGlass = false;
+  data[EXPERIMENTS_KEY] = { glass: false, version: 2 };
+  await installNativeAddressExperiments(api);
+  assert.equal(state.appearance.nativeGlass, false);
+  delete data[EXPERIMENTS_KEY];
+  await installNativeAddressExperiments(api);
+  assert.equal(state.appearance.nativeGlass, true);
+});
+
+test('managed glass cannot prevent the native address defaults from syncing', async () => {
+  const { api, state } = fakeApi();
+  Object.assign(state.appearance, { nativeGlass: false, sidebarAddressSearch: false, newTabComposer: false });
+  const apply = api.breezerPrivate.setAppearance;
+  api.breezerPrivate.setAppearance = patch => {
+    if ('nativeGlass' in patch) throw Error('Managed material');
+    return apply(patch);
+  };
+  await installNativeAddressExperiments(api);
+  assert.equal(state.appearance.sidebarAddressSearch, true);
+  assert.equal(state.appearance.newTabComposer, true);
+  assert.equal(state.appearance.nativeGlass, false);
 });
