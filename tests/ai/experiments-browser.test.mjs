@@ -1,3 +1,4 @@
+import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -153,7 +154,7 @@ test('New Tab defaults work alongside optional experiments', { skip, timeout: 12
       assert.equal(html.glass, 'glass');
       assert.equal(html.personality, 'warm');
       await page.locator('#composer-input').focus();
-      await page.screenshot({ path: join(evidence, `newtab-experiments-${colorScheme}.png`) });
+      await captureScreenshot(page, { path: join(evidence, `newtab-experiments-${colorScheme}.png`) });
       assert.deepEqual(errors, []);
       await context.close();
     }
@@ -311,7 +312,7 @@ test('New Tab defaults work alongside optional experiments', { skip, timeout: 12
       const { page, context } = await openNewTab(browser, base, { experiments: { newTabComposer: true, newTabShortcuts: true, personality }, viewport: { width: 1100, height: 620 } });
       await page.locator('#composer-sites li').first().waitFor();
       await page.getByRole('radio', { name: 'Ask Breezer' }).click();
-      await page.screenshot({ path: join(evidence, `newtab-personality-${personality}.png`) });
+      await captureScreenshot(page, { path: join(evidence, `newtab-personality-${personality}.png`) });
       await context.close();
     }
 
@@ -320,7 +321,7 @@ test('New Tab defaults work alongside optional experiments', { skip, timeout: 12
       const { page, context } = await openNewTab(browser, base, { experiments: ALL_ON, conversations: CHATS, viewport: { width: 390, height: 780 } });
       await page.locator('#recent-chats-list .recent-chat').first().waitFor();
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-      await page.screenshot({ path: join(evidence, 'newtab-experiments-narrow.png') });
+      await captureScreenshot(page, { path: join(evidence, 'newtab-experiments-narrow.png') });
       await context.close();
     }
 
@@ -422,7 +423,7 @@ test('Settings > Experiments saves each toggle, gates native glass and personali
       assert.equal(await page.locator('#experiment-newTabRecentChats').isDisabled(), false);
       assert.equal(await page.locator('[role="radio"][aria-checked="true"]', { hasText: 'Standard' }).count(), 1);
       assert.match(await page.locator('[data-experiment-row="glass"] small').innerText(), /Translucent window/);
-      await page.screenshot({ path: join(evidence, 'settings-experiments-default.png'), fullPage: true });
+      await captureScreenshot(page, { path: join(evidence, 'settings-experiments-default.png'), fullPage: true });
 
       await page.getByLabel('Search and ask box').uncheck();
       await page.waitForFunction(() => fx.local.breezerExperiments?.newTabComposer === false);
@@ -445,7 +446,7 @@ test('Settings > Experiments saves each toggle, gates native glass and personali
       await page.getByText('Browser colors changed to match.', { exact: false }).waitFor();
       assert.equal((await record(page)).personality, 'tutor');
       assert.equal(await page.evaluate(() => fx.appearance.theme), '#2d6b5a');
-      await page.screenshot({ path: join(evidence, 'settings-experiments-on.png'), fullPage: true });
+      await captureScreenshot(page, { path: join(evidence, 'settings-experiments-on.png'), fullPage: true });
       await page.getByRole('radio', { name: 'Standard' }).click();
       await page.getByText('Your previous browser colors are back.').waitFor();
       assert.equal(await page.evaluate(() => fx.appearance.theme), 'mint');
@@ -464,7 +465,7 @@ test('Settings > Experiments saves each toggle, gates native glass and personali
       await page.getByLabel('Glossy glass').check();
       await page.waitForFunction(() => fx.local.breezerExperiments?.glass === true);
       assert.equal(await page.evaluate(() => fx.calls.some(([, patch]) => patch && 'nativeGlass' in patch)), false);
-      await page.screenshot({ path: join(evidence, 'settings-experiments-dark.png'), fullPage: true });
+      await captureScreenshot(page, { path: join(evidence, 'settings-experiments-dark.png'), fullPage: true });
       await context.close();
     }
     {

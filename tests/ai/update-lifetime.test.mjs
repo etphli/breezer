@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { installBackground } from '../../features/ai/extension/background.js';
 import { fakeChrome, event } from './browser-api-fixture.mjs';
 
-const idle = () => new Promise(resolve => setTimeout(resolve, 300));
 function fixture() {
   const { api } = fakeChrome(), natives = [];
   api.runtime.id = 'test';
@@ -29,69 +28,73 @@ function fixture() {
   return { open, natives, reply };
 }
 
-test('updater starts on demand and releases empty checks and errors without closing Settings', async () => {
+test('updater starts on demand and releases empty checks and errors without closing Settings', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { open, natives, reply } = fixture(), port = open();
   try {
     assert.equal(natives.length, 0, 'an unused updater port needs no process');
     port.onMessage.emit({ type: 'update-check', id: '1' });
     assert.equal(natives.length, 1);
     reply(natives[0], '1', { available: false });
-    await idle();
+    t.mock.timers.tick(300);
     assert.equal(natives[0].disconnected, true);
     assert.equal(port.disconnected, false);
     port.onMessage.emit({ type: 'update-check', id: '2' });
     assert.equal(natives.length, 2);
     reply(natives[1], '2', 'GitHub is unavailable.', false);
-    await idle();
+    t.mock.timers.tick(300);
     assert.equal(natives[1].disconnected, true);
     assert.deepEqual(port.sent.map(message => message.ok), [true, false]);
     assert.equal(port.disconnected, false);
   } finally { port.disconnect(); }
 });
 
-test('pending checks, checked candidates and active installations retain their native state', async () => {
+test('pending checks, checked candidates and active installations retain their native state', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { open, natives, reply } = fixture(), port = open();
   try {
     port.onMessage.emit({ type: 'update-check', id: 'check' });
     const native = natives[0];
-    await idle(); assert.equal(native.disconnected, false, 'pending check');
+    t.mock.timers.tick(300); assert.equal(native.disconnected, false, 'pending check');
     reply(native, 'check', { available: true, version: '1.2.0' });
-    await idle(); assert.equal(native.disconnected, false, 'checked candidate');
+    t.mock.timers.tick(300); assert.equal(native.disconnected, false, 'checked candidate');
     port.onMessage.emit({ type: 'update-install', id: 'failed-handoff' });
     reply(native, 'failed-handoff', 'Worker did not start.', false);
-    await idle(); assert.equal(native.disconnected, false, 'failed handoff retains checked candidate');
+    t.mock.timers.tick(300); assert.equal(native.disconnected, false, 'failed handoff retains checked candidate');
     port.onMessage.emit({ type: 'update-install', id: 'install' });
     reply(native, 'install', { installing: true });
-    await idle(); assert.equal(native.disconnected, false, 'installation acknowledged');
+    t.mock.timers.tick(300); assert.equal(native.disconnected, false, 'installation acknowledged');
     port.onMessage.emit({ type: 'update-status', id: 'status' });
     reply(native, 'status', { phase: 'downloading' });
-    await idle(); assert.equal(native.disconnected, false, 'worker still running');
+    t.mock.timers.tick(300); assert.equal(native.disconnected, false, 'worker still running');
     port.onMessage.emit({ type: 'update-status', id: 'finished' });
     reply(native, 'finished', { phase: 'failed' });
-    await idle(); assert.equal(native.disconnected, true, 'terminal worker status');
+    t.mock.timers.tick(300); assert.equal(native.disconnected, true, 'terminal worker status');
     assert.equal(natives.length, 1, 'all stateful actions use the checked host');
     assert.equal(port.disconnected, false);
   } finally { port.disconnect(); }
 });
 
-test('a later empty check releases an earlier checked candidate; stale native events cannot close its replacement', async () => {
+test('a later empty check releases an earlier checked candidate; stale native events cannot close its replacement', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { open, natives, reply } = fixture(), port = open();
   try {
     port.onMessage.emit({ type: 'update-check', id: '1' });
     reply(natives[0], '1', { available: true });
     port.onMessage.emit({ type: 'update-check', id: '2' });
     reply(natives[0], '2', { available: false });
-    await idle(); assert.equal(natives[0].disconnected, true);
+    t.mock.timers.tick(300); assert.equal(natives[0].disconnected, true);
     port.onMessage.emit({ type: 'update-status', id: '3' });
     assert.equal(natives.length, 2);
     natives[0].onDisconnect.emit(); reply(natives[0], '3', { phase: 'installed' });
     assert.equal(port.disconnected, false); assert.equal(port.sent.length, 2);
     reply(natives[1], '3', {});
-    await idle(); assert.equal(natives[1].disconnected, true);
+    t.mock.timers.tick(300); assert.equal(natives[1].disconnected, true);
   } finally { port.disconnect(); }
 });
 
-test('updater connections keep page ownership and close on unexpected host failure', async () => {
+test('updater connections keep page ownership and close on unexpected host failure', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const { open, natives, reply } = fixture(), first = open(), second = open();
   try {
     first.onMessage.emit({ type: 'update-check', id: '1' });

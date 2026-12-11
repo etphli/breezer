@@ -1,3 +1,4 @@
+import { captureScreenshot } from './browser-test-utils.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -63,7 +64,7 @@ try {
   assert.equal(await page.locator('#output').innerText(), 'Hello, Docs!');
   const evidence = process.env.BREEZER_AI_EVIDENCE || '/tmp/breezer-docs-control-evidence';
   await mkdir(evidence, { recursive: true });
-  await page.screenshot({ path: `${evidence}/docs-editor-fixture.png` });
+  await captureScreenshot(page, { path: `${evidence}/docs-editor-fixture.png` });
   const inputCount = () => calls.filter(method => method.startsWith('Input.')).length;
   const currentEditor = async () => (await tools.snapshot(tab, session)).elements.find(el => el.type === 'canvas-editor');
   const insert = async text => tools.execute(session, 'browser_type', { elementId: (await currentEditor()).id, text, mode: 'insert' });

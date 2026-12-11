@@ -1,3 +1,4 @@
+import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -124,7 +125,7 @@ test('theme proposal cards apply, restore and paint sandboxed artwork on the new
 
     const first = card.locator('.theme-proposal').first();
     assert.equal(await card.locator('.theme-restore-button').isHidden(), true, 'nothing to restore yet');
-    await card.screenshot({ path: `${evidence}/theme-proposal-cards.png`, fullPage: true });
+    await captureScreenshot(card, { path: `${evidence}/theme-proposal-cards.png`, fullPage: true });
 
     const tab = await context.newPage();
     tab.on('pageerror', (error) => errors.push(error.message));
@@ -141,7 +142,7 @@ test('theme proposal cards apply, restore and paint sandboxed artwork on the new
     assert.deepEqual(await card.evaluate(() => window.bridgeCalls), [{ theme: '#274c77', colorMode: 'dark', expectedThemeState: { theme: 'tide', colorMode: 'light' } }]);
     assert.equal(await first.getByRole('button', { name: 'Applied' }).isDisabled(), true);
     await card.locator('.theme-restore-button').waitFor({ state: 'visible' });
-    await card.screenshot({ path: `${evidence}/theme-proposal-applied.png`, fullPage: true });
+    await captureScreenshot(card, { path: `${evidence}/theme-proposal-applied.png`, fullPage: true });
 
     // The open new tab follows the apply and keeps content above the art.
     await tab.waitForSelector('html[data-artwork="on"] iframe.theme-artwork');
@@ -155,7 +156,7 @@ test('theme proposal cards apply, restore and paint sandboxed artwork on the new
     });
     assert.deepEqual(layering, { first: true, hit: true, sandbox: '' });
     await tab.waitForTimeout(400);
-    await tab.screenshot({ path: `${evidence}/theme-newtab-artwork.png` });
+    await captureScreenshot(tab, { path: `${evidence}/theme-newtab-artwork.png` });
 
     // Persisted across reloads.
     await tab.reload();
@@ -388,7 +389,7 @@ test('a pasted image paints crisply behind the artwork in the preview and the ne
     assert.match(await first.locator('.theme-proposal-meta').textContent(), /with your image and background art/);
     assert.match(await card.locator('.theme-proposal').nth(1).locator('.theme-proposal-meta').textContent(), /with your image$/);
     await card.waitForTimeout(300);
-    await card.screenshot({ path: `${evidence}/theme-proposal-image.png`, fullPage: true });
+    await captureScreenshot(card, { path: `${evidence}/theme-proposal-image.png`, fullPage: true });
 
     await first.getByRole('button', { name: 'Apply theme' }).click();
     await first.getByText('Applied “Harbour at dusk”.').waitFor();
@@ -443,7 +444,7 @@ test('a pasted image paints crisply behind the artwork in the preview and the ne
       return picture === document.querySelector('img.theme-image');
     });
     assert.equal(imageSurvivedTabSwitch, true, 'returning to an image-only theme keeps the mounted image');
-    await tab.screenshot({ path: `${evidence}/theme-newtab-image-only.png` });
+    await captureScreenshot(tab, { path: `${evidence}/theme-newtab-image-only.png` });
 
     // Restore returns to the look from before the first theme: no image.
     await card.locator('.theme-restore-button').click();

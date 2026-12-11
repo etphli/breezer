@@ -1,3 +1,4 @@
+import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -91,7 +92,7 @@ async function captureLongPage(page, name) {
     const scrollY = await page.evaluate(() => window.scrollY);
     if (tiles.at(-1)?.scrollY === scrollY) break;
     const file = `${name}-tile-${String(tiles.length + 1).padStart(2, '0')}.png`;
-    await page.screenshot({ path: `${evidence}/${file}`, fullPage: false });
+    await captureScreenshot(page, { path: `${evidence}/${file}`, fullPage: false });
     tiles.push({ file, scrollY, mastheadBottom: await page.locator('.masthead').evaluate(node => node.getBoundingClientRect().bottom) });
     if (scrollY + viewport.height >= height) break;
   }
@@ -125,6 +126,13 @@ test('What\'s new page renders, closes its tab and opens Settings', { skip }, as
       assert.equal(await page.title(), `What's new in Breezer ${RELEASE_VERSION}`);
       assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
       assert.equal(await page.locator('.feature h3').count(), 5);
+      assert.equal(await page.evaluate(() => {
+        const ids = [...document.querySelectorAll('[id]')].map(node => node.id);
+        return new Set(ids).size === ids.length && [...document.querySelectorAll('.feature')].every(article => {
+          const heading = document.getElementById(article.getAttribute('aria-labelledby'));
+          return heading?.tagName === 'H3' && article.contains(heading);
+        });
+      }), true, 'feature names resolve to unique rendered headings');
       assert.equal(await page.locator('.release img').evaluate(node => node.complete && node.naturalWidth > 0), true);
       // Cream, even though the OS asks for dark.
       assert.equal(await page.$eval('body', (body) => getComputedStyle(body).backgroundColor), 'rgb(243, 235, 218)');
@@ -147,7 +155,7 @@ test('What\'s new page renders, closes its tab and opens Settings', { skip }, as
         if (!box.width) return Boolean(art.closest('.feature-secondary')) && !art.closest('.feature').querySelector('.feature-details').open;
         return box.width > 200 && box.height > 120 && box.right <= plate.right + 0.5 && box.bottom <= plate.bottom + 0.5;
       })), true);
-      await page.screenshot({ path: `${evidence}/whats-new-desktop.png` });
+      await captureScreenshot(page, { path: `${evidence}/whats-new-desktop.png` });
       await captureLongPage(page, 'whats-new-desktop');
 
       // Keyboard: Continue browsing first, then Settings, with a visible ring.
@@ -158,7 +166,7 @@ test('What\'s new page renders, closes its tab and opens Settings', { skip }, as
       assert.equal(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle), 'solid');
       const focusGap = await page.evaluate(() => document.querySelector('.page-index').getBoundingClientRect().top - document.activeElement.getBoundingClientRect().bottom);
       assert.ok(focusGap >= 12, 'masthead focus outline and shadow clear the following section index');
-      await page.screenshot({ path: `${evidence}/whats-new-keyboard-focus.png` });
+      await captureScreenshot(page, { path: `${evidence}/whats-new-keyboard-focus.png` });
 
       await page.click('.masthead [data-action="continue"]');
       await page.waitForFunction(() => window.fx.removed.length === 1);
@@ -182,7 +190,7 @@ test('What\'s new page renders, closes its tab and opens Settings', { skip }, as
     await withPage(browser, base, { path: 'efficiency.html' }, async (page) => {
       assert.equal(await page.$eval('.full-results', (details) => details.open), false);
       assert.equal(await page.$eval('.measurement-details', details => details.open), false);
-      await page.screenshot({ path: `${evidence}/whats-new-results-collapsed.png`, clip: await page.$eval('.results', node => ({ x: 0, y: node.getBoundingClientRect().top + scrollY, width: 1440, height: node.getBoundingClientRect().height })), fullPage: true });
+      await captureScreenshot(page, { path: `${evidence}/whats-new-results-collapsed.png`, clip: await page.$eval('.results', node => ({ x: 0, y: node.getBoundingClientRect().top + scrollY, width: 1440, height: node.getBoundingClientRect().height })), fullPage: true });
       await page.locator('.measurement-details > summary').click();
       assert.deepEqual(await page.$$eval('.results .reading h3, .results .reading h4', (nodes) => nodes.map((node) => node.id)), ['r-first-load', 'r-saved-records', 'r-new-tab', 'r-relaunch']);
       const [candidate, previous] = await page.$$eval('#r-first-load ~ * .bar-mark rect, .reading:first-child .bar-mark rect', (rects) => rects.slice(0, 2).map((rect) => rect.getBoundingClientRect().width));
@@ -192,9 +200,9 @@ test('What\'s new page renders, closes its tab and opens Settings', { skip }, as
         const ratio = await contrast(page, selector);
         assert.ok(ratio >= 4.5, `${selector} contrast ${ratio.toFixed(2)}`);
       }
-      await page.screenshot({ path: `${evidence}/whats-new-results.png`, clip: await page.$eval('.results', (node) => { const box = node.getBoundingClientRect(); return { x: 0, y: box.top + scrollY, width: 1440, height: box.height }; }), fullPage: true });
+      await captureScreenshot(page, { path: `${evidence}/whats-new-results.png`, clip: await page.$eval('.results', (node) => { const box = node.getBoundingClientRect(); return { x: 0, y: box.top + scrollY, width: 1440, height: box.height }; }), fullPage: true });
       await page.locator('.results-more > summary').click();
-      await page.screenshot({ path: `${evidence}/whats-new-results-expanded.png`, clip: await page.$eval('.results', node => ({ x: 0, y: node.getBoundingClientRect().top + scrollY, width: 1440, height: node.getBoundingClientRect().height })), fullPage: true });
+      await captureScreenshot(page, { path: `${evidence}/whats-new-results-expanded.png`, clip: await page.$eval('.results', node => ({ x: 0, y: node.getBoundingClientRect().top + scrollY, width: 1440, height: node.getBoundingClientRect().height })), fullPage: true });
 
       // "See the full results" opens the details and lands on the table.
       await page.click('.results-lede a');
@@ -206,7 +214,7 @@ test('What\'s new page renders, closes its tab and opens Settings', { skip }, as
         assert.ok(ratio >= 4.5, `${selector} contrast ${ratio.toFixed(2)}`);
       }
       assert.equal(await page.$eval('.table-scroll', (region) => region.scrollWidth <= region.clientWidth), true, 'the full table fits on desktop');
-      await page.screenshot({ path: `${evidence}/whats-new-results-full.png`, clip: await page.$eval('.full-results', (node) => { const box = node.getBoundingClientRect(); return { x: 0, y: box.top + scrollY, width: 1440, height: box.height }; }), fullPage: true });
+      await captureScreenshot(page, { path: `${evidence}/whats-new-results-full.png`, clip: await page.$eval('.full-results', (node) => { const box = node.getBoundingClientRect(); return { x: 0, y: box.top + scrollY, width: 1440, height: box.height }; }), fullPage: true });
 
       // The summary is a keyboard control with a visible ring.
       await page.focus('.results-article .button');
@@ -233,7 +241,7 @@ test('What\'s new page renders, closes its tab and opens Settings', { skip }, as
       assert.equal(await page.$eval('.pdf-shot', (shot) => getComputedStyle(shot).animationIterationCount), '1');
       await page.locator('#patch-135').scrollIntoViewIfNeeded();
       await page.waitForTimeout(2200);
-      await page.locator('#patch-135').screenshot({ path: `${evidence}/whats-new-135-motion-end.png` });
+      await captureScreenshot(page.locator('#patch-135'), { path: `${evidence}/whats-new-135-motion-end.png` });
     });
     await withPage(browser, base, {}, async (page) => {
       assert.equal(await page.$eval('.breeze-line', (line) => getComputedStyle(line).animationName), 'none');
@@ -241,25 +249,25 @@ test('What\'s new page renders, closes its tab and opens Settings', { skip }, as
       assert.equal(await page.$eval('.pdf-shot', (shot) => getComputedStyle(shot).transform), 'none');
       // The 1.3.5 hero is a large wide drawing on desktop.
       assert.equal(await page.$eval('.patch-hero .hero-wide', (art) => art.getBoundingClientRect().width > 600 && getComputedStyle(art.parentElement).getPropertyValue('display') !== 'none'), true);
-      await page.locator('#patch-135').screenshot({ path: `${evidence}/whats-new-135-reduced.png` });
+      await captureScreenshot(page.locator('#patch-135'), { path: `${evidence}/whats-new-135-reduced.png` });
       assert.equal(await page.$eval('.breeze-line', (line) => getComputedStyle(line).strokeDashoffset), '0px');
     });
 
     // Windows laptop at 125%: 1366x768 physical is about 1093x614 CSS pixels.
     await withPage(browser, base, { viewport: { width: 1093, height: 614 }, deviceScaleFactor: 1.25 }, async (page) => {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-      await page.locator('#patch-135').screenshot({ path: `${evidence}/whats-new-135-1366-125.png` });
+      await captureScreenshot(page.locator('#patch-135'), { path: `${evidence}/whats-new-135-1366-125.png` });
     });
 
     await withPage(browser, base, { viewport: { width: 390, height: 844 } }, async (page) => {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= 390), true);
       assert.deepEqual(await page.$eval('.patch-hero', (hero) => [getComputedStyle(hero.querySelector('.hero-wide')).display, hero.querySelector('.hero-narrow').getBoundingClientRect().right <= 390]), ['none', true]);
-      await page.locator('#patch-135').screenshot({ path: `${evidence}/whats-new-135-narrow.png` });
+      await captureScreenshot(page.locator('#patch-135'), { path: `${evidence}/whats-new-135-narrow.png` });
       const stacked = await page.$$eval('.feature', rows => rows.map(row =>
         row.querySelector('.feature-copy').getBoundingClientRect().top >= row.querySelector('.plate').getBoundingClientRect().bottom));
       assert.deepEqual(stacked, [true, true, true, true, true]);
       assert.equal(await page.$$eval('.plate, .pending', nodes => nodes.every(node => node.getBoundingClientRect().right <= 390)), true);
-      await page.screenshot({ path: `${evidence}/whats-new-narrow.png` });
+      await captureScreenshot(page, { path: `${evidence}/whats-new-narrow.png` });
       await captureLongPage(page, 'whats-new-narrow');
       const limits = await page.evaluate(() => {
         const group = document.querySelector('.verification-group');
@@ -268,7 +276,7 @@ test('What\'s new page renders, closes its tab and opens Settings', { skip }, as
         const bottom = (group || rows.at(-1)).getBoundingClientRect().bottom + scrollY;
         return { x: 0, y: top, width: innerWidth, height: bottom - top };
       });
-      await page.screenshot({ path: `${evidence}/whats-new-limitations-narrow.png`, clip: limits, fullPage: true });
+      await captureScreenshot(page, { path: `${evidence}/whats-new-limitations-narrow.png`, clip: limits, fullPage: true });
     });
 
     // The linked reference article is part of the app's rendered UI too.
@@ -280,11 +288,11 @@ test('What\'s new page renders, closes its tab and opens Settings', { skip }, as
         assert.ok(await contrast(page, '.benchmark-story-body p') >= 4.5, `${name} reference article contrast`);
         const footerGap = await page.locator('.benchmark-story-footer').evaluate(footer => { const [first, second] = [...footer.querySelectorAll('a')].map(node => node.getBoundingClientRect()); return second.top > first.top + 4 ? second.top - first.bottom : second.left - first.right; });
         assert.ok(footerGap >= 12, `${name} footer actions have separate targets`);
-        await page.screenshot({ path: `${evidence}/efficiency-${name}.png` });
+        await captureScreenshot(page, { path: `${evidence}/efficiency-${name}.png` });
         if (name !== 'dark') {
           await captureLongPage(page, `efficiency-${name}`);
-          await page.locator('.benchmark-story-note').screenshot({ path: `${evidence}/efficiency-method-${name}.png`, animations: 'disabled' });
-          await page.locator('.story-table:not(.story-code-table)').screenshot({ path: `${evidence}/efficiency-browser-table-${name}.png`, animations: 'disabled' });
+          await captureScreenshot(page.locator('.benchmark-story-note'), { path: `${evidence}/efficiency-method-${name}.png`, animations: 'disabled' });
+          await captureScreenshot(page.locator('.story-table:not(.story-code-table)'), { path: `${evidence}/efficiency-browser-table-${name}.png`, animations: 'disabled' });
           await page.getByRole('heading', { name: 'Saved tabs', exact: true }).evaluate(node => { node.scrollIntoView({ block: 'start' }); scrollBy(0, -16); });
           const savedTabs = await page.evaluate(() => {
             const headings = [...document.querySelectorAll('.benchmark-story-heading')];
@@ -294,12 +302,12 @@ test('What\'s new page renders, closes its tab and opens Settings', { skip }, as
             return range.getBoundingClientRect().toJSON();
           });
           assert.ok(savedTabs.top >= 0 && savedTabs.bottom <= await page.evaluate(() => innerHeight), `${name} saved-tab explanation fits its capture: ${JSON.stringify(savedTabs)}`);
-          await page.screenshot({ path: `${evidence}/efficiency-saved-tabs-${name}.png`, clip: savedTabs, animations: 'disabled' });
+          await captureScreenshot(page, { path: `${evidence}/efficiency-saved-tabs-${name}.png`, clip: savedTabs, animations: 'disabled' });
           if (name === 'narrow') {
             await page.setViewportSize({ width: 320, height: 844 });
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, '320px reference article stays contained');
-            await page.locator('.story-table:not(.story-code-table)').screenshot({ path: `${evidence}/efficiency-browser-table-320.png`, animations: 'disabled' });
-            await page.locator('.story-code-table').screenshot({ path: `${evidence}/efficiency-code-table-320.png`, animations: 'disabled' });
+            await captureScreenshot(page.locator('.story-table:not(.story-code-table)'), { path: `${evidence}/efficiency-browser-table-320.png`, animations: 'disabled' });
+            await captureScreenshot(page.locator('.story-code-table'), { path: `${evidence}/efficiency-code-table-320.png`, animations: 'disabled' });
             await page.setViewportSize({ width: 390, height: 844 });
           }
         }
@@ -322,7 +330,7 @@ test('What\'s new page renders, closes its tab and opens Settings', { skip }, as
       await page.waitForSelector('#close-hint', { state: 'visible' });
       assert.deepEqual(await page.evaluate(() => window.fx), { removed: [], closed: 1 });
       assert.equal(await page.isEnabled('.closing [data-action="continue"]'), true);
-      await page.screenshot({ path: `${evidence}/whats-new-close-refused.png`, fullPage: true });
+      await captureScreenshot(page, { path: `${evidence}/whats-new-close-refused.png`, fullPage: true });
     });
     await withPage(browser, base, { tabs: 'none' }, async (page) => {
       await page.click('.masthead [data-action="continue"]');

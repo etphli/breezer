@@ -1,3 +1,4 @@
+import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -77,7 +78,7 @@ test('folder colors: Settings mode, context menu, keyboard, custom hex, preview 
     const initial = await stored();
     await head.click({ button: 'right' });
     assert.equal(await page.locator('#menu .menu-swatches').count(), 1, 'the default folder menu offers colors');
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/folder-colors-default-menu.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/folder-colors-default-menu.png` });
 
     await page.getByRole('menuitemradio', { name: 'Custom color' }).click();
     await page.getByRole('textbox', { name: 'Hex color' }).fill('#38f');
@@ -110,7 +111,7 @@ test('folder colors: Settings mode, context menu, keyboard, custom hex, preview 
     await settings.waitForFunction(() => window.fx.local['workspace.v1'].prefs.folderColors === 'row');
     assert.equal(await group.locator('[data-value="row"]').getAttribute('aria-checked'), 'true');
     await settings.locator('[data-pref="folderColors"]').evaluate((node) => node.closest('.setting-row').scrollIntoView({ block: 'center' }));
-    await settings.screenshot({ animations: 'disabled', path: `${evidence}/folder-colors-settings.png` });
+    await captureScreenshot(settings, { animations: 'disabled', path: `${evidence}/folder-colors-settings.png` });
     await settings.close();
     await page.reload();
     await folder.waitFor();
@@ -138,7 +139,7 @@ test('folder colors: Settings mode, context menu, keyboard, custom hex, preview 
     const rowTint = await titleContrast(page);
     assert.notEqual(rowTint.background, 'rgba(0, 0, 0, 0)', 'whole row is tinted');
     assert.ok(rowTint.ratio >= 4.5, `row title contrast ${rowTint.ratio.toFixed(2)}`);
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/folder-colors-row-light.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/folder-colors-row-light.png` });
 
     // Custom: the swatch opens a hex field; typing previews, Escape reverts and returns focus.
     await head.click({ button: 'right' });
@@ -150,7 +151,7 @@ test('folder colors: Settings mode, context menu, keyboard, custom hex, preview 
     await hex.fill('#38f');
     assert.equal(await folder.getAttribute('data-color'), 'custom', 'typing previews the color');
     assert.equal((await stored()).color, 'rose', 'preview is not saved');
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/folder-colors-custom-editor.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/folder-colors-custom-editor.png` });
     await page.keyboard.press('Escape');
     assert.equal(await hex.isHidden(), true);
     assert.equal(await folder.getAttribute('data-color'), 'rose', 'Escape reverts the preview');
@@ -193,7 +194,7 @@ test('folder colors: Settings mode, context menu, keyboard, custom hex, preview 
     const dark = await titleContrast(page);
     assert.ok(dark.ratio >= 4.5, `dark row title contrast ${dark.ratio.toFixed(2)}`);
     await page.locator('#toast').evaluate((node) => { node.hidden = true; });
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/folder-colors-row-dark.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/folder-colors-row-dark.png` });
 
     // Light tint colors the glyph and the whole card evenly, without a row band.
     await page.evaluate(async () => {
@@ -216,7 +217,7 @@ test('folder colors: Settings mode, context menu, keyboard, custom hex, preview 
     assert.equal(card.backgroundColor, card.expected, 'the card carries a trace of its own color');
     assert.notEqual(await head.locator('.folder-glyph').evaluate((node) => getComputedStyle(node).color),
       await page.locator('.row:not(.folder-row) .title').first().evaluate((node) => getComputedStyle(node).color));
-    await page.screenshot({ animations: 'disabled', path: `${evidence}/folder-colors-icon-light.png` });
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/folder-colors-icon-light.png` });
 
     // Off hides a saved color while keeping the palette available. Reset can
     // clear that saved color without enabling the display.

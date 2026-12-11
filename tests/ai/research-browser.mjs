@@ -1,3 +1,4 @@
+import { captureScreenshot } from './browser-test-utils.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
@@ -147,7 +148,7 @@ try {
   assert.equal(await page.locator('#context-toggle').isVisible(), false);
   assert.equal(await page.locator('#research-label').innerText(), '2 sources');
   assert.match(await page.locator('#context-hint').innerText(), /Text only.*screenshots and control off/);
-  await page.screenshot({ animations: 'disabled', path: `${evidence}/research-selected-tabs.png` });
+  await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/research-selected-tabs.png` });
   await page.locator('#prompt').fill('Compare these two pages and cite sources.');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => window.sent.some(message => message.type === 'chat'));
@@ -172,7 +173,7 @@ try {
   await page.getByRole('button', { name: 'Review source tabs', exact: true }).click();
   assert.match(await page.locator('#research-options').innerText(), /Unavailable\. Uncheck to remove\./);
   await page.getByRole('button', { name: 'Done', exact: true }).click();
-  await page.screenshot({ animations: 'disabled', path: `${evidence}/research-partial-failure.png` });
+  await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/research-partial-failure.png` });
   await page.getByRole('button', { name: 'Remove source 2:', exact: false }).click();
   assert.equal(await page.locator('#research-chips button').count(), 1);
   await page.evaluate(() => { window.holdRead = true; window.sent.length = 0; });

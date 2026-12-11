@@ -18,10 +18,12 @@ for (const [file, minimum] of fixtures) for (const phase of ['launch', 'browser 
       newPage: async () => { throw new Error('Stop before browser work'); },
       newContext: async () => { throw new Error('Stop before browser work'); },
       close: async () => { throw failure; },
+      contexts: () => [{ close: async () => { throw failure; } }],
     };
     const context = vm.createContext({
       test: (_name, _options, callback) => callbacks.push(callback), skip: false,
       chromium: { launch: async () => { if (phase === 'launch') throw failure; return browser; } },
+      launchBrowser: async () => { if (phase === 'launch') throw failure; return browser; },
       executablePath: undefined, evidence: '', videoDir: '', mkdir: async () => {}, seed: () => ({}),
       SITES: [], CONNECTED: { organato: {} },
       startServer: async () => {

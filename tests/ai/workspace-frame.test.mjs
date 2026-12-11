@@ -1,3 +1,4 @@
+import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -184,7 +185,7 @@ test('sidebar font size, title bar clearance, and native toolbar color', { skip 
     const banded = await metrics(page);
     assert.ok(banded.contentTop >= 38, `content clears the band (${banded.contentTop})`);
     assert.equal(banded.bottom, 640);
-    await page.screenshot({ path: `${evidence}/sidebar-frame-band.png` });
+    await captureScreenshot(page, { path: `${evidence}/sidebar-frame-band.png` });
 
     // Whole-window composition: one surface from the window top, controls on it.
     const windowPage = await context.newPage();
@@ -196,12 +197,12 @@ test('sidebar font size, title bar clearance, and native toolbar color', { skip 
     const sidebarFrame = windowPage.frames().find((item) => item.url().includes('workspace.html'));
     await setBand(sidebarFrame, 40);
     await windowPage.waitForTimeout(300);
-    await windowPage.screenshot({ path: `${evidence}/sidebar-frame-window.png` });
+    await captureScreenshot(windowPage, { path: `${evidence}/sidebar-frame-window.png` });
     await sidebarFrame.evaluate(async () => {
       const { applyAppearance } = await import('/workspace.js');
       applyAppearance({ ...(await chrome.breezerPrivate.getAppearance()), sidebarFontSize: 18 });
     });
-    await windowPage.screenshot({ path: `${evidence}/sidebar-frame-window-18px.png` });
+    await captureScreenshot(windowPage, { path: `${evidence}/sidebar-frame-window-18px.png` });
 
     await checkToolbarColors(page);
     assert.deepEqual(errors, []);

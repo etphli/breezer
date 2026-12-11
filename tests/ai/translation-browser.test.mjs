@@ -1,3 +1,4 @@
+import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -236,8 +237,8 @@ test('real disposable Chromium extension: provider path, DOM identity, restore, 
   assert.equal(await ui.locator('#restore').isEnabled(), true);
   await page.evaluate(() => { document.getElementById('dynamic').textContent = 'Texto nuevo'; });
   await page.waitForFunction(() => document.getElementById('dynamic').textContent.startsWith('English:'));
-  await page.screenshot({ path: join(evidence, 'translation-page-fixture.png'), fullPage: true });
-  await ui.screenshot({ path: join(evidence, 'translation-controls-fixture.png') });
+  await captureScreenshot(page, { path: join(evidence, 'translation-page-fixture.png'), fullPage: true });
+  await captureScreenshot(ui, { path: join(evidence, 'translation-controls-fixture.png') });
   const beforeClose = requests.length;
   await ui.close();
   assert.match(await page.locator('#article').textContent(), /^English:/);
@@ -384,7 +385,7 @@ test('live local LibreTranslate model translates the actual page in disposable C
   // Check real model execution, not a promise of linguistic quality. The backup
   // Spanish model can omit "mundo" in this short greeting; retain its exact output.
   assert.match(result.heading, /Hello/i); assert.match(result.sentence, /library.*morning/i); assert.equal(result.input, 'untouched');
-  await page.screenshot({ path: join(evidence, 'translation-page-live.png') }); await ui.screenshot({ path: join(evidence, 'translation-controls-live.png') });
+  await captureScreenshot(page, { path: join(evidence, 'translation-page-live.png') }); await captureScreenshot(ui, { path: join(evidence, 'translation-controls-live.png') });
   await ui.locator('#restore').click(); await page.waitForFunction(() => document.querySelector('h1').textContent === 'Hola mundo');
   result.restored = await page.locator('#text').textContent(); assert.equal(result.restored, 'La biblioteca abre por la mañana.');
   await writeFile(join(evidence, 'translation-live.json'), JSON.stringify(result, null, 2));

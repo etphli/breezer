@@ -1,3 +1,4 @@
+import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -140,7 +141,7 @@ test('typing shows the address bar’s suggestions and Enter opens its default m
     assert.equal(await rows.first().getAttribute('aria-selected'), 'true');
     assert.equal(await input.getAttribute('aria-controls'), 'composer-suggestions');
     await mkdir(evidence, { recursive: true });
-    await page.screenshot({ path: join(evidence, 'newtab-suggestions-light.png') });
+    await captureScreenshot(page, { path: join(evidence, 'newtab-suggestions-light.png') });
 
     await page.keyboard.press('Enter');
     const first = await opened(page);
@@ -177,7 +178,7 @@ test('Glossy glass autocomplete stays above shortcuts and Organato in Charcoal',
     assert.deepEqual(await sheet.boundingBox(), before, 'Opening suggestions keeps the agenda in place');
 
     await mkdir(evidence, { recursive: true });
-    await page.screenshot({ path: join(evidence, 'newtab-suggestions-over-organato.png') });
+    await captureScreenshot(page, { path: join(evidence, 'newtab-suggestions-over-organato.png') });
     const row = await last.boundingBox();
     const x = row.x + row.width / 2;
     const y = row.y + row.height / 2;
@@ -360,7 +361,7 @@ test('compact shortcuts can be removed, undone and restored', { skip, timeout: 6
     await link('Canvas').hover();
     assert.equal(await remove('Canvas').evaluate(node => getComputedStyle(node).opacity), '1');
     await mkdir(evidence, { recursive: true });
-    await page.screenshot({ path: join(evidence, 'newtab-compact-remove.png') });
+    await captureScreenshot(page, { path: join(evidence, 'newtab-compact-remove.png') });
     const target = await remove('Canvas').boundingBox();
     assert.ok(target.width >= 24 && target.height >= 24, 'The remove target is at least 24 by 24');
     await remove('Canvas').click();
@@ -372,7 +373,7 @@ test('compact shortcuts can be removed, undone and restored', { skip, timeout: 6
     const stored = await page.evaluate(async () => (await chrome.storage.local.get('newtab.hiddenSites.v1'))['newtab.hiddenSites.v1']);
     assert.equal(stored.length, 1);
     assert.match(stored[0], /^[a-f0-9]{64}$/);
-    await page.screenshot({ path: join(evidence, 'newtab-compact-undo.png') });
+    await captureScreenshot(page, { path: join(evidence, 'newtab-compact-undo.png') });
     await undo.click();
     await link('Canvas').waitFor();
     assert.equal(await link('Canvas').evaluate(node => node === document.activeElement), true, 'Undo returns to the restored shortcut');
@@ -422,7 +423,7 @@ test('suggestions fit narrow and short windows in both layouts', { skip, timeout
       await page.keyboard.type('exa');
       await rows.nth(2).waitFor();
       await mkdir(evidence, { recursive: true });
-      await page.screenshot({ path: join(evidence, `newtab-suggestions-${name}.png`) });
+      await captureScreenshot(page, { path: join(evidence, `newtab-suggestions-${name}.png`) });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, name);
       const on = await rows.nth(1).evaluate(node => {
         const r = node.getBoundingClientRect();
