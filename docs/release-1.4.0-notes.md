@@ -1,4 +1,4 @@
-# Breezer 1.4.0 release candidate
+# Breezer 1.4.0 · Coast
 
 [Illustrated release notes](releases/1.4.0/README.md) · [Benchmark results](extension-latency.md) · [Release policy](../RELEASE_POLICY.md)
 
@@ -21,8 +21,10 @@ The 1.4 edition opens once on update in a regular window. New profiles go to set
 
 The charts compare the extension with the source tagged v1.3.7. Use the [measurement protocol](extension-latency.md) for sample counts, first paint and memory. Keep these results separate from signed application benchmarks.
 
-## Before publication
+## Verified Apple Silicon release
 
-- [ ] Verify the merged revision against the [update queue](update-queue.md). Build that exact revision on the PC and package the matching Mac host.
-- [ ] Check the native window material, sidebar address editing, split chooser, AI side panel, downloads and onboarding in a disposable profile. Check an upgraded profile with saved opt-outs.
-- [ ] Verify startup, rollback, package identity, signatures, checksums and the release artifacts under the release policy. Keep the public download on the last published release until verification passes.
+[Download 1.4.0 and its checksum](https://github.com/etphli/breezer/releases/tag/v1.4.0) · [Build information](https://github.com/etphli/breezer/releases/download/v1.4.0/build-info.json) · [CI results](https://github.com/etphli/breezer/actions/runs/48902974384)
+
+The PC built the tagged commit. On macOS we verified all 78 extension resources, the Rust launcher, the Node handoff and 23 filter compiler cases. Disposable profiles covered onboarding, saved opt-outs, sidebar search, Split View, the AI panel and downloads. All 381 files and links on the read-only disk image matched the tested app.
+
+The app is ad hoc signed without Apple notarization. Automated tests covered startup failure and rollback. We did not replace an installed browser, exercise a live update, or verify physical pointer input, Touch ID or signed-in services. Windows users can continue using [1.3.6](https://github.com/etphli/breezer/releases/tag/v1.3.6).

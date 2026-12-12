@@ -3,11 +3,11 @@
 The canonical public site is https://breezer-browser.vercel.app. Vercel builds
 `site/` from GitHub `main`. `getbreezer.vercel.app` is another public alias.
 
-The homepage and download page show Windows availability only when the latest
-GitHub release has a nonempty Windows installer or ZIP, its matching checksum
-file, and a SHA-256 digest for the package. The pages share a session cache.
-The same lookup updates the Mac download and checksum when both Mac assets are
-published. The download HTML contains the verified Mac fallback for 1.3.1.
+The homepage and download page use the latest verified Mac assets and look
+back through releases for a Windows build when the latest release is Mac-only.
+Each package needs a nonempty asset, a matching checksum file and a SHA-256
+digest. Both pages share a session cache. The static download page includes
+the verified Mac 1.4.0 link and checksum if GitHub’s API is unavailable.
 
 ## Pages and visual direction
 
@@ -19,12 +19,13 @@ every accent, glow and the moving-air canvas follow it. Type is Newsreader for
 display and Geist for text, self-hosted from `site/fonts` (SIL Open Font
 License) so the site makes no third-party font requests.
 
-The homepage centres on a product window built from real screenshots in
-`site/shots`. Regenerate them with `node script/site_screenshots.mjs`: it renders
-the shipped New Tab, sidebar, assistant and Settings pages in Chrome against the
-browser-test fixtures, in the Charcoal look and dark mode, with every experiment
-on except the sidebar address field. `browser-control.png` and `whats-new.jpg`
-are older captures. The site has no videos.
+The homepage tour uses screenshots in `site/shots`. For 1.4.0, New Tab,
+Welcome, Appearance, the assistant and What's New came from the signed
+Apple Silicon candidate in a disposable profile. New Tab shows Coast with
+the clock enabled and Organato hidden. The sidebar uses the sample tabs
+from `script/site_screenshots.mjs` with address search off and Split View
+available. Browser control uses an earlier capture. Run the fixture script
+with a temporary output directory to keep the release captures intact.
 
 Motion lives in the "Motion layer" at the end of `site/site.css` and in
 `site/site.js`: an opening gust (once per browser session, hidden by CSS after
