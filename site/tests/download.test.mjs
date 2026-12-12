@@ -11,7 +11,7 @@ const WINDOWS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 const MAC_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36';
 
 const asset = (name, digest = `sha256:${'a'.repeat(64)}`) => ({ name, digest, state: 'uploaded', size: 100, browser_download_url: `https://github.com/etphli/breezer/releases/download/v1.3.5/${name}` });
-const macOnly = { tag_name: 'v1.3.7', assets: [asset('Breezer-v1.3.7-arm64.dmg'), asset('Breezer-v1.3.7-arm64.dmg.sha256')] };
+const macOnly = { tag_name: 'v1.4.0', assets: [asset('Breezer-v1.4.0-arm64.dmg'), asset('Breezer-v1.4.0-arm64.dmg.sha256')] };
 const withWindows = { tag_name: 'v1.3.5', assets: [
   asset('Breezer-v1.3.5-arm64.dmg'), asset('Breezer-v1.3.5-arm64.dmg.sha256'),
   asset('Breezer-Windows-x64-Setup.exe', `sha256:${'b'.repeat(64)}`), asset('Breezer-Windows-x64-Setup.exe.sha256'),
@@ -104,14 +104,14 @@ test('download page offers Windows only when a verified Windows build is publish
     }
 
     // A Mac-only release keeps offering the newest published Windows build and its notes.
-    const macOnlyLatest = { tag_name: 'v1.3.7', assets: [asset('Breezer-v1.3.7-arm64.dmg', `sha256:${'d'.repeat(64)}`), asset('Breezer-v1.3.7-arm64.dmg.sha256')] };
+    const macOnlyLatest = { tag_name: 'v1.4.0', assets: [asset('Breezer-v1.4.0-arm64.dmg', `sha256:${'d'.repeat(64)}`), asset('Breezer-v1.4.0-arm64.dmg.sha256')] };
     const draftWindows = { ...withWindows, tag_name: 'v1.3.6', draft: true };
     s = await open({ userAgent: WINDOWS_UA, release: macOnlyLatest, list: [macOnlyLatest, draftWindows, withWindows] });
     await s.page.locator('#windows').waitFor();
     assert.equal(await s.page.locator('#windows-version').innerText(), 'Version 1.3.5');
     assert.equal(await s.page.getByRole('link', { name: 'Windows release notes' }).getAttribute('href'), 'https://github.com/etphli/breezer/releases/tag/v1.3.5');
     assert.equal(await s.page.getByRole('link', { name: 'Download for Windows' }).getAttribute('href'), 'https://github.com/etphli/breezer/releases/download/v1.3.5/Breezer-Windows-x64-Setup.exe');
-    assert.equal(await macHref(s.page), 'https://github.com/etphli/breezer/releases/download/v1.3.7/Breezer-v1.3.7-arm64.dmg');
+    assert.equal(await macHref(s.page), 'https://github.com/etphli/breezer/releases/download/v1.4.0/Breezer-v1.4.0-arm64.dmg');
     assert.equal(await s.page.locator('#sha').textContent(), 'd'.repeat(64));
     assert.equal(await visible(s.page, '#windows-unavailable'), false);
     await s.page.reload(); await s.page.locator('#windows').waitFor();

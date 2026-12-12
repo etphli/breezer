@@ -65,11 +65,18 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
     assert.match(await page.locator('main .release').first().textContent(), new RegExp(`Breezer ${version.replaceAll('.', '\\.')} for Mac`));
     assert.equal(await page.locator('video, a[href="#videos"]').count(), 0);
     assert.equal((await page.request.get(`${origin}/videos/breezer-01-blink.mp4`)).status(), 404);
+    await page.waitForFunction(() => !document.querySelector('.intro')?.getClientRects().length || document.querySelector('.intro').classList.contains('out'));
     await page.screenshot({ path: `${evidence}/home-desktop.png` });
     const tour = page.getByRole('region', { name: 'Look around Breezer' });
     const screenshots = tour.locator('.app-view').getByRole('img');
     assert.equal(await screenshots.count(), 1);
     assert.match(await screenshots.first().getAttribute('alt'), /New Tab/);
+    await tour.getByRole('button', { name: 'Welcome', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('[data-view-img="welcome"].on')?.naturalWidth > 0);
+    assert.match(await screenshots.first().getAttribute('alt'), /Welcome to Breezer/);
+    if (process.env.BREEZER_SITE_EVIDENCE) {
+      await tour.screenshot({ path: `${evidence}/welcome.png`, animations: 'disabled' });
+    }
     await tour.getByRole('button', { name: 'Settings', exact: true }).click();
     assert.equal(await screenshots.count(), 1);
     assert.match(await screenshots.first().getAttribute('alt'), /Breezer Settings/);
@@ -111,8 +118,8 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
     await fallback.goto(`${origin}/download`);
     await incomplete;
     await fallback.waitForLoadState('networkidle');
-    assert.match(await fallback.locator('[data-download]').getAttribute('href'), /\/v1\.3\.7\//);
-    assert.equal(await fallback.locator('#sha').textContent(), '0a212737b1d651fa1b84f8b92897466bfdc7fcba10e9c331141adbfeb1f7b9da');
+    assert.match(await fallback.locator('[data-download]').getAttribute('href'), /\/v1\.4\.0\//);
+    assert.equal(await fallback.locator('#sha').textContent(), '853430a3185e6863c8b85eab5b9adb974d349db8438245984785f93879c7fffc');
     await fallback.close();
     await page.getByRole('link', { name: 'Privacy policy', exact: true }).click();
     await page.getByRole('heading', { name: 'Your browsing. Your business.' }).waitFor();
