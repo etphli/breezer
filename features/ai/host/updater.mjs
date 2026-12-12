@@ -9,8 +9,11 @@ const API = `https://api.github.com/repos/${REPO}`;
 const HOST = dirname(fileURLToPath(import.meta.url));
 const appEnd = HOST.indexOf('/Breezer.app/');
 const APP = appEnd < 0 ? null : HOST.slice(0, appEnd + '/Breezer.app'.length);
-export function validateManifest(value, release) {
+function validateIdentity(value) {
   if (value?.schema !== 1 || value.platform !== 'darwin-arm64' || !/^[a-f0-9]{40}$/.test(value.commit) || !/^[a-f0-9]{64}$/.test(value.sha256)) throw new Error('This release has invalid update metadata.');
+}
+export function validateManifest(value, release) {
+  validateIdentity(value);
   const asset = release.assets?.find(a => a.name === value.asset);
   const expected = `https://github.com/${REPO}/releases/download/${encodeURIComponent(release.tag_name)}/${encodeURIComponent(value.asset)}`;
   if (!asset || !/^Breezer[^/]*\.dmg$/.test(value.asset) || asset.browser_download_url !== expected || !Number.isSafeInteger(asset.size) || asset.size < 1 || asset.size > 4 * 1024 ** 3) throw new Error('This release has no supported Breezer download.');
@@ -18,7 +21,7 @@ export function validateManifest(value, release) {
   return { ...value, url: expected, size: asset.size, version: release.tag_name };
 }
 export async function githubJSON(url, fetcher = fetch) {
-  const response = await fetcher(url, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Breezer-Updater', 'X-GitHub-Api-Version': '2022-11-28' }, signal: AbortSignal.timeout(20_000) });
+  const response = await fetcher(url, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Breezer-Updater', 'X-GitHub-Api-Version': '2022-11-28' }, signal: AbortSignal.timeout(12_000) });
   if (!response.ok) throw new Error(response.status === 403 || response.status === 429 ? 'GitHub is limiting update checks. Try again later.' : `Update check failed (${response.status}).`);
   const text = await response.text();
   if (text.length > 2_000_000) throw new Error('Update response is too large.');
@@ -26,6 +29,20 @@ export async function githubJSON(url, fetcher = fetch) {
 }
 export async function checkRelease(current, fetchJSON = githubJSON) {
   if (!/^[a-f0-9]{40}$/.test(current?.commit)) throw new Error('This build has no update identity. Install a current Breezer release first.');
+  // GitHub's public latest asset bypasses the anonymous REST quota. Read it
+  // again on Install so a stale cache can never select a superseded release.
+  const latest = await fetchJSON(`https://github.com/${REPO}/releases/latest/download/breezer-update.json`).catch(() => null);
+  if (latest?.schema === 1) {
+    validateIdentity(latest);
+    if (latest.commit === current.commit) return { available: false, notice: 'Breezer is up to date.' };
+    const cached = await fetchJSON('https://breezer-browser.vercel.app/api/update').catch(() => null);
+    if (Array.isArray(cached?.commits) && cached.commits[0] === latest.commit
+        && cached.commits.includes(current.commit) && !cached.draft && !cached.prerelease
+        && /^v\d+\.\d+\.\d+$/.test(cached.tag_name) && latest.asset === `Breezer-${cached.tag_name}-arm64.dmg`) {
+      const candidate = validateManifest(latest, cached);
+      if (cached.assets.find(asset => asset.name === candidate.asset).digest) return { available: true, candidate };
+    }
+  }
   const release = await fetchJSON(`${API}/releases/latest`);
   if (release.draft || release.prerelease) throw new Error('No stable update is available.');
   const metadata = release.assets?.find(a => a.name === 'breezer-update.json');

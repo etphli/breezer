@@ -6,12 +6,41 @@ import { join } from 'node:path';
 import { checkRelease, validateManifest } from '../../features/ai/host/updater.mjs';
 import { replaceApp } from '../../features/ai/host/update-worker.mjs';
 const commit = 'a'.repeat(40), next = 'b'.repeat(40);
-const manifest = { schema: 1, platform: 'darwin-arm64', commit: next, sha256: 'c'.repeat(64), asset: 'Breezer-arm64.dmg' };
+const manifest = { schema: 1, platform: 'darwin-arm64', commit: next, sha256: 'c'.repeat(64), asset: 'Breezer-v1.2.0-arm64.dmg' };
 const release = { tag_name: 'v1.2.0', assets: [
   { name: 'breezer-update.json', browser_download_url: 'https://github.com/etphli/breezer/releases/download/v1.2.0/breezer-update.json' },
-  { name: manifest.asset, browser_download_url: 'https://github.com/etphli/breezer/releases/download/v1.2.0/Breezer-arm64.dmg', size: 1234, digest: 'sha256:' + manifest.sha256 },
+  { name: manifest.asset, browser_download_url: 'https://github.com/etphli/breezer/releases/download/v1.2.0/Breezer-v1.2.0-arm64.dmg', size: 1234, digest: 'sha256:' + manifest.sha256 },
 ] };
 const fetchJSON = status => async url => url.endsWith('/latest') ? release : url.endsWith('.json') ? manifest : { status };
+test('current builds need only the public GitHub manifest even when the API quota is exhausted', async () => {
+  const calls = [];
+  const result = await checkRelease({ commit: next }, async url => {
+    calls.push(url);
+    if (url.includes('/releases/latest/download/')) return manifest;
+    throw Error('GitHub is limiting update checks.');
+  });
+  assert.equal(result.notice, 'Breezer is up to date.');
+  assert.deepEqual(calls, ['https://github.com/etphli/breezer/releases/latest/download/breezer-update.json']);
+});
+
+test('a cached release must match GitHub and prove ancestry before offering an update', async () => {
+  const cache = { ...release, commits: [next, commit] };
+  const read = async url => {
+    if (url.startsWith('https://breezer-browser.vercel.app/')) return cache;
+    if (url.endsWith('.json')) return manifest;
+    throw Error('GitHub is limiting update checks.');
+  };
+  assert.equal((await checkRelease({ commit }, read)).candidate.sha256, manifest.sha256);
+  cache.commits = [commit, next];
+  await assert.rejects(checkRelease({ commit }, read), /limiting/);
+  const fallback = url => url.includes('vercel.app') ? Promise.resolve(cache) : fetchJSON('ahead')(url);
+  assert.equal((await checkRelease({ commit }, fallback)).available, true, 'stale snapshot uses the direct comparison');
+  cache.commits = [next, commit];
+  cache.assets = structuredClone(release.assets);
+  cache.assets[1].digest = 'sha256:' + 'e'.repeat(64);
+  await assert.rejects(checkRelease({ commit }, read), /disagree/);
+});
+
 test('offers only a stable descendant release, not older or diverged commits', async () => {
   assert.equal((await checkRelease({ commit }, fetchJSON('ahead'))).available, true);
   for (const status of ['behind', 'identical', 'diverged']) assert.equal((await checkRelease({ commit }, fetchJSON(status))).available, false);

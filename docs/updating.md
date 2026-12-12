@@ -13,6 +13,27 @@ signature validation. Machine-specific recovery scripts are not shipped.
 
 Breezer checks stable GitHub releases, requires a descendant source commit, validates the release manifest and download digest, and verifies the downloaded app identity, architecture and code signature before replacement. These checks are in `features/ai/host/updater.mjs` and `update-worker.mjs`.
 
+## Checking for a release
+
+![Breezer Settings showing a successful check while the GitHub API was rate limited](update-check.png)
+
+On Apple Silicon, Settings and the sidebar first read the public
+[latest release manifest](https://github.com/etphli/breezer/releases/latest/download/breezer-update.json).
+When its build commit matches the installed app, the check finishes without
+using GitHub’s REST quota. Install repeats discovery before starting the worker.
+
+For a different build, Breezer reads `https://breezer-browser.vercel.app/api/update`.
+This fixed URL sends no profile data or installed commit. Vercel caches the Mac
+asset details and the latest tag’s 100 most recent reachable commits for five
+minutes. The server can use the dashboard’s optional GitHub token. It returns
+only public release information. The host requires the tagged commit to match
+the manifest, the installed commit to be in its history, and the GitHub asset
+URL, size and digest to validate before offering an update.
+
+If the snapshot is missing, stale or too short, the host uses GitHub’s
+release and comparison APIs. That fallback can still hit GitHub’s rate limit.
+A failed check never authorizes installation.
+
 ## Settings helper lifetime
 
 The extension starts the updater host on the first request. After a reply, it
