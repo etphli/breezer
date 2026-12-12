@@ -1,22 +1,9 @@
-import { captureScreenshot } from './browser-test-utils.mjs';
+import { browserSuite, captureScreenshot, evidenceDir, skip } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import { existsSync } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
-import { dirname, extname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
 // Sidebar text size and the title bar band, on the shipped workspace.html with a
 // minimal chrome.* fixture. The native side (window controls over the band,
 // window dragging, resize edge) needs the compiled browser.
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../features/ai/extension');
-const evidence = process.env.BREEZER_AI_EVIDENCE || '/tmp/breezer-ai-evidence';
-const executablePath = process.env.BREEZER_TEST_BROWSER || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : undefined);
-let chromium = null;
-try { ({ chromium } = await import(process.env.BREEZER_PLAYWRIGHT_MODULE || 'playwright')); } catch { /* reported by skip below */ }
-const skip = !chromium ? 'playwright is not installed' : (executablePath && !existsSync(executablePath) ? `no browser at ${executablePath}` : false);
-
 function installFixture(appearance) {
   const tabs = [
     ['Inbox · Linear', 'https://linear.app/breezer/inbox'],
@@ -71,20 +58,11 @@ const WINDOW_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
   <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
 </div></body></html>`;
 
-async function startServer() {
-  const server = createServer(async (request, response) => {
-    try {
-      const pathname = new URL(request.url, 'http://localhost').pathname;
-      if (pathname === '/__window.html') { response.setHeader('Content-Type', 'text/html'); response.end(WINDOW_HTML); return; }
-      const path = resolve(root, `.${pathname}`);
-      if (!path.startsWith(`${root}/`)) throw new Error('Outside fixture root');
-      response.setHeader('Content-Type', ({ '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.png': 'image/png' })[extname(path)] || 'application/octet-stream');
-      response.end(await readFile(path));
-    } catch { response.writeHead(404).end(); }
-  });
-  await new Promise((done) => server.listen(0, '127.0.0.1', done));
-  return server;
-}
+const suite = browserSuite({ handle({ pathname }, response) {
+  if (pathname !== '/__window.html') return false;
+  response.writeHead(200, { 'Content-Type': 'text/html' }).end(WINDOW_HTML);
+  return true;
+} });
 
 // The band height the native view reports through env(titlebar-area-height).
 const setBand = (frame, px) => frame.evaluate((value) => document.getElementById('sidebar').style.setProperty('--titlebar-h', value), `${px}px`);
@@ -140,75 +118,67 @@ async function checkToolbarColors(page) {
 }
 
 test('sidebar font size, title bar clearance, and native toolbar color', { skip }, async () => {
-  await mkdir(evidence, { recursive: true });
-  const server = await startServer();
-  const base = `http://127.0.0.1:${server.address().port}`;
-  let browser;
+  const evidence = evidenceDir();
+  const base = await suite.base();
+  const browser = await suite.browser();
   const errors = [];
-  try {
-    browser = await chromium.launch({ executablePath, headless: true });
-    const context = await browser.newContext({ viewport: { width: 240, height: 640 }, deviceScaleFactor: 2 });
-    await context.addInitScript(installFixture, APPEARANCE);
-    const page = await context.newPage();
-    page.on('pageerror', (error) => errors.push(error.message));
-    await page.goto(`${base}/workspace.html#/sidebar?w=7`);
-    await page.getByRole('treeitem', { name: /Pull request #42/ }).waitFor();
+  const context = await browser.newContext({ viewport: { width: 240, height: 640 }, deviceScaleFactor: 2 });
+  await context.addInitScript(installFixture, APPEARANCE);
+  const page = await context.newPage();
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto(`${base}/workspace.html#/sidebar?w=7`);
+  await page.getByRole('treeitem', { name: /Pull request #42/ }).waitFor();
 
-    // Default: 15 px text, no band outside a full-height window.
-    const initial = await metrics(page);
-    assert.equal(initial.fontSize, 15);
-    assert.equal(initial.rowHeight, 34);
-    assert.ok(initial.contentTop <= 12, `content starts at the top without a band (${initial.contentTop})`);
-    assert.equal(initial.bottom, 640, 'dock reaches the bottom edge');
+  // Default: 15 px text, no band outside a full-height window.
+  const initial = await metrics(page);
+  assert.equal(initial.fontSize, 15);
+  assert.equal(initial.rowHeight, 34);
+  assert.ok(initial.contentTop <= 12, `content starts at the top without a band (${initial.contentTop})`);
+  assert.equal(initial.bottom, 640, 'dock reaches the bottom edge');
 
-    // The appearance value drives the size, within the native 12–20 range.
-    const apply = (value) => page.evaluate(async (size) => {
-      const { applyAppearance } = await import('/workspace.js');
-      applyAppearance({ ...(await chrome.breezerPrivate.getAppearance()), sidebarFontSize: size });
-    }, value);
-    for (const [value, expected] of [[18, 18], [12, 12], [20, 20], [40, 15], [16.5, 15], ['18', 15]]) {
-      await apply(value);
-      assert.equal((await metrics(page)).fontSize, expected, `sidebarFontSize ${JSON.stringify(value)}`);
-    }
-    await apply(20);
-    const large = await metrics(page);
-    assert.equal(large.rowHeight, 44, 'rows grow with the text');
-    assert.ok(await page.evaluate(() => {
-      const title = document.querySelector('#today .title');
-      return title.scrollHeight <= title.parentElement.getBoundingClientRect().height;
-    }), 'large text fits its row');
-    await apply(15);
-
-    // A 38 px band pushes the first content below the window controls, and the
-    // dock still ends at the bottom edge.
-    await setBand(page, 38);
-    const banded = await metrics(page);
-    assert.ok(banded.contentTop >= 38, `content clears the band (${banded.contentTop})`);
-    assert.equal(banded.bottom, 640);
-    await captureScreenshot(page, { path: `${evidence}/sidebar-frame-band.png` });
-
-    // Whole-window composition: one surface from the window top, controls on it.
-    const windowPage = await context.newPage();
-    windowPage.on('pageerror', (error) => errors.push(error.message));
-    await windowPage.setViewportSize({ width: 1100, height: 640 });
-    await windowPage.goto(`${base}/__window.html`);
-    const frame = windowPage.frameLocator('iframe');
-    await frame.getByRole('treeitem', { name: /Pull request #42/ }).waitFor();
-    const sidebarFrame = windowPage.frames().find((item) => item.url().includes('workspace.html'));
-    await setBand(sidebarFrame, 40);
-    await windowPage.waitForTimeout(300);
-    await captureScreenshot(windowPage, { path: `${evidence}/sidebar-frame-window.png` });
-    await sidebarFrame.evaluate(async () => {
-      const { applyAppearance } = await import('/workspace.js');
-      applyAppearance({ ...(await chrome.breezerPrivate.getAppearance()), sidebarFontSize: 18 });
-    });
-    await captureScreenshot(windowPage, { path: `${evidence}/sidebar-frame-window-18px.png` });
-
-    await checkToolbarColors(page);
-    assert.deepEqual(errors, []);
-  } finally {
-    try { await browser?.close(); } finally {
-      await new Promise(done => server.close(done));
-    }
+  // The appearance value drives the size, within the native 12–20 range.
+  const apply = (value) => page.evaluate(async (size) => {
+    const { applyAppearance } = await import('/workspace.js');
+    applyAppearance({ ...(await chrome.breezerPrivate.getAppearance()), sidebarFontSize: size });
+  }, value);
+  for (const [value, expected] of [[18, 18], [12, 12], [20, 20], [40, 15], [16.5, 15], ['18', 15]]) {
+    await apply(value);
+    assert.equal((await metrics(page)).fontSize, expected, `sidebarFontSize ${JSON.stringify(value)}`);
   }
+  await apply(20);
+  const large = await metrics(page);
+  assert.equal(large.rowHeight, 44, 'rows grow with the text');
+  assert.ok(await page.evaluate(() => {
+    const title = document.querySelector('#today .title');
+    return title.scrollHeight <= title.parentElement.getBoundingClientRect().height;
+  }), 'large text fits its row');
+  await apply(15);
+
+  // A 38 px band pushes the first content below the window controls, and the
+  // dock still ends at the bottom edge.
+  await setBand(page, 38);
+  const banded = await metrics(page);
+  assert.ok(banded.contentTop >= 38, `content clears the band (${banded.contentTop})`);
+  assert.equal(banded.bottom, 640);
+  await captureScreenshot(page, { path: `${evidence}/sidebar-frame-band.png` });
+
+  // Whole-window composition: one surface from the window top, controls on it.
+  const windowPage = await context.newPage();
+  windowPage.on('pageerror', (error) => errors.push(error.message));
+  await windowPage.setViewportSize({ width: 1100, height: 640 });
+  await windowPage.goto(`${base}/__window.html`);
+  const frame = windowPage.frameLocator('iframe');
+  await frame.getByRole('treeitem', { name: /Pull request #42/ }).waitFor();
+  const sidebarFrame = windowPage.frames().find((item) => item.url().includes('workspace.html'));
+  await setBand(sidebarFrame, 40);
+  await windowPage.waitForTimeout(300);
+  await captureScreenshot(windowPage, { path: `${evidence}/sidebar-frame-window.png` });
+  await sidebarFrame.evaluate(async () => {
+    const { applyAppearance } = await import('/workspace.js');
+    applyAppearance({ ...(await chrome.breezerPrivate.getAppearance()), sidebarFontSize: 18 });
+  });
+  await captureScreenshot(windowPage, { path: `${evidence}/sidebar-frame-window-18px.png` });
+
+  await checkToolbarColors(page);
+  assert.deepEqual(errors, []);
 });

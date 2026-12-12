@@ -1,3 +1,5 @@
+import { createPortChannel, el, mountStoredToggle, mountUpdates, setRadioValue, wireRadioGroup } from './settings-controls.js';
+export { mountUpdates };
 import { localStorageChanges } from './storage-events.js';
 // Full-page settings route: workspace.html#/settings/<category>. Layout and theme go through
 // chrome.breezerPrivate (native prefs); spaces and tab behavior live in the workspace store.
@@ -15,11 +17,11 @@ import { mountBrowserControls } from './browser-settings.js';
 import { mountSearchSettings } from './assistant-search.js';
 import { HAS_APP_UPDATER, HAS_NATIVE_HELPER, NATIVE_HOST, PLATFORM } from './platform.js';
 import { MODEL_KEY, connectedModel, modelProviders, preferredModel, providerLabel, selectModel } from './model-catalog.js';
-import { DASHBOARD_ENABLED_KEY, readDashboardPreference } from './dashboard-preference.js';
+import { DASHBOARD_ENABLED_KEY } from './dashboard-preference.js';
 import { THEME_LOOKS } from './panel-theme.js';
 import { ARTWORK_KEY, LOOK_UNDO_KEY, applyThemeColor, applyThemeLook, cancelThemeLook, readThemeLook } from './browser-theme.js';
 
-// Settings owned by feature modules. Each entry names an empty container in workspace.html
+// Settings owned by feature modules. Each entry names an empty container in preferences.html
 // and loads a function called as mount({ container, api }). It may be async and may return
 // { dispose }, which runs on pagehide. Categories marked data-optional stay out of the
 // navigation and search until their container has content. Search indexes the rendered
@@ -28,48 +30,8 @@ import { ARTWORK_KEY, LOOK_UNDO_KEY, applyThemeColor, applyThemeLook, cancelThem
 export const FEATURE_MOUNTS = Object.freeze([
   { container: 'sync-settings', load: () => import('./sync-settings.js').then((m) => m.mountSyncSettings) },
   { container: 'translation-settings', load: () => import('./translation-settings.js').then((m) => m.mountTranslationSettings) },
-  { container: 'experiments-settings', load: () => import('./experiments.js').then((m) => m.mountExperimentSettings) },
+  { container: 'experiments-settings', load: () => import('./experiment-settings.js').then((m) => m.mountExperimentSettings) },
 ]);
-
-const EXPERIMENTS_ICON = ['M6.5 2.5h3M7 2.5v4L3.6 12a1 1 0 0 0 .9 1.5h7a1 1 0 0 0 .9-1.5L9 6.5v-4', 'M5 10h6'];
-
-// Adds the Experiments category when workspace.html does not already carry it.
-// Runs before features mount and before navigation reads the pages.
-export function ensureExperimentsPage(doc = document) {
-  if (doc.getElementById('experiments-settings')) return;
-  const browserPage = doc.querySelector('.settings-page[data-page="browser"]');
-  const browserLink = doc.querySelector('#settings-categories a.nav-item[data-category="browser"]');
-  // Minimal test DOMs without node insertion keep the page as authored.
-  if (typeof browserPage?.after !== 'function' || !browserLink) return;
-  const page = doc.createElement('section');
-  page.className = 'settings-page';
-  page.dataset.page = 'experiments';
-  page.setAttribute('aria-label', 'Experiments');
-  page.setAttribute('data-optional', '');
-  page.hidden = true;
-  const container = doc.createElement('div');
-  container.id = 'experiments-settings';
-  page.append(container);
-  browserPage.after(page);
-  const item = doc.createElement('li');
-  const link = doc.createElement('a');
-  link.className = 'nav-item';
-  link.href = '#/settings/experiments';
-  link.dataset.category = 'experiments';
-  const icon = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  icon.setAttribute('viewBox', '0 0 16 16');
-  icon.setAttribute('aria-hidden', 'true');
-  for (const d of EXPERIMENTS_ICON) {
-    const path = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
-    path.setAttribute('d', d);
-    icon.append(path);
-  }
-  const label = doc.createElement('span');
-  label.textContent = 'Experiments';
-  link.append(icon, label);
-  item.append(link);
-  browserLink.closest('li').after(item);
-}
 
 const $ = (id) => document.getElementById(id);
 const FIELD_LABELS = {
@@ -89,13 +51,6 @@ const FIELD_ERRORS = {
 };
 const VALUE_LABELS = { sidebar: 'Sidebar', top: 'Top', expanded: 'Expanded', compact: 'Compact', autoHide: 'Auto-hide', system: 'System', light: 'Light', dark: 'Dark', true: 'On', false: 'Off', ...TONE_NAMES };
 
-function el(tag, className, attrs = {}) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
-  return node;
-}
-
 function showError(id, message) {
   const node = $(id);
   node.textContent = message || '';
@@ -103,33 +58,6 @@ function showError(id, message) {
 }
 
 const errorText = (error) => (error instanceof Error ? error.message : String(error || 'Something went wrong.'));
-
-// Arrow keys move and select inside a role="radiogroup" (roving tabindex).
-function wireRadioGroup(group, onSelect) {
-  group.addEventListener('click', (event) => {
-    const radio = event.target.closest('[role="radio"]');
-    if (radio && group.contains(radio) && radio.getAttribute('aria-disabled') !== 'true') onSelect(radio.dataset.value);
-  });
-  group.addEventListener('keydown', (event) => {
-    const radios = [...group.querySelectorAll('[role="radio"]')];
-    const at = radios.indexOf(event.target.closest('[role="radio"]'));
-    if (at < 0) return;
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    const next = radios[(at + step + radios.length) % radios.length];
-    next.focus();
-    if (next.getAttribute('aria-disabled') !== 'true') onSelect(next.dataset.value);
-  });
-}
-
-function setRadioValue(group, value) {
-  for (const radio of group.querySelectorAll('[role="radio"]')) {
-    const checked = radio.dataset.value === value;
-    radio.setAttribute('aria-checked', String(checked));
-    radio.tabIndex = checked ? 0 : -1;
-  }
-}
 
 // Older components render a heading followed by loose content. Keep the heading and its
 // leading notes above, and put the rest in a rounded group like the other settings.
@@ -147,15 +75,14 @@ export function groupSection(container) {
   section.append(group);
 }
 
-async function mountFeatures(api) {
+async function mountFeatures(api, appearanceReady) {
   await Promise.all(FEATURE_MOUNTS.map(async ({ container, load }) => {
     const node = $(container);
     if (!node) return;
-    const loading = el('p', 'section-note', { role: 'status' });
-    loading.textContent = 'Loading settings…';
+    const loading = el('p', 'section-note', { role: 'status', text: 'Loading settings…' });
     node.replaceChildren(loading);
     try {
-      const handle = await (await load())({ container: node, api });
+      const handle = await (await load())({ container: node, api, appearanceReady });
       loading.remove();
       if (typeof handle?.dispose === 'function') addEventListener('pagehide', () => handle.dispose(), { once: true });
     } catch (failure) {
@@ -179,18 +106,12 @@ function mountModelSettings(api) {
 
   function render() {
     const automatic = connectedModel(providers, selectModel(providers, null));
-    const option = (value, label) => {
-      const item = el('option');
-      item.value = value;
-      item.textContent = label;
-      return item;
-    };
+    const option = (value, text) => el('option', '', { value, text });
     choices = new Map();
     const groups = [option('', 'Automatic')];
     for (const provider of providers) {
       if (!provider.available || !provider.authenticated || !provider.models.length) continue;
-      const group = el('optgroup');
-      group.label = providerLabel(provider.id);
+      const group = el('optgroup', '', { label: providerLabel(provider.id) });
       for (const model of provider.models) {
         const value = { provider: provider.id, model: model.id };
         choices.set(key(value), value);
@@ -281,8 +202,8 @@ function mountModelSettings(api) {
 export async function mountSettings({ api, workspace, callBridge, loadAppearance, applyAppearance, darkQuery }) {
   $('settings').hidden = false;
   document.title = 'Settings';
-  ensureExperimentsPage();
-  const featuresReady = mountFeatures(api);
+  const appearanceReady = loadAppearance();
+  const featuresReady = mountFeatures(api, appearanceReady);
   void mountUsageSettings({ api, container: $('usage-settings') });
   groupSection($('usage-settings'));
   const passwords = mountPasswords({ container: $('password-settings'), api });
@@ -318,8 +239,7 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
   nav = mountSettingsNav({ api });
   mountBrowserControls({ api, callBridge, container: $('browser-controls'), privacy: $('browser-privacy-controls'), onChange: nav.refreshAvailability });
   void featuresReady.then(() => nav.refreshAvailability());
-  let { appearance, available, error } = await loadAppearance();
-  let store = (await workspace.read()).store;
+  let [{ appearance, available, error }, store] = await Promise.all([appearanceReady, workspace.readStore()]);
 
   // ------------------------------------------------------------ appearance
 
@@ -334,17 +254,14 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
     const compose = el('span', 'p-compose');
     compose.append(el('i'));
     preview.append(side, compose);
-    const name = el('span', 'swatch-name');
-    name.textContent = look.name;
-    const about = el('small', 'swatch-about', { id: `look-${id}-about` });
-    about.textContent = look.description;
+    const name = el('span', 'swatch-name', { text: look.name });
+    const about = el('small', 'swatch-about', { id: `look-${id}-about`, text: look.description });
     swatch.append(preview, name, about);
     swatches.append(swatch);
   }
   const lookStatus = el('div', 'look-status', { role: 'status', 'aria-live': 'polite' });
   const lookStatusText = el('span');
-  const lookCancel = el('button', 'button look-cancel', { type: 'button' });
-  lookCancel.textContent = 'Cancel';
+  const lookCancel = el('button', 'button look-cancel', { type: 'button', text: 'Cancel' });
   lookStatus.append(lookStatusText, lookCancel);
   lookStatus.hidden = true;
   if (typeof swatches.after === 'function') swatches.after(lookStatus); else swatches.parentNode?.append(lookStatus);
@@ -394,7 +311,6 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
     // A look counts only while the browser still shows its seed.
     const look = lookState.look && THEME_LOOKS[lookState.look]?.seed === String(appearance.theme).toLowerCase() ? lookState.look : null;
     setRadioValue(swatches, `look:${look}`);
-    if (!look) swatches.querySelector('[role="radio"]').tabIndex = 0;
     swatches.setAttribute('aria-busy', String(saving('theme')));
     lookStatus.hidden = !look;
     if (look) lookStatusText.textContent = `${THEME_LOOKS[look].name} is on.${lookState.canCancel ? ' Your previous theme is saved.' : ''}`;
@@ -537,7 +453,7 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
     }
     // Re-read either way so a rejected edit shows the saved value again.
     try {
-      store = (await workspace.read()).store;
+      store = await workspace.readStore();
       renderSpaces();
     } catch {}
   }
@@ -547,76 +463,68 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
     const list = $('space-list');
     const focused = document.activeElement?.closest?.('[data-space]');
     const restore = focused ? { id: focused.dataset.space, control: document.activeElement.dataset.control } : null;
-    list.replaceChildren(...store.spaces.map((space, index) => {
-      const item = el('li', 'space-item');
-      item.dataset.space = space.id;
-      item.dataset.tone = space.tone;
-
-      const dot = el('span', 'space-swatch', { 'aria-hidden': 'true' });
-      const nameId = `space-name-${space.id}`;
-      const name = el('input', 'space-name-input', { id: nameId, type: 'text', maxlength: '60', 'aria-label': `Name of space ${index + 1}` });
-      name.value = space.name;
-      name.dataset.control = 'name';
-      name.addEventListener('change', () => void mutateSpaces((draft) => renameSpace(draft, space.id, name.value)));
-      name.addEventListener('keydown', (event) => { if (event.key === 'Enter') name.blur(); });
-
-      const toneLabel = el('label', 'tone-select');
-      const toneText = el('span', 'sr-only');
-      toneText.textContent = `Color for ${space.name}`;
-      const tone = el('select');
-      tone.dataset.control = 'tone';
-      for (const value of TONES) {
-        const option = el('option');
-        option.value = value;
-        option.textContent = TONE_NAMES[value];
-        option.selected = value === space.tone;
-        tone.append(option);
-      }
-      tone.addEventListener('change', () => void mutateSpaces((draft) => setSpaceTone(draft, space.id, tone.value)));
-      toneLabel.append(toneText, tone);
-
-      const actions = el('div', 'space-actions');
-      const up = el('button', 'small-button', { type: 'button', 'aria-label': `Move ${space.name} up` });
-      up.textContent = '↑';
-      up.title = `Move ${space.name} up`;
-      up.dataset.control = 'up';
-      up.disabled = index === 0;
-      up.addEventListener('click', () => void mutateSpaces((draft) => moveSpace(draft, space.id, -1)));
-      const down = el('button', 'small-button', { type: 'button', 'aria-label': `Move ${space.name} down` });
-      down.textContent = '↓';
-      down.title = `Move ${space.name} down`;
-      down.dataset.control = 'down';
-      down.disabled = index === store.spaces.length - 1;
-      down.addEventListener('click', () => void mutateSpaces((draft) => moveSpace(draft, space.id, 1)));
-      const remove = el('button', 'small-button danger', { type: 'button' });
-      remove.textContent = 'Delete';
-      remove.dataset.control = 'delete';
-      remove.setAttribute('aria-label', `Delete ${space.name}`);
-      remove.disabled = store.spaces.length <= 1;
-      remove.addEventListener('click', () => {
-        if (remove.dataset.confirm !== 'true') {
-          remove.dataset.confirm = 'true';
-          remove.textContent = 'Confirm delete';
-          remove.setAttribute('aria-label', `Confirm deleting ${space.name}. Its tabs move to the first space.`);
-          return;
-        }
-        void mutateSpaces((draft) => removeSpace(draft, space.id));
-      });
-      remove.addEventListener('blur', () => {
-        remove.dataset.confirm = 'false';
-        remove.textContent = 'Delete';
-        remove.setAttribute('aria-label', `Delete ${space.name}`);
-      });
-      actions.append(up, down, remove);
-      item.append(dot, name, toneLabel, actions);
-      return item;
-    }));
+    list.replaceChildren(...store.spaces.map(spaceItem));
     if (restore) {
       const target = list.querySelector(`[data-space="${CSS.escape(restore.id)}"] [data-control="${restore.control}"]`);
       (target && !target.disabled ? target : list.querySelector(`[data-space="${CSS.escape(restore.id)}"] input`))?.focus();
     }
     $('settings-add-space').hidden = store.spaces.length >= MAX_SPACES;
     for (const group of document.querySelectorAll('.segmented[data-pref]')) setRadioValue(group, store.prefs[group.dataset.pref]);
+  }
+
+  function spaceItem(space, index) {
+    // data-control lets a re-render put focus back on the same control.
+    const control = (tag, className, name, attrs) => {
+      const node = el(tag, className, attrs);
+      node.dataset.control = name;
+      return node;
+    };
+    const item = el('li', 'space-item');
+    item.dataset.space = space.id;
+    item.dataset.tone = space.tone;
+
+    const name = control('input', 'space-name-input', 'name', { id: `space-name-${space.id}`, type: 'text', maxlength: '60', 'aria-label': `Name of space ${index + 1}` });
+    name.value = space.name;
+    name.addEventListener('change', () => void mutateSpaces((draft) => renameSpace(draft, space.id, name.value)));
+    name.addEventListener('keydown', (event) => { if (event.key === 'Enter') name.blur(); });
+
+    const tone = control('select', '', 'tone');
+    for (const value of TONES) {
+      const option = el('option', '', { value, text: TONE_NAMES[value] });
+      option.selected = value === space.tone;
+      tone.append(option);
+    }
+    tone.addEventListener('change', () => void mutateSpaces((draft) => setSpaceTone(draft, space.id, tone.value)));
+    const toneLabel = el('label', 'tone-select');
+    toneLabel.append(el('span', 'sr-only', { text: `Color for ${space.name}` }), tone);
+
+    const move = (direction, step, text, disabled) => {
+      const label = `Move ${space.name} ${direction}`;
+      const button = control('button', 'small-button', direction, { type: 'button', 'aria-label': label, title: label, text });
+      button.disabled = disabled;
+      button.addEventListener('click', () => void mutateSpaces((draft) => moveSpace(draft, space.id, step)));
+      return button;
+    };
+
+    // Delete asks for a second click, and leaving the button cancels the request.
+    const remove = control('button', 'small-button danger', 'delete', { type: 'button' });
+    const confirming = (armed) => {
+      remove.dataset.confirm = String(armed);
+      remove.textContent = armed ? 'Confirm delete' : 'Delete';
+      remove.setAttribute('aria-label', armed ? `Confirm deleting ${space.name}. Its tabs move to the first space.` : `Delete ${space.name}`);
+    };
+    confirming(false);
+    remove.disabled = store.spaces.length <= 1;
+    remove.addEventListener('click', () => {
+      if (remove.dataset.confirm === 'true') void mutateSpaces((draft) => removeSpace(draft, space.id));
+      else confirming(true);
+    });
+    remove.addEventListener('blur', () => confirming(false));
+
+    const actions = el('div', 'space-actions');
+    actions.append(move('up', -1, '↑', index === 0), move('down', 1, '↓', index === store.spaces.length - 1), remove);
+    item.append(el('span', 'space-swatch', { 'aria-hidden': 'true' }), name, toneLabel, actions);
+    return item;
   }
 
   $('space-list').addEventListener('focusout', () => {
@@ -643,7 +551,7 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
       showError(errorId, '');
       try {
         await workspace.update((draft) => setPrefs(draft, { [group.dataset.pref]: value }));
-        store = (await workspace.read()).store;
+        store = await workspace.readStore();
         setRadioValue(group, store.prefs[group.dataset.pref]);
       } catch (failure) {
         showError(errorId, `Couldn’t save that change. ${errorText(failure)}`);
@@ -680,100 +588,15 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
   renderSpaces();
 }
 
-export function mountUpdates(api, { sidebar = false } = {}) {
-  const prefix = sidebar ? 'sidebar-update' : 'update';
-  const container = $(sidebar ? prefix : 'update-settings');
-  if (!container) return;
-  const status = $(prefix + '-status'), check = $(prefix + '-check'), install = $(prefix + '-install');
-  const showCheck = () => { check.hidden = sidebar && container.hidden; };
-  let sequence = 0, pending = null, timer, poll, port = null, closed = false, available = false, installing = false;
-  const disconnected = () => {
-    const needsCheck = pending !== null || available || installing;
-    clearTimeout(timer); clearInterval(poll); poll = null; pending = null;
-    available = false; installing = false;
-    check.disabled = false; showCheck(); install.disabled = true; install.hidden = true;
-    if (needsCheck) { status.textContent = 'The update check disconnected. Choose Check for updates to retry.'; status.dataset.state = 'error'; }
-  };
-  const connect = () => {
-    if (port) return port;
-    const connection = api.runtime.connect({ name: 'breezer-updates' });
-    port = connection;
-    connection.onMessage.addListener(message => {
-      if (closed || port !== connection || message.id !== pending) return;
-      clearTimeout(timer); pending = null;
-      check.disabled = false;
-      if (!message.ok) { showCheck(); status.textContent = String(message.error).replace(/Update helper unavailable\.?/i, 'The update check is unavailable.').replace(/Try again\.?$/i, 'Choose Check for updates to retry.'); status.dataset.state = 'error'; return; }
-      const value = message.value;
-      status.dataset.state = value.phase === 'failed' ? 'error' : '';
-      status.textContent = sidebar && value.available
-        ? 'Update ready'
-        : value.notice || (value.available ? `Breezer ${value.version} is available.` : status.textContent);
-      if (sidebar && value.available === true) container.hidden = false;
-      if (value.available !== undefined) { available = value.available === true; install.hidden = !available; }
-      check.hidden = sidebar
-        ? container.hidden || available || Boolean(value.installing) || !['failed', 'installed'].includes(value.phase)
-        : available && value.phase !== 'failed';
-      if (sidebar && value.available === false && !installing && !value.installing) container.hidden = true;
-      install.disabled = !available;
-      if (['downloading', 'verifying', 'restarting'].includes(value.phase)) check.disabled = true;
-      if (value.installing) {
-        installing = true; available = false; check.disabled = true; install.hidden = true;
-        if (!poll) poll = setInterval(() => request('update-status'), 2000);
-      }
-      if (['installed', 'failed'].includes(value.phase)) { installing = false; clearInterval(poll); poll = null; check.disabled = false; }
-    });
-    connection.onDisconnect.addListener(() => {
-      void api.runtime.lastError;
-      if (closed || port !== connection) return;
-      port = null; disconnected();
-    });
-    return connection;
-  };
-  const request = type => {
-    if (closed || pending || (type === 'update-install' && !available)) return;
-    pending = String(++sequence);
-    status.dataset.state = '';
-    check.disabled = true; install.disabled = true;
-    if (type === 'update-check') status.textContent = 'Checking GitHub releases…';
-    timer = setTimeout(() => { pending = null; check.disabled = false; showCheck(); install.hidden = true; status.textContent = 'The update check did not respond. Choose Check for updates to retry.'; status.dataset.state = 'error'; }, 65_000);
-    try { connect().postMessage({ type, id: pending }); }
-    catch {
-      const connection = port; port = null;
-      try { connection?.disconnect(); } catch {}
-      disconnected();
-    }
-  };
-  check.addEventListener('click', () => request('update-check'));
-  install.addEventListener('click', () => request('update-install'));
-  const dispose = () => { closed = true; clearTimeout(timer); clearInterval(poll); port?.disconnect(); port = null; };
-  window.addEventListener('pagehide', dispose, { once: true });
-  request('update-check');
-  return { dispose };
-}
-
 async function mountDashboardPreference(api) {
   const input = $('dashboard-enabled');
-  input.disabled = true;
-  try {
-    input.checked = await readDashboardPreference(api);
-  } catch {
-    showError('dashboard-error', 'Could not load your dashboard setting. Reload Settings to try again.');
-    return;
-  }
-  input.disabled = false;
-  input.addEventListener('change', async () => {
-    const enabled = input.checked;
-    input.disabled = true;
-    showError('dashboard-error', '');
-    try {
-      await api.storage.local.set({ [DASHBOARD_ENABLED_KEY]: enabled });
-    } catch {
-      input.checked = !enabled;
-      showError('dashboard-error', 'Could not save your dashboard setting. Try again.');
-    } finally {
-      input.disabled = false;
-    }
+  const loaded = await mountStoredToggle(input, {
+    api, key: DASHBOARD_ENABLED_KEY,
+    report: (message) => showError('dashboard-error', message),
+    loadError: 'Could not load your dashboard setting. Reload Settings to try again.',
+    saveError: 'Could not save your dashboard setting. Try again.',
   });
+  if (!loaded) return;
   const onChanged = (changes) => {
     if (changes[DASHBOARD_ENABLED_KEY]) input.checked = changes[DASHBOARD_ENABLED_KEY].newValue !== false;
   };
@@ -819,10 +642,18 @@ function mountRecallOS(api) {
   disconnect.addEventListener('click', () => { void request('disconnect'); });
 }
 
+const ORGANATO_FAILURES = {
+  timeout: 'Organato connection timed out. Check your connection and try again.',
+  disconnected: 'Connection closed. Try again.',
+  unreachable: 'Breezer could not connect to Organato. Try again.',
+};
+
 export function mountOrganato(api, { timeoutMs = 85000, retryMs = 5000 } = {}) {
   const mappings = { 'dashboard-enabled': 'dashboardEnabled', 'organato-enabled': 'enabled', 'organato-ai': 'allowAI' };
   const controls = ['organato-connect', 'organato-disconnect', 'organato-key', ...Object.keys(mappings)];
-  let next = 0, pending, timer, retry, closed = false, port = null, connected = false;
+  const status = $('organato-status');
+  const channel = createPortChannel(api, 'breezer-organato-settings');
+  let pending = null, retry, connected = false;
   // The values Organato last reported; a failed or timed-out change goes back to them.
   let confirmed = null;
   const show = values => { for (const [id, field] of Object.entries(mappings)) $(id).checked = values[field]; };
@@ -834,59 +665,39 @@ export function mountOrganato(api, { timeoutMs = 85000, retryMs = 5000 } = {}) {
     $('organato-disconnect').hidden = !connected;
   };
   const finish = (text, error = false) => {
-    clearTimeout(timer); pending = null; busy(false);
+    pending = null; busy(false);
     if (error && confirmed) show(confirmed);
     // Until a first read succeeds the switches stay off; keep asking.
-    if (error && !confirmed && !closed) { clearTimeout(retry); retry = setTimeout(() => request('view'), retryMs); retry?.unref?.(); }
-    $('organato-status').dataset.state = error ? 'error' : '';
-    if (text) $('organato-status').textContent = text;
+    if (error && !confirmed && !channel.closed) { clearTimeout(retry); retry = setTimeout(() => request('view'), retryMs); retry?.unref?.(); }
+    status.dataset.state = error ? 'error' : '';
+    if (text) status.textContent = text;
   };
-  const connect = () => {
-    if (port) return port;
-    const connection = api.runtime.connect({ name: 'breezer-organato-settings' });
-    port = connection;
-    connection.onMessage.addListener(message => {
-      if (closed || port !== connection || message.id !== pending?.id) return;
-      if (message.type === 'progress') {
-        $('organato-status').textContent = typeof message.stage === 'string' ? message.stage : 'Connecting to Organato…';
-        return;
-      }
-      if (!message.ok) { finish(message.error, true); return; }
-      connected = message.value.connected === true;
-      confirmed = message.value;
-      clearTimeout(retry);
-      show(confirmed);
-      finish(message.value.connected ? 'Organato connected.' : 'Connect Organato to show deadlines on your new tab.');
-    });
-    connection.onDisconnect.addListener(() => {
-      void api.runtime.lastError;
-      if (closed || port !== connection) return;
-      port = null;
-      if (pending) finish('Connection closed. Try again.', true);
-    });
-    return connection;
+  const replied = message => {
+    if (!message.ok) { finish(message.error, true); return; }
+    connected = message.value.connected === true;
+    confirmed = message.value;
+    clearTimeout(retry);
+    show(confirmed);
+    finish(message.value.connected ? 'Organato connected.' : 'Connect Organato to show deadlines on your new tab.');
   };
+  const progressed = message => { status.textContent = typeof message.stage === 'string' ? message.stage : 'Connecting to Organato…'; };
+  const failed = reason => { if (reason !== 'closed') finish(ORGANATO_FAILURES[reason], true); };
+  // A new request replaces a pending read, whose late reply is then ignored. A pending change is never replaced.
   const request = (type, settings) => {
-    if (closed || pending?.type === 'configure') return;
-    clearTimeout(timer);
-    pending = { id: String(++next), type };
-    $('organato-status').dataset.state = '';
+    if (channel.closed || pending?.type === 'configure') return;
+    if (pending) channel.cancel(pending.id);
+    status.dataset.state = '';
     busy(type === 'configure');
-    timer = setTimeout(() => finish('Organato connection timed out. Check your connection and try again.', true), timeoutMs);
-    try { connect().postMessage({ id: pending.id, type, settings }); }
-    catch {
-      const connection = port; port = null;
-      try { connection?.disconnect(); } catch {}
-      finish('Breezer could not connect to Organato. Try again.', true);
-    }
+    const id = channel.request({ type, settings }, { timeoutMs, onReply: replied, onProgress: progressed, onFail: failed });
+    pending = id && { id, type };
   };
   for (const [id, field] of Object.entries(mappings)) $(id).addEventListener('change', () => request('configure', { [field]: $(id).checked }));
   $('organato-connect').addEventListener('click', () => {
     const key = $('organato-key').value.trim(); $('organato-key').value = '';
-    $('organato-status').textContent = 'Connecting to Organato…'; request('configure', { key });
+    status.textContent = 'Connecting to Organato…'; request('configure', { key });
   });
   $('organato-disconnect').addEventListener('click', () => request('configure', { disconnect: true }));
-  const dispose = () => { closed = true; clearTimeout(timer); clearTimeout(retry); port?.disconnect(); port = null; };
+  const dispose = () => { channel.dispose(); clearTimeout(retry); };
   window.addEventListener('pagehide', dispose, { once: true });
   request('view');
   return { dispose };

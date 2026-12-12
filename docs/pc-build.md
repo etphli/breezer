@@ -308,13 +308,13 @@ grace periods, preserving completed Ninja outputs. Linux orphan adoption must
 pass its PC fixture before deployment. Do not use a forceful Windows task kill as a graceful pause.
 
 Detailed evidence and limits are in
-[evidence/memory-20261102](evidence/memory-20261102/README.md) and the
-[November 3 handoff](evidence/memory-20261103/README.md#authorized-pc-build).
+[evidence/memory-20261102](https://github.com/etphli/breezer/blob/v1.3.6/docs/evidence/memory-20261102/README.md) and the
+[November 3 handoff](https://github.com/etphli/breezer/blob/v1.3.6/docs/evidence/memory-20261103/README.md#authorized-pc-build).
 The Windows launch path and WSL fixtures have been exercised. Compilation,
 packaging, signature validation, and headless Mac startup/component smoke checks
 have passed. Physical interaction, real integrations and whole-browser RAM/CPU
 measurements remain separate checks. The current artifact and exact evidence are
-in [the package receipt](evidence/memory-20261103/package-verification.json).
+in [the package receipt](https://github.com/etphli/breezer/blob/v1.3.6/docs/evidence/memory-20261103/package-verification.json).
 
 ## Package the tested native decoder after compilation
 

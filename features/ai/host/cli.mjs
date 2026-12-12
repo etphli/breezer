@@ -170,8 +170,10 @@ export class JsonLineProcess extends EventEmitter {
         if (this.#buffer.length > 16 * 1024 * 1024) return this.close(new Error('CLI output exceeded its limit.'));
         // Search the arriving chunk before touching the accumulated string rope.
         // Once a newline arrives, slicing/parsing materializes that line only once.
-        let index = chunk.indexOf('\n');
-        if (index !== -1) index += prefixLength;
+        // A listener can synchronously deliver another chunk while complete
+        // lines from the outer callback are still queued. Drain those first.
+        let index = previous ? this.#buffer.indexOf('\n') : chunk.indexOf('\n');
+        if (!previous && index !== -1) index += prefixLength;
         for (; index !== -1; index = this.#buffer.indexOf('\n')) {
           const line = this.#buffer.slice(0, index); this.#buffer = this.#buffer.slice(index + 1);
           if (!line.trim()) continue;

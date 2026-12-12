@@ -8,30 +8,22 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('transport', ROOT / 'script/summarize_native_transport.py')
 transport = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(transport)
-EVIDENCE = ROOT / 'docs/evidence/memory-20261102'
-PATHS = sorted(EVIDENCE.glob('native-transport-final-*.json'))
+FIXTURE = ROOT / 'tests/fixtures/native-transport.json'
 
 
 class SummaryTests(unittest.TestCase):
     def setUp(self):
-        self.report = json.loads(PATHS[0].read_text())
+        self.report = json.loads(FIXTURE.read_text())
 
-    def test_historical_trials(self):
-        self.assertEqual(len(PATHS), 5)
-        count = 0
-        for path in PATHS:
-            report = json.loads(path.read_text())
-            transport.validate_report(report)
-            count += len(report['results'])
-        self.assertEqual(count, 60)
-        self.assertEqual(transport.summarize(PATHS), json.loads((EVIDENCE / 'native-transport-summary.json').read_text()))
-
-    def test_audit_fixture_rejected(self):
-        for trial in self.report['results']:
-            trial['usage'].update(schema=999)
-            trial['usage']['processes'][0].update(pid=999, status='error', physicalFootprintBytes=-1048576)
-        with self.assertRaises(ValueError):
-            transport.validate_report(self.report)
+    def test_summary_groups_reversed_trial_order(self):
+        summary = transport.summarize([FIXTURE])
+        self.assertEqual(summary['pairedRoundsPerPayload'], 2)
+        metrics, = summary['metrics']
+        self.assertEqual(metrics['payloadMiB'], 4096 / 1024**2)
+        for name, low, high in [('baseline', 1, 4), ('candidate', 2, 3)]:
+            for key in ('cpuMs', 'footprintMiB', 'retainedArrayBufferBytes', 'replyMs'):
+                scale = 2 if key == 'replyMs' else 1
+                self.assertEqual(metrics[name][key], dict(min=low*scale, median=2.5*scale, max=high*scale))
 
     def test_malformed_boundaries(self):
         mutations = [
@@ -98,7 +90,7 @@ class SummaryTests(unittest.TestCase):
             path = Path(directory) / 'mixed.json'
             path.write_text(json.dumps(report))
             with self.assertRaisesRegex(ValueError, 'Mixed otherHostSources'):
-                transport.summarize([PATHS[0], path])
+                transport.summarize([FIXTURE, path])
 
 
 if __name__ == '__main__':

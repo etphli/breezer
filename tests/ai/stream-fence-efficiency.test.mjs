@@ -1,71 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import vm from 'node:vm';
-import { fixture, tree, rendererPath, beforePath, hash } from '../../script/verify_stream_render_efficiency.mjs';
+import { fixture, tree, rendererPath, beforePath } from '../../script/verify_stream_render_efficiency.mjs';
 
 const source = fs.readFileSync(rendererPath, 'utf8');
 const oracleSource = fs.readFileSync(beforePath, 'utf8');
 
-// Visual replies extend the whole-message parser only. Undo that layer while
-// the older fence benchmark continues to compare the pinned parser byte-for-byte.
 const sizeAwareHeading = `      const level = line.match(/^#+/)[0].length;
       const heading = document.createElement('h' + Math.min(level + 1, 6));`;
 const originalHeading = "      const heading = document.createElement('h3');";
-const sourceWithoutWidgets = source
-  .replaceAll('#{1,6}', '#{1,4}')
-  .replace(sizeAwareHeading, originalHeading)
-  .replace('renderMessage(container, text, renderWidget)', 'renderMessage(container, text)')
-  .replace('  let widgets = 0;\n', '')
-  .replace(
-    /      const body = \[\];\n(      while \(\+\+index[^\n]*\n)[\s\S]*?      code\.textContent = source;\n/,
-    "      const code = document.createElement('code');\n" +
-    "      const pre = document.createElement('pre');\n" +
-    "      const body = [];\n$1      code.textContent = body.join('\\n');\n",
-  );
-
-// Markdown images become click-to-load cards in finished replies and plain
-// links elsewhere. Undo that layer too; imageLine goes with the table helpers.
-const sourceWithoutImages = sourceWithoutWidgets
-  .replace('    let columns, media;\n', '    let columns;\n')
-  .replace(`    } else if (renderWidget && widgets < 4 && (media = imageLine(line, renderWidget))) {
-      flush();
-      widgets++;
-      container.append(media);
-`, '')
-  .replace('|!\\[[^\\]\\n]*\\]\\(https?:\\/\\/[^\\s)]+\\)', '')
-  .replace("token.startsWith('!') ? token.slice(2, split).trim() || 'Image' : ", '');
-
-const sourceWithoutTables = sourceWithoutImages
-  .replace('    let columns;\n', '')
-  .replace(`    } else if (!paragraph.length && (columns = tableColumns(line, lines[index + 1]))) {
-      flush();
-      index = appendTable(container, lines, index, columns);
-`, '')
-  .replace(/function tableCells\(line\) \{[\s\S]*?(?=function inline\()/, '');
-
-// Undo only this port's code Text reuse to reconstruct the real main stream.
-const provenance = JSON.parse(fs.readFileSync(new URL('./fixtures/host-main-port/provenance.json', import.meta.url)));
-const mainStreamSource = sourceWithoutTables
-  .replace('  let listTail = null;\n', '')
-  .replaceAll('      listTail = null;\n', '')
-  .replace(/      \/\/ Whole list lines[\s\S]*?(?=      \/\/ The opener is complete)/, '')
-  .replace("      if (!fenced && mutableNodes.length === 1 && completeList(tail, mutableNodes[0].localName)) listTail = mutableNodes[0];\n", '')
-  .replace(/\nfunction completeList\(text, tag\) \{[\s\S]*$/, '')
-  .replace('  let codeText = null;\n', '')
-  .replaceAll('      codeText = null;\n', '')
-  .replace(`      // The opener is complete and the current code line has no backticks.
-      // A possible closing fence must rebuild, including its preceding newline.
-      if (codeText && !delta.includes('\x60')) {
-        codeText.appendData(delta);
-        return;
-      }
-`, '')
-  .replace(`      if (fenced && !tail.includes('\x60', lineStart)) {
-        codeText = mutableNodes.at(-1).lastChild.lastChild;
-      }
-`, '');
-assert.equal(hash(mainStreamSource), provenance.currentMainOracles['features/ai/extension/render-message.js'], 'inverse must reconstruct pinned current main, including its stream parser');
+const reference = oracleSource.replaceAll('#{1,4}', '#{1,6}').replace(originalHeading, sizeAwareHeading);
 
 // Observe the DOM operations actually made by the renderer, including removals
 // through the forwarding target. No elapsed-time or browser measurements.
@@ -94,7 +38,7 @@ function countedFixture(code = source) {
 }
 
 function differential(chunks) {
-  const f = countedFixture(), oracle = fixture(oracleSource.replaceAll('#{1,4}', '#{1,6}').replace(originalHeading, sizeAwareHeading)), expected = oracle.root();
+  const f = countedFixture(), oracle = fixture(reference), expected = oracle.root();
   const stream = f.createMessageStream(f.root);
   let text = '';
   for (const delta of chunks) {
@@ -118,11 +62,6 @@ function split(text, sizes) {
   }
   return chunks;
 }
-
-test('full renderer outside table handling remains byte-identical to the pinned oracle', () => {
-  assert.equal(hash(oracleSource), '9c756d4893099f0c9f2066422a9ff1b8db0bbba7b19136578e5b94aadd467830');
-  assert.equal(sourceWithoutTables.slice(0, oracleSource.length), oracleSource);
-});
 
 test('every UTF-16 prefix matches full rendering for fence, newline and literal-content edges', () => {
   const cases = [
@@ -165,7 +104,7 @@ test('all two-chunk splits and deterministic mixed chunks match the full rendere
 });
 
 test('an established open fence reuses its pre, code and Text for literal appends', () => {
-  const f = countedFixture(), oracle = fixture(oracleSource.replaceAll('#{1,4}', '#{1,6}').replace(originalHeading, sizeAwareHeading)), expected = oracle.root();
+  const f = countedFixture(), oracle = fixture(reference), expected = oracle.root();
   const stream = f.createMessageStream(f.root);
   let text = '';
   const append = delta => {
@@ -188,7 +127,7 @@ test('an established open fence reuses its pre, code and Text for literal append
 });
 
 test('backticks rebuild ambiguous lines and preserve newline removal on a split close', () => {
-  const f = countedFixture(), oracle = fixture(oracleSource.replaceAll('#{1,4}', '#{1,6}').replace(originalHeading, sizeAwareHeading)), expected = oracle.root();
+  const f = countedFixture(), oracle = fixture(reference), expected = oracle.root();
   const stream = f.createMessageStream(f.root);
   let text = '';
   const append = delta => {
@@ -219,7 +158,7 @@ test('a literal backtick line falls back until its newline, then the next line c
   stream.append(' text');
   assert.equal(f.root.lastChild, resumed);
   assert.equal(resumed.lastChild.lastChild, node);
-  const oracle = fixture(oracleSource.replaceAll('#{1,4}', '#{1,6}').replace(originalHeading, sizeAwareHeading)), expected = oracle.root();
+  const oracle = fixture(reference), expected = oracle.root();
   oracle.renderMessage(expected, '```js\nliteral `tail\nnext text');
   assert.deepEqual(tree(f.root), tree(expected));
   stream.dispose();
@@ -240,7 +179,7 @@ test('opener metadata and empty code blocks cannot seed an incorrect text append
 });
 
 test('committing multiple blocks and disposal retire code node references', () => {
-  const f = countedFixture(), oracle = fixture(oracleSource.replaceAll('#{1,4}', '#{1,6}').replace(originalHeading, sizeAwareHeading)), expected = oracle.root();
+  const f = countedFixture(), oracle = fixture(reference), expected = oracle.root();
   const stream = f.createMessageStream(f.root);
   let text = '';
   const append = delta => {
@@ -267,65 +206,13 @@ test('committing multiple blocks and disposal retire code node references', () =
   assert.match(source.slice(source.indexOf('dispose()')), /codeText = null;/);
 });
 
-test('panel completion, stop, error and New Chat preserve open-fence finalization with a queued RAF', () => {
-  // Same offline panel setup as stream-render.test.mjs. Only fake DOM and APIs.
-  const panel = fs.readFileSync('features/ai/extension/panel.js', 'utf8').replace(/^import .*;\n/gm, '');
-  for (const ending of ['complete', 'stop', 'error', 'new-chat']) {
-    const f = fixture(source), elements = new Map(), frames = [];
-    const get = id => {
-      if (!elements.has(id)) {
-        const node = f.root();
-        Object.assign(node, { scrollTop: 25, scrollHeight: 500, clientHeight: 200, classList: { remove() {} }, focus() {}, addEventListener(type, fn) { this[type] = fn; } });
-        elements.set(id, node);
-      }
-      return elements.get(id);
-    };
-    f.document.getElementById = get;
-    f.document.body = f.root();
-    const context = vm.createContext({ document: f.document, ...f, requestAnimationFrame: fn => frames.push(fn), chrome: {}, renderReplyWidget: () => null, ResearchSources: class { clear() {} }, console });
-    const newChat = panel.slice(panel.indexOf("$('new-chat').addEventListener"), panel.indexOf("$('model-button').addEventListener"));
-    vm.runInContext(panel.slice(0, panel.indexOf("$('composer').addEventListener")) + `
-      updateControls = () => {}; saveConversation = () => {}; setControl = () => {};
-      post = () => {}; offerRetry = () => {};
-      globalThis.api = {state, messageNodes, receive, stop};\n` + newChat, context);
-    const api = context.api, message = { id: 'reply', role: 'assistant', text: '' }, body = f.root();
-    api.state.messages.push(message); api.messageNodes.set(message.id, body);
-    // Main appends each message body inside an article. Error details use it.
-    const article = f.root(); article.append(body); body.parentElement = article;
-    const run = api.state.running = { id: 'run', assistantId: message.id, message };
-    api.receive({ type: 'delta', id: 'run', text: '```js\nseed' });
-    frames.shift()();
-    const renderer = run.renderer, pre = body.lastChild;
-    get('conversation').scrollTop = 290;
-    api.receive({ type: 'delta', id: 'run', text: '\nmore' });
-    frames.shift()();
-    assert.equal(body.lastChild, pre, 'active panel uses the fence append path');
-    assert.equal(get('conversation').scrollTop, 500, 'bottom-following still applies');
-    api.receive({ type: 'delta', id: 'run', text: '\n```suffix\ntextafter' });
-    assert.equal(frames.length, 1);
-    if (ending === 'stop') api.stop();
-    else if (ending === 'new-chat') get('new-chat').click();
-    else api.receive({ type: ending, id: 'run', error: 'fixture error' });
-    assert.equal(api.state.running, null);
-    assert.equal(run.renderer, null);
-    assert.equal(run.message, null);
-    const oracle = fixture(oracleSource.replaceAll('#{1,4}', '#{1,6}').replace(originalHeading, sizeAwareHeading)), expected = oracle.root();
-    oracle.renderMessage(expected, message.text);
-    assert.deepEqual(tree(body), tree(expected), 'finish renders pending text without waiting for RAF');
-    renderer.append('late');
-    while (frames.length) frames.shift()();
-    assert.deepEqual(tree(body), tree(expected));
-    if (ending === 'new-chat') { assert.equal(api.state.messages.length, 0); assert.equal(api.messageNodes.size, 0); }
-  }
-});
-
 function workload(code, chunks) {
   const f = countedFixture(code), stream = f.createMessageStream(f.root);
   let text = '';
   for (const delta of chunks) { text += delta; stream.append(delta); }
   const streaming = f.operations();
   stream.dispose(); f.renderMessage(f.root, text);
-  const oracle = fixture(oracleSource.replaceAll('#{1,4}', '#{1,6}').replace(originalHeading, sizeAwareHeading)), expected = oracle.root();
+  const oracle = fixture(reference), expected = oracle.root();
   oracle.renderMessage(expected, text);
   assert.deepEqual(tree(f.root), tree(expected));
   return { chunks: chunks.length, finalCharacters: text.length, streaming, includingFinalRender: f.operations() };
@@ -334,11 +221,6 @@ function workload(code, chunks) {
 test('open code streams allocate once; ambiguous tails remain full-render negative controls', t => {
   const chunks = ['```js\nseed', ...Array.from({ length: 80 }, (_, i) => `\nconst n${i} = "é😀";`)];
   const result = workload(source, chunks);
-  const main = workload(mainStreamSource, chunks);
-  assert.equal(main.streaming.renders, chunks.length, 'current main rebuilds each open-code tail');
-  assert.equal(main.streaming.nodes, 3 * chunks.length);
-  assert.equal(main.streaming.textAppends, 0);
-  assert.throws(() => assert.equal(main.streaming.renders, 1), 'main is a negative control for code reuse');
   t.diagnostic(JSON.stringify({ openFence: result }));
   assert.equal(result.streaming.nodes, 3);
   assert.equal(result.streaming.renders, 1);

@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFileSync}from'node:fs';
 import {createDom,userClick}from'./settings-dom.mjs';
 import {mountOrganato}from'../../features/ai/extension/settings.js';
-const html=readFileSync(new URL('../../features/ai/extension/workspace.html',import.meta.url),'utf8');
+const html=readFileSync(new URL('../../features/ai/extension/preferences.html',import.meta.url),'utf8');
 function fixture(){const dom=createDom(html);Object.assign(globalThis,dom.globals);globalThis.window=dom.window;
  const events=()=>({listeners:[],addListener(fn){this.listeners.push(fn)},fire(value){this.listeners.forEach(fn=>fn(value))}});
  const ports=[];

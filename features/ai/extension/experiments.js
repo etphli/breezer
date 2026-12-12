@@ -1,27 +1,9 @@
-// Breezer experiments: feature preferences kept in one storage.local record.
-//
-//   chrome.storage.local['breezerExperiments'] = {
-//     version: 1,
-//     glass: false,             // glossy glass surfaces; native window material where the bridge offers it
-//     glassOpacity: 66,         // opacity of the glossy page surfaces, in percent
-//     sidebarSearch: false,     // editable address in the sidebar (workspace-chrome.js)
-//     newTabComposer: true,    // compact New Tab with Ask
-//     newTabRecentChats: true, // open and saved conversations under the composer
-//     newTabShortcuts: true,   // compact frequent-site icons under the composer
-//     personality: 'off',       // browser-wide assistant reply style, see PERSONALITIES
-//     spaceDock: false,         // alternate space dock (workspace)
-//   }
-//
-// Missing or invalid preferences use the defaults below.
-// Features start their own code only after reading an "on" value here.
-import { localStorageChanges } from './storage-events.js';
-import { HAS_NATIVE_HELPER } from './platform.js';
+import { EXPERIMENTS_KEY, PERSONALITIES, normalizeExperiments, readExperiments, watchExperiments, withExperimentLock } from './experiment-preferences.js';
+export * from './experiment-preferences.js';
 import { readAppearance } from './panel-theme.js';
 import { APPEARANCE_REV_KEY } from './workspace-store.js';
 import { applyThemeProposal, readThemeState, restorePreviousLook } from './browser-theme.js';
 
-export const EXPERIMENTS_KEY = 'breezerExperiments';
-export const EXPERIMENTS_VERSION = 1;
 // The New Tab and its full-page chat share the tab's sessionStorage draft.
 export const handoffKey = (tabId) => `breezer-handoff-${tabId}`;
 export const HANDOFF_TTL_MS = 60_000;
@@ -35,119 +17,12 @@ export const PENDING_REPLY_PREFIX = 'breezer-pending-reply-';
 // New Tab leaves the chosen saved chat here for the chat page it opens in the same tab.
 export const openChatKey = (tabId) => `breezer-open-chat-${tabId}`;
 
-const FLAGS = ['glass', 'sidebarSearch', 'newTabComposer', 'newTabRecentChats', 'newTabShortcuts', 'spaceDock'];
-
-export const PERSONALITIES = Object.freeze({
-  off: { label: 'Standard', description: 'Breezer AI answers in its usual style.', instruction: '' },
-  concise: {
-    label: 'Brief',
-    description: 'Short answers that lead with the result. A crisp slate look with squared edges.',
-    seed: '#4b5d73',
-    instruction: 'Keep replies short. Lead with the answer, use at most a few sentences or a short list, and skip preamble.',
-  },
-  warm: {
-    label: 'Warm',
-    description: 'Friendly and encouraging, still to the point. A honey-toned look with soft, round shapes.',
-    seed: '#a8741a',
-    instruction: 'Use a warm, encouraging and conversational tone while staying accurate and to the point.',
-  },
-  tutor: {
-    label: 'Tutor',
-    description: 'Explains steps and checks understanding. A deep green notebook look with ruled lines.',
-    seed: '#2d6b5a',
-    instruction: 'Teach rather than just answer: explain the reasoning step by step in plain language and suggest one way to check understanding.',
-  },
-  direct: {
-    label: 'Direct',
-    description: 'Plain, candid answers with clear recommendations. A bold cobalt look with hard edges.',
-    seed: '#2f50c4',
-    instruction: 'Be direct and candid. Give a clear recommendation, state trade-offs plainly and avoid hedging.',
-  },
-});
-
-export const DEFAULT_EXPERIMENTS = Object.freeze({
-  version: EXPERIMENTS_VERSION,
-  ...Object.fromEntries(FLAGS.map((flag) => [flag, false])),
-  newTabComposer: true,
-  newTabRecentChats: true,
-  newTabShortcuts: true,
-  glassOpacity: 66,
-  personality: 'off',
-});
-
-const validOpacity = value => Number.isInteger(value) && value >= 0 && value <= 100;
-
-export function normalizeExperiments(raw) {
-  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-  const value = { ...DEFAULT_EXPERIMENTS };
-  for (const flag of FLAGS) {
-    if (typeof source[flag] === 'boolean') value[flag] = source[flag];
-  }
-  if (validOpacity(source.glassOpacity)) value.glassOpacity = source.glassOpacity;
-  value.personality = Object.hasOwn(PERSONALITIES, source.personality) ? source.personality : 'off';
-  return value;
-}
-
-export function validateExperimentsPatch(patch) {
-  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new Error('Experiment changes must be an object.');
-  const clean = {};
-  for (const [key, value] of Object.entries(patch)) {
-    if (FLAGS.includes(key)) {
-      if (typeof value !== 'boolean') throw new Error(`${key} must be on or off.`);
-      clean[key] = value;
-    } else if (key === 'glassOpacity') {
-      if (!validOpacity(value)) throw new Error('Choose a glass opacity between 0 and 100.');
-      clean[key] = value;
-    } else if (key === 'personality') {
-      if (!Object.hasOwn(PERSONALITIES, value)) throw new Error('Choose a listed personality.');
-      clean[key] = value;
-    } else {
-      throw new Error(`Unknown experiment: ${key}`);
-    }
-  }
-  return clean;
-}
-
-export async function readExperiments(api = globalThis.chrome) {
-  try {
-    const values = await api?.storage?.local?.get?.(EXPERIMENTS_KEY);
-    return normalizeExperiments(values?.[EXPERIMENTS_KEY]);
-  } catch {
-    return normalizeExperiments(null);
-  }
-}
-
-// Writes are merged with the latest stored record so two pages can change different flags.
-export async function writeExperiments(api, patch) {
-  const clean = validateExperimentsPatch(patch);
-  const write = async () => {
-    const current = await readExperiments(api);
-    const next = normalizeExperiments({ ...current, ...clean });
-    await api.storage.local.set({ [EXPERIMENTS_KEY]: next });
-    return next;
-  };
-  const locks = globalThis.navigator?.locks;
-  return locks ? locks.request(EXPERIMENTS_KEY, write) : write();
-}
-
-// Calls onChange(next, previous) whenever another page changes the record. Returns a stop function.
-export function watchExperiments(api, onChange) {
-  const events = localStorageChanges(api);
-  if (!events) return () => {};
-  const listener = (changes) => {
-    const change = changes?.[EXPERIMENTS_KEY];
-    if (change) onChange(normalizeExperiments(change.newValue), normalizeExperiments(change.oldValue));
-  };
-  events.addListener(listener);
-  return () => events.removeListener(listener);
-}
-
 // The worker mirrors the local toggles even when the sidebar isn't open. Read
 // it again when a queued update runs so an older toggle can't win a race.
 export function installNativeAddressExperiments(api) {
   if (typeof api?.breezerPrivate?.setAppearance !== 'function') return;
   let pending = Promise.resolve();
-  const update = () => {
+  const update = (startup = false) => {
     pending = pending.then(async () => {
       const values = await api.storage.local.get(EXPERIMENTS_KEY);
       const { sidebarSearch, newTabComposer } = normalizeExperiments(values[EXPERIMENTS_KEY]);
@@ -157,14 +32,22 @@ export function installNativeAddressExperiments(api) {
           appearance.sidebarAddressSearch !== sidebarSearch) patch.sidebarAddressSearch = sidebarSearch;
       if (typeof appearance?.newTabComposer === 'boolean' &&
           appearance.newTabComposer !== newTabComposer) patch.newTabComposer = newTabComposer;
-      if (Object.keys(patch).length) await setNativeExperiment(api, patch);
+      // Address writes are queued above. Leave Settings free to save while
+      // the bridge is busy, then check for a newer glass choice under its lock.
+      if (Object.keys(patch).length) await setNativeExperiment(api, patch).catch(() => {});
+      if (startup && appearance?.nativeGlass === false && typeof values[EXPERIMENTS_KEY]?.glass !== 'boolean') {
+        await withExperimentLock(async () => {
+          const latest = await api.storage.local.get(EXPERIMENTS_KEY);
+          if (typeof latest[EXPERIMENTS_KEY]?.glass !== 'boolean') await setNativeExperiment(api, { nativeGlass: true });
+        });
+      }
     }).catch(() => {});
     return pending;
   };
   watchExperiments(api, (next, previous) => {
     if (next.sidebarSearch !== previous.sidebarSearch || next.newTabComposer !== previous.newTabComposer) void update();
   });
-  return update();
+  return update(true);
 }
 
 // ------------------------------------------------------------------ personality
@@ -280,34 +163,32 @@ const oneLine = (value, limit) => (typeof value === 'string' ? value.replace(/\s
 // Sidebar conversations belong to their window. Full-page conversations
 // belong to the open chat tab, including when it moves to another window.
 // Saved chats that are not open anywhere follow from the archive.
-export function pickRecentChats(saved, windows, currentWindowId, limit = MAX_RECENT_CHATS, chatUrl, archived = []) {
-  const open = new Map((Array.isArray(windows) ? windows : [])
-    .filter((win) => Number.isInteger(win?.id) && win.incognito !== true && (win.type ?? 'normal') === 'normal')
-    .map((win) => [win.id, win]));
-  const chats = [];
-  const chatTabs = new Map();
-  const openIds = new Set();
-  for (const win of open.values()) {
+function openConversations(windows, chatUrl) {
+  const open = [];
+  for (const win of Array.isArray(windows) ? windows : []) {
+    if (!Number.isInteger(win?.id) || win.incognito || (win.type ?? 'normal') !== 'normal') continue;
+    open.push({ windowId: win.id, key: CONVERSATION_PREFIX + win.id, idKey: CHAT_ID_PREFIX + 'window-' + win.id });
     for (const tab of win.tabs ?? []) {
-      if (Number.isInteger(tab.id) && !tab.incognito && chatUrl && tab.url === chatUrl &&
-          (!tab.pendingUrl || tab.pendingUrl === chatUrl)) chatTabs.set(tab.id, win.id);
+      if (Number.isInteger(tab.id) && !tab.incognito && chatUrl && tab.url === chatUrl && (!tab.pendingUrl || tab.pendingUrl === chatUrl)) {
+        open.push({ windowId: win.id, tabId: tab.id, key: FULL_CHAT_PREFIX + tab.id, idKey: CHAT_ID_PREFIX + 'tab-' + tab.id });
+      }
     }
   }
-  for (const [key, messages] of Object.entries(saved && typeof saved === 'object' ? saved : {})) {
-    const fullChat = key.startsWith(FULL_CHAT_PREFIX);
-    if ((!fullChat && !key.startsWith(CONVERSATION_PREFIX)) || !Array.isArray(messages)) continue;
-    const tabId = fullChat ? Number(key.slice(FULL_CHAT_PREFIX.length)) : undefined;
-    const windowId = fullChat ? chatTabs.get(tabId) : Number(key.slice(CONVERSATION_PREFIX.length));
-    if (!open.has(windowId)) continue;
-    const summary = summarizeChat(messages);
+  return open;
+}
+
+export function pickRecentChats(saved, windows, currentWindowId, limit = MAX_RECENT_CHATS, chatUrl, archived = []) {
+  return mergeChats(saved, openConversations(windows, chatUrl), currentWindowId, limit, archived);
+}
+
+function mergeChats(saved, open, currentWindowId, limit, archived) {
+  const chats = [], openIds = new Set();
+  for (const { key, idKey, ...location } of open) {
+    if (!Array.isArray(saved?.[key])) continue;
+    const summary = summarizeChat(saved[key]);
     if (!summary) continue;
-    openIds.add(saved[`${CHAT_ID_PREFIX}${fullChat ? `tab-${tabId}` : `window-${windowId}`}`]);
-    chats.push({
-      windowId,
-      ...(fullChat ? { tabId } : {}),
-      ...summary,
-      current: windowId === currentWindowId,
-    });
+    openIds.add(saved[idKey]);
+    chats.push({ ...location, ...summary, current: location.windowId === currentWindowId });
   }
   for (const { id, title, preview, messages, lastActivity } of archived) {
     if (!openIds.has(id)) chats.push({ id, title, preview, messages, current: false, lastActivity });
@@ -318,10 +199,11 @@ export function pickRecentChats(saved, windows, currentWindowId, limit = MAX_REC
 
 export async function recentChats(api = globalThis.chrome, currentWindowId, limit = MAX_RECENT_CHATS) {
   const session = api?.storage?.session;
-  const archived = await listChats(api).catch(() => []);
-  if (typeof session?.get !== 'function' || typeof api?.windows?.getAll !== 'function') return pickRecentChats({}, [], currentWindowId, limit, undefined, archived);
-  const [saved, windows] = await Promise.all([session.get(null), api.windows.getAll({ populate: true })]);
-  return pickRecentChats(saved, windows, currentWindowId, limit, api.runtime?.getURL?.(FULL_CHAT_PATH), archived);
+  const archive = listChats(api).catch(() => []);
+  if (!session?.get || !api?.windows?.getAll) return mergeChats({}, [], currentWindowId, limit, await archive);
+  const open = openConversations(await api.windows.getAll({ populate: true }), api.runtime?.getURL?.(FULL_CHAT_PATH));
+  const saved = await session.get(open.flatMap(({ key, idKey }) => [key, idKey]));
+  return mergeChats(saved, open, currentWindowId, limit, await archive);
 }
 
 // ------------------------------------------------------------------ saved chats
@@ -351,9 +233,9 @@ const isTurn = (item) => ['user', 'assistant'].includes(item?.role) && typeof it
 
 function summarizeChat(messages) {
   const turns = messages.filter(isTurn);
-  const first = turns.find((item) => item.role === 'user' && oneLine(item.text, 1));
+  const first = turns.find(item => item.role === 'user' && /\S/.test(item.text));
   if (!first) return null;
-  const last = [...turns].reverse().find((item) => item.role === 'assistant' && oneLine(item.text, 1));
+  const last = turns.findLast(item => item.role === 'assistant' && /\S/.test(item.text));
   return {
     title: oneLine(first.text, 90),
     preview: last ? oneLine(last.text, 140) : '',
@@ -482,17 +364,16 @@ export function saveChatTurn(api, { id, epoch, user, reply }, now = Date.now()) 
   });
 }
 
-async function savedChatKeys(api) {
-  const local = api.storage.local;
-  const keys = typeof local.getKeys === 'function' ? await local.getKeys() : Object.keys(await local.get(null) ?? {});
-  return keys.filter((key) => key.startsWith(CHAT_RECORD_PREFIX));
+async function chatKeys(area, ...prefixes) {
+  const keys = area.getKeys ? await area.getKeys() : Object.keys(await area.get(null) ?? {});
+  return keys.filter(key => prefixes.some(prefix => key.startsWith(prefix)));
 }
 
 // Removes expired chats and any transcript the index no longer lists.
 export function pruneChats(api, now = Date.now()) {
   return withSavedChats(async () => {
     const index = await readChatIndex(api);
-    const keys = await savedChatKeys(api);
+    const keys = await chatKeys(api.storage.local, CHAT_RECORD_PREFIX);
     // A clock that was set forward must not keep a chat past its seven days.
     const chats = index.chats.filter((chat) => !expiredChat(chat, now) && keys.includes(recordKey(chat.id)))
       .map((chat) => chat.lastActivity > now ? { ...chat, lastActivity: now } : chat);
@@ -508,12 +389,12 @@ export function pruneChats(api, now = Date.now()) {
 export function clearChats(api) {
   return withSavedChats(async () => {
     await api.storage.local.set({ [CHAT_INDEX_KEY]: { version: 1, epoch: crypto.randomUUID(), chats: [] } });
-    const records = await savedChatKeys(api);
+    const records = await chatKeys(api.storage.local, CHAT_RECORD_PREFIX);
     if (records.length) await api.storage.local.remove(records);
     const session = api.storage.session;
     if (typeof session?.get !== 'function' || typeof session.remove !== 'function') return;
     const prefixes = [FULL_CHAT_PREFIX, CONVERSATION_PREFIX, CHAT_ID_PREFIX, PENDING_REPLY_PREFIX];
-    const keys = Object.keys(await session.get(null) ?? {}).filter((key) => prefixes.some((prefix) => key.startsWith(prefix)));
+    const keys = await chatKeys(session, ...prefixes);
     if (keys.length) await session.remove(keys);
   });
 }
@@ -533,50 +414,6 @@ export function installSavedChats(api, onCleared = () => {}) {
   });
 }
 
-// ------------------------------------------------------------------ settings
-
-const LOOK_MESSAGES = {
-  applied: () => 'Browser colors changed to match. Choose Standard to put yours back.',
-  restored: () => 'Your previous browser colors are back.',
-  kept: (reason) => `Browser colors stayed the same. ${reason || ''}`.trim(),
-  unavailable: () => 'This build can’t change browser colors, so only Breezer pages change.',
-  unchanged: () => '',
-};
-
-const ROWS = [
-  {
-    group: 'Look',
-    rows: [
-      { flag: 'glass', label: 'Glossy glass', terms: 'glass translucent blur transparency vibrancy window material',
-        description: (support) => (support.native
-          ? 'Translucent window and New Tab surfaces. Fullscreen and Reduce transparency stay solid.'
-          : 'Translucent New Tab surfaces. This build keeps the window frame solid, as do fullscreen and Reduce transparency.') },
-      { flag: 'sidebarSearch', label: 'Address search in the sidebar', terms: 'address bar url search omnibox sidebar location',
-        description: () => 'Moves address search and editing into the sidebar and hides the top bar.' },
-      { flag: 'spaceDock', label: 'Space dock', terms: 'spaces dock switcher bottom sidebar icons',
-        description: () => 'Shows your spaces as a row of icons at the foot of the sidebar.' },
-    ],
-  },
-  {
-    group: 'New tab',
-    rows: [
-      { flag: 'newTabComposer', label: 'Search and ask box', terms: 'new tab composer search ask ai minimal',
-        description: () => 'Adds Ask Breezer to search and uses a compact New Tab layout.' },
-      { flag: 'newTabRecentChats', label: 'Recent conversations', parent: 'newTabComposer', terms: 'chats conversations history assistant recent',
-        description: () => 'Lists your chats under the box. They stay on this device for seven days after the last message.' },
-      { flag: 'newTabShortcuts', label: 'Site shortcuts', parent: 'newTabComposer', terms: 'shortcuts sites favorites icons frequent',
-        description: () => 'Shows your frequent sites as small icons under the box.' },
-    ],
-  },
-];
-
-function el(tag, className, attrs = {}) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
-  return node;
-}
-
 // A button that asks once before it clears. Moving away cancels it.
 export function wireClearChats(button, api, { onCleared = () => {}, onError = () => {} } = {}) {
   const label = button.textContent;
@@ -594,195 +431,4 @@ export function wireClearChats(button, api, { onCleared = () => {}, onError = ()
     catch (error) { onError(error); }
     finally { button.disabled = false; }
   });
-}
-
-function clearChatsRow(api) {
-  const row = el('div', 'setting-row', { 'data-search-terms': 'clear delete saved chats conversations history', 'data-experiment-row': 'savedChats' });
-  const text = el('span', 'setting-label');
-  const name = el('span');
-  name.textContent = 'Saved chats';
-  const help = el('small', '', { role: 'status' });
-  help.textContent = 'Clears saved chats and any that are open.';
-  text.append(name, help);
-  const button = el('button', 'button', { type: 'button', id: 'clear-saved-chats' });
-  button.textContent = 'Clear';
-  wireClearChats(button, api, {
-    onCleared: () => { help.textContent = 'Chats cleared.'; },
-    onError: () => { help.textContent = 'Couldn’t clear your chats. Try again.'; },
-  });
-  row.append(text, button);
-  return row;
-}
-
-export async function mountExperimentSettings({ container, api }) {
-  const [support, initial] = await Promise.all([glassSupport(api), readExperiments(api)]);
-  let value = initial;
-  const section = el('section', 'settings-section experiments', { 'aria-labelledby': 'experiments-heading', 'data-search-terms': 'experiments labs beta preview features' });
-  const heading = el('h2', 'sr-only', { id: 'experiments-heading' });
-  heading.textContent = 'Experiments';
-  const note = el('p', 'section-note');
-  note.textContent = 'Features still taking shape. Each one starts off and turning it off brings back the usual Breezer.';
-  section.append(heading, note);
-  const inputs = new Map();
-  const error = el('p', 'field-error', { id: 'experiments-error', role: 'alert' });
-  error.hidden = true;
-  const opacityRow = el('div', 'setting-row experiment-child', { 'data-search-terms': 'glass opacity transparency translucent' });
-  const opacityLabel = el('label', 'setting-label', { for: 'experiment-glass-opacity' });
-  opacityLabel.textContent = 'Glass opacity';
-  const opacityHelp = el('small', '', { id: 'glass-opacity-help' });
-  opacityHelp.textContent = 'Adjusts glossy surfaces on New Tab and the sidebar.';
-  opacityLabel.append(opacityHelp);
-  const opacityControls = el('span', 'range-control');
-  const opacity = el('input', '', { id: 'experiment-glass-opacity', type: 'range', min: '0', max: '100', 'aria-describedby': opacityHelp.id });
-  const opacityValue = el('output', '', { for: opacity.id });
-  opacityControls.append(opacity, opacityValue);
-  opacityRow.append(opacityLabel, opacityControls);
-
-  for (const { group, rows } of ROWS) {
-    const label = el('h3', 'experiment-group-title');
-    label.textContent = group;
-    const list = el('div', 'setting-group experiment-group');
-    for (const row of rows) {
-      const id = `experiment-${row.flag}`;
-      const node = el('div', `setting-row${row.parent ? ' experiment-child' : ''}`, { 'data-search-terms': row.terms, 'data-experiment-row': row.flag });
-      const text = el('label', 'setting-label', { for: id });
-      const small = el('small');
-      small.textContent = row.description(support);
-      const name = el('span');
-      name.textContent = row.label;
-      text.append(name, small);
-      const input = el('input', 'toggle', { id, type: 'checkbox' });
-      input.dataset.experiment = row.flag;
-      if (row.parent) input.dataset.parent = row.parent;
-      inputs.set(row.flag, input);
-      node.append(text, input);
-      list.append(node);
-      if (row.flag === 'newTabShortcuts') list.append(clearChatsRow(api));
-      if (row.flag === 'glass') list.append(opacityRow);
-    }
-    section.append(label, list);
-  }
-
-  const personalityTitle = el('h3', 'experiment-group-title');
-  personalityTitle.textContent = 'Personality';
-  const personalityGroup = el('div', 'setting-group experiment-group');
-  const personalityRow = el('div', 'setting-row experiment-personality', { 'data-search-terms': 'personality reply style tone voice theme look colors concise brief warm tutor direct assistant command k' });
-  const personalityLabel = el('span', 'setting-label', { id: 'experiment-personality-label' });
-  const personalityHelp = el('small', '', { id: 'experiment-personality-help' });
-  const personalityName = el('span');
-  personalityName.textContent = 'Style';
-  personalityLabel.append(personalityName, personalityHelp);
-  const choices = el('div', 'segmented experiment-segmented', { role: 'radiogroup', 'aria-labelledby': 'experiment-personality-label', 'aria-describedby': 'experiment-personality-help' });
-  for (const [id, preset] of Object.entries(PERSONALITIES)) {
-    const choice = el('button', '', { type: 'button', role: 'radio', 'aria-checked': 'false' });
-    choice.dataset.value = id;
-    choice.textContent = preset.label;
-    choices.append(choice);
-  }
-  personalityRow.append(personalityLabel, choices);
-  const personalityNote = el('p', 'experiment-note');
-  personalityNote.textContent = 'Applies to the sidebar and New Tab. Choose Standard to return to your previous look.';
-  const lookStatus = el('p', 'experiment-note experiment-look-status', { role: 'status', 'aria-live': 'polite' });
-  lookStatus.hidden = true;
-  personalityGroup.append(personalityRow, personalityNote, lookStatus);
-  section.append(personalityTitle, personalityGroup, error);
-  container.replaceChildren(section);
-
-  const render = () => {
-    opacity.value = value.glassOpacity;
-    opacityValue.textContent = `${value.glassOpacity}%`;
-    opacity.disabled = !value.glass || opacity.dataset.saving === 'true';
-    opacityRow.classList.toggle('muted-row', !value.glass);
-    for (const [flag, input] of inputs) {
-      input.checked = value[flag];
-      const parent = input.dataset.parent;
-      const muted = parent && !value[parent];
-      input.disabled = Boolean(muted) || input.dataset.saving === 'true';
-      input.closest('.setting-row').classList.toggle('muted-row', Boolean(muted));
-    }
-    const shown = wantedPersonality ?? value.personality;
-    for (const choice of choices.querySelectorAll('[role="radio"]')) {
-      const checked = choice.dataset.value === shown;
-      choice.setAttribute('aria-checked', String(checked));
-      choice.tabIndex = checked ? 0 : -1;
-    }
-    personalityHelp.textContent = PERSONALITIES[shown].description;
-  };
-
-  // Saves run one at a time, so a slow look or storage write cannot finish after
-  // a later choice and leave the older one stored.
-  let queue = Promise.resolve();
-  const enqueue = (task) => (queue = queue.then(task, task));
-  // The personality the person chose last but which is not saved yet.
-  let wantedPersonality = null;
-  let personalityQueued = false;
-
-  const saveNow = async (patch, input) => {
-    error.hidden = true;
-    if (input) input.dataset.saving = 'true';
-    try {
-      // The native material changes first; the experiment is stored only after it succeeds.
-      if ('glass' in patch) await applyGlassMaterial(api, patch.glass);
-      let look = null;
-      if ('personality' in patch) look = await applyPersonalityLook(api, patch.personality);
-      value = await writeExperiments(api, patch);
-      if (look) {
-        lookStatus.textContent = LOOK_MESSAGES[look.colors](look.reason);
-        lookStatus.hidden = !lookStatus.textContent;
-      }
-    } catch (failure) {
-      error.textContent = `Couldn’t save that experiment. ${failure?.message || 'Try again.'}`;
-      error.hidden = false;
-    } finally {
-      if (input) delete input.dataset.saving;
-      render();
-      input?.focus();
-    }
-  };
-
-  const save = (patch, input) => enqueue(() => saveNow(patch, input));
-
-  for (const [flag, input] of inputs) input.addEventListener('change', () => void save({ [flag]: input.checked }, input));
-  opacity.addEventListener('input', () => { opacityValue.textContent = `${opacity.value}%`; });
-  opacity.addEventListener('change', () => void save({ glassOpacity: opacity.valueAsNumber }, opacity));
-  // Quick choices coalesce: a queued save applies whichever preset is wanted when it runs.
-  const choose = (id) => {
-    if (id === (wantedPersonality ?? value.personality)) return;
-    wantedPersonality = id;
-    render();
-    if (personalityQueued) return;
-    personalityQueued = true;
-    void enqueue(async () => {
-      while (wantedPersonality !== null) {
-        const next = wantedPersonality;
-        if (next !== value.personality) await saveNow({ personality: next });
-        if (wantedPersonality === next) wantedPersonality = null;
-      }
-      personalityQueued = false;
-      render();
-    });
-  };
-  choices.addEventListener('click', (event) => {
-    const choice = event.target.closest('[role="radio"]');
-    if (choice) choose(choice.dataset.value);
-  });
-  choices.addEventListener('keydown', (event) => {
-    const radios = [...choices.querySelectorAll('[role="radio"]')];
-    const at = radios.indexOf(event.target.closest('[role="radio"]'));
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
-    if (at < 0 || !step) return;
-    event.preventDefault();
-    const next = radios[(at + step + radios.length) % radios.length];
-    next.focus();
-    choose(next.dataset.value);
-  });
-  if (!HAS_NATIVE_HELPER) {
-    // Builds without the local assistant have nothing for these to change.
-    personalityTitle.remove(); personalityGroup.remove();
-    for (const row of ['newTabRecentChats', 'savedChats']) section.querySelector(`[data-experiment-row="${row}"]`)?.remove();
-    inputs.delete('newTabRecentChats');
-  }
-  const stop = watchExperiments(api, (next) => { value = next; render(); });
-  render();
-  return { dispose: stop };
 }

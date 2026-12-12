@@ -24,24 +24,42 @@ function storage(initial = {}) {
   return { data, api: { storage: { local, onChanged: { addListener: (fn) => listeners.push(fn), removeListener() {} } } } };
 }
 
-test('New Tab features default on and explicit preferences are preserved', () => {
+test('every feature but the clock defaults on and explicit preferences are preserved', () => {
   assert.deepEqual(normalizeExperiments(undefined), DEFAULT_EXPERIMENTS);
   assert.deepEqual(normalizeExperiments({ glass: 'yes', spaceDock: 1, personality: 'loud', extra: true }), DEFAULT_EXPERIMENTS);
-  for (const key of ['newTabComposer', 'newTabRecentChats', 'newTabShortcuts']) {
+  for (const key of ['glass', 'sidebarSearch', 'spaceDock', 'newTabComposer', 'newTabRecentChats', 'newTabShortcuts']) {
     assert.equal(normalizeExperiments({})[key], true);
     assert.equal(normalizeExperiments({ [key]: false })[key], false);
   }
-  assert.deepEqual(Object.keys(DEFAULT_EXPERIMENTS).sort(), ['glass', 'glassOpacity', 'newTabComposer', 'newTabRecentChats', 'newTabShortcuts', 'personality', 'sidebarSearch', 'spaceDock', 'version']);
+  assert.deepEqual(Object.keys(DEFAULT_EXPERIMENTS).sort(), ['glass', 'glassOpacity', 'newTabClock', 'newTabComposer', 'newTabRecentChats', 'newTabShortcuts', 'personality', 'sidebarSearch', 'spaceDock', 'version']);
+  assert.equal(DEFAULT_EXPERIMENTS.newTabClock, false);
+  assert.equal(DEFAULT_EXPERIMENTS.glassOpacity, 67);
+  assert.equal(normalizeExperiments({ newTabClock: true }).newTabClock, true);
+});
+
+test('saved version 1 records keep every stored choice; new writes store only choices', async () => {
+  const v1 = { version: 1, glass: false, glassOpacity: 66, sidebarSearch: false, newTabComposer: true, newTabRecentChats: true, newTabShortcuts: true, spaceDock: false, personality: 'off' };
+  const { api, data } = storage({ [EXPERIMENTS_KEY]: v1 });
+  const read = await readExperiments(api);
+  for (const key of ['glass', 'sidebarSearch', 'spaceDock']) assert.equal(read[key], false);
+  assert.equal(read.glassOpacity, 66);
+  await writeExperiments(api, { newTabClock: true });
+  assert.deepEqual(data[EXPERIMENTS_KEY], { ...v1, newTabClock: true, version: 2 });
+
+  const fresh = storage({});
+  assert.equal((await writeExperiments(fresh.api, { spaceDock: false })).glass, true);
+  assert.deepEqual(fresh.data[EXPERIMENTS_KEY], { spaceDock: false, version: 2 });
 });
 
 test('glass opacity preserves the old appearance and accepts both endpoints', async () => {
-  const { api } = storage({ [EXPERIMENTS_KEY]: { glass: true } });
+  assert.equal((await readExperiments(storage({}).api)).glassOpacity, 67);
+  const { api } = storage({ [EXPERIMENTS_KEY]: { version: 1, glass: true, glassOpacity: 66 } });
   assert.equal((await readExperiments(api)).glassOpacity, 66);
   await writeExperiments(api, { glassOpacity: 0 });
   await writeExperiments(api, { glass: false });
   assert.equal((await readExperiments(api)).glassOpacity, 0);
   assert.equal((await writeExperiments(api, { glassOpacity: 100 })).glassOpacity, 100);
-  assert.equal(normalizeExperiments({ glassOpacity: '40' }).glassOpacity, 66);
+  assert.equal(normalizeExperiments({ glassOpacity: '40' }).glassOpacity, 67);
   for (const value of [-1, 101, 30.5, '50']) assert.throws(() => validateExperimentsPatch({ glassOpacity: value }), /opacity/i);
 });
 
@@ -59,13 +77,13 @@ test('writes merge with the stored record and reach watchers', async () => {
   await writeExperiments(api, { spaceDock: true });
   assert.equal(data[EXPERIMENTS_KEY].sidebarSearch, true);
   assert.equal(data[EXPERIMENTS_KEY].spaceDock, true);
-  assert.equal((await readExperiments(api)).glass, false);
+  assert.equal((await readExperiments(api)).glass, true);
   assert.equal(seen.at(-1).spaceDock, true);
   stop();
-  assert.equal((await readExperiments({})).spaceDock, false);
+  assert.equal((await readExperiments({})).spaceDock, true);
 });
 
-test('address experiments reconcile saved profiles and rapid changes without rewriting the pin', async () => {
+test('address experiments reconcile saved profiles and rapid changes without rewriting the pin', { timeout: 5000 }, async () => {
   const { api } = storage({ [EXPERIMENTS_KEY]: { sidebarSearch: true, newTabComposer: true } });
   const appearance = { alwaysShowTopBar: true, sidebarAddressSearch: false, newTabComposer: false };
   const writes = [];

@@ -3,10 +3,10 @@ import { PLATFORM } from './platform.js';
 import { createSpaceSwipe, SWIPE_IDLE_MS } from './space-swipe.js';
 import {
   APPEARANCE_REV_KEY, DEFAULT_APPEARANCE, MAX_FAVORITES, MEMBERS_KEY, MAX_SPACES, SPACE_ICONS, STORE_KEY, TONES, TONE_NAMES,
-  WorkspaceStore, addEntry, addFavorite, addFolder, addSpace, buildSidebarModel, displayTitle, findEntriesByUrl,
+  WorkspaceStore, addEntry, addFavorite, addFolder, addSpace, buildSidebarModel, displayTitle, indexEntries,
   findNode, hostLabel, isOpenableUrl, moveIndex, moveNode, normalizeAppearance, normalizeMembers, normalizeStore, parseRoute,
   normalizeFolderColor, removeNode, removeSpace, restoreRemovedEntry, renameNode, renameSpace, resolveSpaceId, setFolderColor, setFolderOpen,
-  setPrefs, setSpaceIcon, setSpaceTone, spaceOfTab, visibleTabs, windowStateKey,
+  setPrefs, setSpaceIcon, setSpaceTone, spaceById, spaceOfTab, urlKeys, visibleTabs, windowStateKey,
 } from './workspace-store.js';
 
 const api = globalThis.chrome;
@@ -15,7 +15,6 @@ const SVG = 'http://www.w3.org/2000/svg';
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 const workspace = new WorkspaceStore({ storage: api.storage });
-const EXPERIMENTS_KEY = 'breezerExperiments';
 const OPEN_SPACE_MESSAGE = 'breezer.workspace.open-space';
 const REVEAL_AUDIO_TAB_MESSAGE = 'breezer.workspace.reveal-audio-tab';
 const windowOpenSpaceKey = (windowId) => `workspace.open-space.${windowId}`;
@@ -87,29 +86,19 @@ export function callBridge(name, ...args) {
   const target = api?.breezerPrivate;
   if (typeof target?.[name] !== 'function') return Promise.reject(new BridgeUnavailable());
   return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (value) => {
-      if (settled) return;
-      settled = true;
-      const lastError = api.runtime?.lastError;
-      if (lastError) reject(new Error(lastError.message || 'The browser rejected the change.'));
+    const result = target[name](...args, value => {
+      const failure = api.runtime?.lastError;
+      if (failure) reject(new Error(failure.message || 'The browser rejected the change.'));
       else resolve(value);
-    };
-    try {
-      const result = target[name](...args, finish);
-      if (result && typeof result.then === 'function') {
-        result.then((value) => { settled = true; resolve(value); }, (error) => { settled = true; reject(error); });
-      }
-    } catch (error) {
-      reject(error);
-    }
+    });
+    if (typeof result?.then === 'function') result.then(resolve, reject);
   });
 }
 
 export async function loadAppearance() {
   try {
     const raw = await callBridge('getAppearance');
-    return { appearance: normalizeAppearance(raw), available: true, error: '' };
+    return { appearance: normalizeAppearance(raw), nativeGlass: typeof raw?.nativeGlass === 'boolean', available: true, error: '' };
   } catch (error) {
     return { appearance: { ...DEFAULT_APPEARANCE }, available: false, error: error instanceof BridgeUnavailable ? '' : errorText(error) };
   }
@@ -166,7 +155,6 @@ const state = {
   suppressClick: false,
   closeFallback: null,
   swipe: null,
-  spaceDock: false,
   drawn: false,
   instant: false,
 };
@@ -176,7 +164,10 @@ const pending = { set: {}, remove: new Set(), handoff: new Set(), timer: 0 };
 // storage, never written by this window, until the user sets it here.
 const linkWaits = new Map();
 const urlOf = (tab) => tab?.url || tab?.pendingUrl || '';
-const activeTab = () => [...state.tabs.values()].find((tab) => tab.active) || null;
+function activeTab() {
+  for (const tab of state.tabs.values()) if (tab.active) return tab;
+  return null;
+}
 const canFavicon = Boolean(api?.runtime?.getManifest?.().permissions?.includes('favicon'));
 
 function setRecord(tabId, patch) {
@@ -253,7 +244,7 @@ async function mutate(fn) {
   try {
     const result = await workspace.update(fn);
     // Local storage changes re-render every window; read back now so this one updates without waiting.
-    state.store = (await workspace.read()).store;
+    state.store = await workspace.readStore();
     render();
     return result;
   } catch (error) {
@@ -267,6 +258,7 @@ let tabQueryVersion = 0;
 let tabEventVersion = 0;
 let queryDrawDirty = false;
 let pendingTabAttachments = 0;
+const TAB_METADATA = ['highlighted', 'autoDiscardable', 'selected', 'lastAccessed'];
 async function refreshTabs() {
   const version = ++tabQueryVersion;
   const events = tabEventVersion;
@@ -280,8 +272,12 @@ async function refreshTabs() {
       && sameTabPresentation(tabs)) {
     for (const tab of tabs) {
       const previous = state.tabs.get(tab.id);
-      for (const key of Object.keys(previous)) if (!Object.hasOwn(tab, key)) delete previous[key];
-      Object.defineProperties(previous, Object.getOwnPropertyDescriptors(tab));
+      // The comparison proved all remaining own data properties equal.
+      for (const key of TAB_METADATA) {
+        if (Object.hasOwn(tab, key)) previous[key] = tab[key];
+        else if (Object.hasOwn(previous, key)) delete previous[key];
+      }
+      if (Object.hasOwn(tab, 'mutedInfo')) previous.mutedInfo = tab.mutedInfo;
     }
     return;
   }
@@ -293,13 +289,17 @@ function sameTabPresentation(tabs) {
   if (tabs.length !== state.tabs.size) return false;
   const previousTabs = state.tabs.values();
   const scalar = value => value === null || (typeof value !== 'object' && typeof value !== 'function');
+  const prototypes = new Set();
   const fields = value => {
     if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.isExtensible(value) || Object.getOwnPropertySymbols(value).length) return null;
     const proto = Object.getPrototypeOf(value);
-    const constructor = proto && Object.getOwnPropertyDescriptor(proto, 'constructor')?.value;
-    if (!proto || Object.getPrototypeOf(proto) !== null || constructor?.name !== 'Object' || constructor.prototype !== proto) return null;
-    const standard = ['constructor', '__defineGetter__', '__defineSetter__', 'hasOwnProperty', '__lookupGetter__', '__lookupSetter__', 'isPrototypeOf', 'propertyIsEnumerable', 'toString', 'valueOf', '__proto__', 'toLocaleString'];
-    if (Object.getOwnPropertyNames(proto).some(key => !standard.includes(key))) return null;
+    if (!prototypes.has(proto)) {
+      const constructor = proto && Object.getOwnPropertyDescriptor(proto, 'constructor')?.value;
+      if (!proto || Object.getPrototypeOf(proto) !== null || constructor?.name !== 'Object' || constructor.prototype !== proto) return null;
+      const standard = ['constructor', '__defineGetter__', '__defineSetter__', 'hasOwnProperty', '__lookupGetter__', '__lookupSetter__', 'isPrototypeOf', 'propertyIsEnumerable', 'toString', 'valueOf', '__proto__', 'toLocaleString'];
+      if (Object.getOwnPropertyNames(proto).some(key => !standard.includes(key))) return null;
+      prototypes.add(proto);
+    }
     const descriptors = Object.getOwnPropertyDescriptors(value);
     if (Object.values(descriptors).some(d => !d.enumerable || !d.configurable || !d.writable || !Object.hasOwn(d, 'value'))) return null;
     return Object.keys(descriptors);
@@ -316,7 +316,7 @@ function sameTabPresentation(tabs) {
     if (!before || !after || previous === tab || previous.id !== tab.id) return false;
     for (const key of new Set([...before, ...after])) {
       const a = previous[key], b = tab[key];
-      if (key === 'highlighted' || key === 'autoDiscardable' || key === 'selected' || key === 'lastAccessed') {
+      if (TAB_METADATA.includes(key)) {
         if ((Object.hasOwn(previous, key) && !scalar(a)) || (Object.hasOwn(tab, key) && !scalar(b))) return false;
         continue;
       }
@@ -645,9 +645,7 @@ function render(tabId) {
       });
       pendingRows = null;
       if (!rows || rows.some(({ row }) => !row)) { draw(); return; }
-      for (const { row, tab } of rows) {
-        updateRow(row, { title: displayTitle(null, tab), tab, active: tab.active, selected: tab.active, actionLabel: 'Close tab', actionIcon: 'close' });
-      }
+      for (const { row, tab } of rows) updateToday(row, tab);
       compactLabels();
       syncRovingFocus();
     } catch (error) {
@@ -657,12 +655,22 @@ function render(tabId) {
   });
 }
 
+const todayRows = new Map();
+let activeToday, focusedToday;
+
 function todayRow(tab) {
   if (!tab || !state.drawn || state.records[tab.id]?.e
       || state.model?.space.id !== state.activeSpaceId
       || spaceOfTab(state.store, state.records, tab.id) !== state.activeSpaceId
-      || !state.model.today.includes(tab)) return null;
-  return [...$('today').children].find(row => row.dataset.key === `t:${tab.id}` && !row.classList.contains('leaving'));
+      || queryDrawDirty) return null;
+  const key = `t:${tab.id}`;
+  const row = todayRows.get(key);
+  return row && state.items.get(key)?.tab === tab && $('today').contains(row) && !row.classList.contains('leaving') ? row : null;
+}
+
+function updateToday(row, tab) {
+  if (tab.active) activeToday = row;
+  updateRow(row, { title: displayTitle(null, tab), tab, active: tab.active, selected: tab.active, actionLabel: 'Close tab', actionIcon: 'close' });
 }
 
 function faviconFor(tab, url) {
@@ -672,8 +680,7 @@ function faviconFor(tab, url) {
   return '';
 }
 
-function updateFavicon(holder, tab, url, title) {
-  const src = faviconFor(tab, url);
+function updateFavicon(holder, tab, url, title, src = faviconFor(tab, url)) {
   const fallback = () => {
     const page = urlOf(tab) || url || '';
     holder.textContent = /^chrome:\/\/newtab/.test(page) || !page ? '' : Array.from(hostLabel(page) || title || '·').slice(0, 2).join('').toUpperCase();
@@ -762,24 +769,28 @@ function rowNode() {
 }
 
 const rowPresentation = new WeakMap();
+// Match the compact container rule. Wider sidebars never need disambiguation.
+const compactRail = matchMedia('(0px < width <= 150px)');
 let compactLabelsDirty = true;
 function updateRow(row, { title, tab, url, active, asleep, actionLabel, actionIcon, selected }) {
-  const presentation = [title, faviconFor(tab, url), urlOf(tab) || url, Boolean(active), Boolean(asleep),
-    tab?.status, Boolean(tab?.discarded), Boolean(tab?.audible), Boolean(tab?.mutedInfo?.muted),
-    actionLabel, actionIcon, Boolean(selected), state.renaming?.key === row.dataset.key];
+  const src = faviconFor(tab, url), page = urlOf(tab) || url;
+  const presentation = [title, src, page, Boolean(asleep), tab?.status, Boolean(tab?.discarded),
+    Boolean(tab?.audible), Boolean(tab?.mutedInfo?.muted), actionLabel, actionIcon, state.renaming?.key === row.dataset.key];
   const previous = rowPresentation.get(row);
-  if (previous && presentation.every((value, index) => value === previous[index])) return;
-  if (!previous || presentation.slice(0, 3).some((value, index) => value !== previous[index])) compactLabelsDirty = true;
-  rowPresentation.set(row, presentation);
-  const [favicon, label, sound, action] = row.children;
-  if (state.renaming?.key !== row.dataset.key && label.textContent !== title) label.textContent = title;
-  updateFavicon(favicon, tab, url, title);
   row.classList.toggle('active', Boolean(active));
+  if (row.getAttribute('aria-selected') !== String(Boolean(selected))) row.setAttribute('aria-selected', String(Boolean(selected)));
+  if (previous && presentation.every((value, index) => value === previous[index])) return;
+  const [favicon, label, sound, action] = row.children;
+  if (!previous || previous[0] !== title || previous[1] !== src || previous[2] !== page) {
+    compactLabelsDirty = true;
+    updateFavicon(favicon, tab, url, title, src);
+  }
+  rowPresentation.set(row, presentation);
+  if (state.renaming?.key !== row.dataset.key && label.textContent !== title) label.textContent = title;
   row.classList.toggle('asleep', Boolean(asleep));
   row.classList.toggle('loading', tab?.status === 'loading');
   row.classList.toggle('discarded', Boolean(tab?.discarded));
   row.title = title;
-  row.setAttribute('aria-selected', String(Boolean(selected)));
   row.setAttribute('aria-label', [title, asleep ? 'asleep' : '', tab?.audible ? 'playing audio' : ''].filter(Boolean).join(', '));
   const audible = Boolean(tab && (tab.audible || tab.mutedInfo?.muted));
   sound.hidden = !audible;
@@ -853,12 +864,8 @@ function paintFolderPreview(head, children, open) {
   while (preview.children.length > visible.length) preview.children[preview.children.length - 1].remove();
 }
 
-function drawTree(container, items) {
-  reconcile(container, items);
-}
-
 function compactLabels() {
-  if (!compactLabelsDirty) return;
+  if (!compactLabelsDirty || !compactRail.matches) return;
   const rows = ['pinned', 'today'].flatMap(id => [...$(id).querySelectorAll('.row')])
     .filter(row => !row.classList.contains('folder-row') && !row.closest('.leaving') && !row.closest('.folder-children[hidden]'));
   const groups = new Map();
@@ -918,7 +925,6 @@ function paintSidebar() {
   const sidebar = $('sidebar');
   sidebar.dataset.tone = /^#[0-9a-fA-F]{6}$/.test(state.appearance.theme) ? 'custom' : model.space.tone;
   sidebar.dataset.close = model.prefs.closeButton;
-  sidebar.dataset.spaceDock = state.spaceDock ? 'alternate' : 'default';
   if (sidebar.dataset.folderColors !== model.prefs.folderColors) sidebar.dataset.folderColors = model.prefs.folderColors;
 
   // Favorites
@@ -993,14 +999,17 @@ function paintSidebar() {
   reconcile($('pinned'), pinnedItems);
   $('pinned').classList.toggle('empty', !pinnedItems.length);
 
+  todayRows.clear();
+  activeToday = null;
   for (const tab of model.today) {
     const key = `t:${tab.id}`;
-    state.items.set(key, { type: 'tab', tab });
     todayItems.push({
-      key,
-      kind: 'tab',
-      create: rowNode,
-      update: (row) => updateRow(row, { title: displayTitle(null, tab), tab, active: tab.active, selected: tab.active, actionLabel: 'Close tab', actionIcon: 'close' }),
+      key, kind: 'tab', create: rowNode,
+      update(row) {
+        state.items.set(key, { type: 'tab', tab });
+        todayRows.set(key, row);
+        updateToday(row, tab);
+      },
     });
   }
   reconcile($('today'), todayItems);
@@ -1047,21 +1056,21 @@ function treeItems(tree) {
 }
 
 function syncRovingFocus() {
-  for (const name of TREES) {
-    const items = treeItems($(name));
-    const wanted = items.find((node) => node.dataset.key === state.focus[name])
-      || items.find((node) => node.getAttribute('aria-selected') === 'true')
-      || items[0];
-    for (const node of items) {
-      const tabIndex = node === wanted ? 0 : -1;
-      if (node.tabIndex !== tabIndex) node.tabIndex = tabIndex;
-    }
+  const wanted = todayRows.get(state.focus.today) || activeToday || todayRows.values().next().value;
+  if (focusedToday !== wanted) {
+    if (focusedToday) focusedToday.tabIndex = -1;
+    focusedToday = wanted;
+    if (wanted) wanted.tabIndex = 0;
   }
-  const tiles = [...$('favorites').children].filter((node) => !node.classList.contains('leaving'));
-  const tile = tiles.find((node) => node.dataset.key === state.focus.favorites) || tiles.find((node) => node.classList.contains('active')) || tiles[0];
-  for (const node of tiles) {
-    const tabIndex = node === tile ? 0 : -1;
-    if (node.tabIndex !== tabIndex) node.tabIndex = tabIndex;
+  const pinned = treeItems($('pinned'));
+  const tiles = [...$('favorites').children].filter(node => !node.classList.contains('leaving'));
+  for (const [items, key, selected] of [[pinned, state.focus.pinned, 'aria-selected'], [tiles, state.focus.favorites, 'aria-pressed']]) {
+    const target = items.find(node => node.dataset.key === key)
+      || items.find(node => node.getAttribute(selected) === 'true') || items[0];
+    for (const node of items) {
+      const index = node === target ? 0 : -1;
+      if (node.tabIndex !== index) node.tabIndex = index;
+    }
   }
 }
 
@@ -1070,7 +1079,7 @@ function focusItem(node) {
   const tree = node.closest('[role="tree"]');
   if (tree) {
     state.focus[tree.id] = node.dataset.key;
-    for (const item of treeItems(tree)) item.tabIndex = item === node ? 0 : -1;
+    syncRovingFocus();
   }
   node.focus();
 }
@@ -2508,21 +2517,23 @@ function onRemoved(tabId, info) {
 function onActivated({ tabId, windowId }) {
   if (!belongsHere(windowId)) return;
   ++tabEventVersion;
-  const active = [...state.tabs.values()].filter((tab) => tab.active);
+  let active, multiple = false;
+  for (const tab of state.tabs.values()) {
+    if (!tab.active) continue;
+    if (active) multiple = true;
+    active = tab;
+    tab.active = false;
+  }
   const next = state.tabs.get(tabId);
   const space = spaceOfTab(state.store, state.records, tabId);
   // Only reuse the last model when both rows are ordinary Today tabs and no
   // other change is waiting to be drawn. Other activations need reconciliation.
-  const today = $('today');
-  const rows = active.length === 1 && next && !frame && state.drawn && space === state.activeSpaceId
-    && state.model?.today.includes(active[0]) && state.model.today.includes(next)
-    ? [active[0], next].map((tab) => [...today.children].find((row) => row.dataset.key === `t:${tab.id}` && !row.classList.contains('leaving')))
-    : [];
-  for (const tab of state.tabs.values()) tab.active = tab.id === tabId;
-  if (rows.length === 2 && rows.every(Boolean)) {
-    for (const [index, tab] of [active[0], next].entries()) {
-      updateRow(rows[index], { title: displayTitle(null, tab), tab, active: tab.active, selected: tab.active, actionLabel: 'Close tab', actionIcon: 'close' });
-    }
+  const rows = active && !multiple && next && !frame && state.drawn && space === state.activeSpaceId
+    ? [todayRow(active), todayRow(next)] : null;
+  if (next) next.active = true;
+  if (rows?.every(Boolean)) {
+    updateToday(rows[0], active);
+    updateToday(rows[1], next);
     syncRovingFocus();
   } else render();
   if (!space || space === state.activeSpaceId) {
@@ -2632,13 +2643,18 @@ function onReplaced(addedTabId, removedTabId) {
 async function adoptPinned(tabIds) {
   const tabs = tabIds.map((id) => state.tabs.get(id)).filter((tab) => tab && isOpenableUrl(urlOf(tab)));
   if (!tabs.length) return;
-  const created = await mutate((store) => tabs.map((tab) => {
-    const spaceId = resolveSpaceId(store, state.records[tab.id]?.s);
-    const matches = findEntriesByUrl(store, urlOf(tab)).filter(({ space }) => !space || space.id === spaceId);
-    if (matches.length > 1) return [tab.id, null];
-    const existing = matches[0];
-    return [tab.id, existing?.entry.id || addEntry(store, spaceId, { url: urlOf(tab), title: tab.title }).id];
-  })).catch(() => []);
+  const created = await mutate(store => {
+    const pins = indexEntries(store);
+    return tabs.map(tab => {
+      const space = spaceById(store, state.records[tab.id]?.s) || store.spaces[0];
+      const url = urlOf(tab);
+      const matches = pins.match(urlKeys(url)).filter(item => !item.space || item.space === space);
+      if (matches.length) return [tab.id, matches.length === 1 ? matches[0].entry.id : null];
+      const entry = addEntry(store, space.id, { url, title: tab.title });
+      pins.add(entry, space);
+      return [tab.id, entry.id];
+    });
+  }).catch(() => []);
   for (const [tabId, entryId] of created) if (entryId) setRecord(tabId, { e: entryId });
   render();
 }
@@ -2654,14 +2670,12 @@ async function initSidebar(route) {
     showToast('Couldn’t find this window.');
     return;
   }
-  const [{ appearance }, tabs, saved, experiments] = await Promise.all([
+  const [{ appearance }, tabs, saved] = await Promise.all([
     loadAppearance(),
     api.tabs.query({ windowId: state.windowId }),
     api.storage.session.get(windowStateKey(state.windowId)).catch(() => ({})),
-    api.storage.local.get(EXPERIMENTS_KEY).catch(() => ({})),
   ]);
   state.appearance = appearance;
-  state.spaceDock = experiments[EXPERIMENTS_KEY]?.spaceDock === true;
   applyAppearance(appearance);
   const windowState = saved[windowStateKey(state.windowId)] || {};
   state.lastActive = windowState.lastActive && typeof windowState.lastActive === 'object' ? windowState.lastActive : {};
@@ -2705,6 +2719,7 @@ function receiveSpaceInNewWindow(request) {
 }
 
 function bindSidebar() {
+  compactRail.addEventListener('change', compactLabels);
   // Native browser commands reach this window's document even when web content
   // has focus. Cancel only saved slots; native selection handles other indices.
   document.addEventListener('breezer-select-numbered-tab', (event) => {
@@ -2739,10 +2754,6 @@ function bindSidebar() {
       render();
     }
     if (changes[MEMBERS_KEY] && linkWaits.size) adoptLinks(normalizeMembers(changes[MEMBERS_KEY].newValue));
-    if (changes[EXPERIMENTS_KEY]) {
-      state.spaceDock = changes[EXPERIMENTS_KEY].newValue?.spaceDock === true;
-      render();
-    }
     if (changes[APPEARANCE_REV_KEY]) void refreshAppearance();
   });
   // Space commands are forwarded by the background worker.
@@ -2897,33 +2908,34 @@ function bindSidebar() {
 
 // ---------------------------------------------------------------- router
 
-let settingsStyles;
 let routeReloading = false;
 
-function loadSettingsStyles() {
-  if (settingsStyles) return settingsStyles;
-  settingsStyles = new Promise((resolve, reject) => {
+// The sidebar never downloads or constructs the settings and welcome trees.
+function preferences(view) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('GET', 'preferences.html');
+    request.responseType = 'document';
+    request.timeout = 10000;
+    request.onloadend = () => {
+      const page = request.response?.getElementById(view);
+      if (request.status === 200 && page) resolve(page);
+      else reject(new Error('Preferences unavailable.'));
+    };
+    request.send();
+  });
+}
+
+function stylesheet(href) {
+  return new Promise((resolve, reject) => {
     const link = document.createElement('link');
     link.rel = 'stylesheet';
-    link.href = 'settings.css';
-    let settled = false;
-    const finish = (loaded) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (loaded) resolve();
-      else {
-        link.remove();
-        settingsStyles = null;
-        reject(new Error('Settings stylesheet unavailable.'));
-      }
-    };
-    const timer = setTimeout(() => finish(false), 10000);
-    link.addEventListener('load', () => finish(true), { once: true });
-    link.addEventListener('error', () => finish(false), { once: true });
+    link.href = href;
+    const timer = setTimeout(reject, 10000);
+    link.addEventListener('load', () => { clearTimeout(timer); resolve(); }, { once: true });
+    link.addEventListener('error', () => { clearTimeout(timer); reject(); }, { once: true });
     document.head.append(link);
   });
-  return settingsStyles;
 }
 
 function showRouteError() {
@@ -2943,26 +2955,19 @@ function showRouteError() {
 async function boot() {
   try {
     const route = parseRoute(location.hash);
-    if (route.view === 'settings') {
-      await loadSettingsStyles();
-      if (routeReloading) return;
-      document.body.classList.add('route-settings');
-      const { mountSettings } = await import('./settings.js');
-      if (routeReloading) return;
-      await mountSettings({ api, workspace, callBridge, loadAppearance, applyAppearance, BridgeUnavailable, darkQuery });
-      return;
-    }
-    if (location.hash.startsWith('#/welcome')) {
-      await loadSettingsStyles();
-      if (routeReloading) return;
-      const { mountWelcome } = await import('./onboarding.js');
-      if (routeReloading) return;
-      await mountWelcome({ api, callBridge, loadAppearance, applyAppearance, darkQuery });
-      return;
-    }
-    $('settings').remove();
-    $('welcome').remove();
-    await initSidebar(route);
+    const welcome = location.hash.startsWith('#/welcome');
+    if (!welcome && route.view !== 'settings') return await initSidebar(route);
+    const view = welcome ? 'welcome' : 'settings';
+    const [page, module] = await Promise.all([
+      preferences(view),
+      welcome ? import('./onboarding.js') : import('./settings.js'),
+      stylesheet('settings.css'),
+    ]);
+    if (routeReloading) return;
+    document.body.append(page);
+    if (!welcome) document.body.classList.add('route-settings');
+    const mount = welcome ? module.mountWelcome : module.mountSettings;
+    await mount({ api, workspace, callBridge, loadAppearance, applyAppearance, BridgeUnavailable, darkQuery });
   } catch {
     showRouteError();
   }

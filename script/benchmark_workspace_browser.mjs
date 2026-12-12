@@ -23,10 +23,12 @@ const browser = await chromium.launch({ headless: true, args: ['--enable-precise
 const base = `http://127.0.0.1:${server.address().port}`;
 const median = values => values.sort((a,b)=>a-b)[Math.floor(values.length / 2)];
 const results = [];
+const full = process.argv.includes('--full');
+const rounds = full ? 5 : 3, events = full ? 20 : 5;
 try {
   for (const count of process.env.SETTINGS_ONLY ? [] : [50, 200, 500]) {
     const runs = [];
-    for (let rep = 0; rep < 5; rep++) {
+    for (let rep = 0; rep < rounds; rep++) {
       const page = await browser.newPage({ viewport: { width: 240, height: 820 }, reducedMotion: 'reduce' });
       const data = seed();
       data.tabs = Array.from({length:count}, (_,i)=>({id:i+1,index:i,windowId:7,active:i===0,pinned:false,status:'complete',title:`Document ${i}`,url:`https://example.com/${i}`}));
@@ -47,7 +49,7 @@ try {
       await page.waitForFunction(n => document.querySelectorAll('#today > .row').length===Math.ceil(n*.8), count);
       const load = await page.evaluate(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); return performance.now();});
       await page.waitForTimeout(200);
-      const metrics = await page.evaluate(async () => {
+      const metrics = await page.evaluate(async events => {
         const startWrites=window.writes;
         const event = async (name,...args) => {
           window.costs=[];
@@ -59,31 +61,31 @@ try {
           return {cpu:sync+window.costs.reduce((a,b)=>a+b,0),paint:performance.now()-start};
         };
         const updates=[], activations=[], moves=[];
-        for(let i=0;i<20;i++) {
+        for(let i=0;i<events;i++) {
           const tab=fx.tabs[2]; tab.status=i%2?'complete':'loading';
           updates.push(await event('tabs.onUpdated',tab.id,{status:tab.status},structuredClone(tab)));
           activations.push(await event('tabs.onActivated',{tabId:i%2?1:2,windowId:7}));
           moves.push(await event('tabs.onMoved',3,{windowId:7,fromIndex:2,toIndex:3}));
         }
         return { updates,activations,moves,heap:performance.memory.usedJSHeapSize,writes:window.writes-startWrites };
-      });
+      }, events);
       runs.push({loadMs:load,heapBytes:metrics.heap,writes:metrics.writes,...Object.fromEntries(['updates','activations','moves'].flatMap(k=>[['CpuMs','cpu'],['PaintMs','paint']].map(([label,key])=>[k+label,median(metrics[k].map(v=>v[key]))])))});
       await page.close();
     }
-    results.push({tabs:count,...Object.fromEntries(Object.keys(runs[0]).map(key=>[key,median(runs.map(r=>r[key]))]))});
+    results.push({tabs:count,rounds,events,...Object.fromEntries(Object.keys(runs[0]).map(key=>[key,median(runs.map(r=>r[key]))]))});
   }
   for(const mode of ['light','dark']) {
     const page=await browser.newPage({viewport:{width:240,height:820},colorScheme:mode,reducedMotion:'reduce'});
     await page.addInitScript(installFixture,{seed:seed(),bridge:true});
     await page.goto(base+'/workspace.html#/sidebar?w=7');
-    await page.locator('#today > .row').first().waitFor(); await page.waitForTimeout(500);
-    await page.screenshot({path:resolve(out,`sidebar-${mode}.png`)});
+    await page.locator('#today > .row').first().waitFor(); await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({animations:'disabled',path:resolve(out,`sidebar-${mode}.png`)});
     await page.close();
     const settings=await browser.newPage({viewport:{width:1280,height:900},colorScheme:mode,reducedMotion:'reduce'});
     await settings.addInitScript(settingsFixture,{colorMode:mode,theme:'mint',browserPreferences:true});
     await settings.goto(base+'/workspace.html#/settings/general');
-    await settings.locator('#settings-search').waitFor(); await settings.waitForTimeout(700);
-    await settings.screenshot({path:resolve(out,`settings-${mode}.png`)});
+    await settings.locator('#settings-search').waitFor(); await settings.evaluate(() => document.fonts.ready);
+    await settings.screenshot({animations:'disabled',path:resolve(out,`settings-${mode}.png`)});
     const search=await settings.evaluate(()=>{
       const input=document.querySelector('#settings-search'), costs=[];
       for(let i=0;i<100;i++) { input.value=i%2?'tab':'theme'; const start=performance.now(); input.dispatchEvent(new Event('input',{bubbles:true})); costs.push(performance.now()-start); }

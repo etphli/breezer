@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { categoryFromHash, groupResults, normalizeText, rankEntries } from '../../features/ai/extension/settings-nav.js';
 import { parseRoute } from '../../features/ai/extension/workspace-store.js';
 
-const html = readFileSync(new URL('../../features/ai/extension/workspace.html', import.meta.url), 'utf8');
+const html = readFileSync(new URL('../../features/ai/extension/preferences.html', import.meta.url), 'utf8');
 
 test('settings routes accept a category and keep the settings view', () => {
   assert.equal(categoryFromHash('#/settings/appearance'), 'appearance');

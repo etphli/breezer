@@ -1,3 +1,5 @@
+import { el } from './settings-controls.js';
+
 // These controls use the same profile preferences as chrome://settings.
 const startup = [[5, 'Open New Tab'], [1, 'Resume the last session'], [4, 'Open specific pages']];
 const STARTUP_PAGES = 'session.startup_urls';
@@ -47,32 +49,18 @@ function settingsCall(api, method, ...args) {
   });
 }
 
-function createControl(doc, spec) {
-  const row = doc.createElement('div');
-  row.className = 'setting-row browser-pref';
+function createControl(spec) {
+  const row = el('div', 'setting-row browser-pref');
   row.hidden = true;
   if (spec.terms) row.dataset.searchTerms = spec.terms;
-  const label = doc.createElement('label');
-  label.className = 'setting-label';
-  label.textContent = spec.title;
-  const note = doc.createElement('small');
-  note.textContent = spec.note;
-  const status = doc.createElement('small');
-  status.id = spec.id + '-status';
-  status.setAttribute('role', 'status');
+  const status = el('small', '', { id: `${spec.id}-status`, role: 'status' });
   status.hidden = true;
-  label.append(note, status);
-
-  const selectable = spec.options || spec === searchEngine;
-  const control = doc.createElement(selectable ? 'select' : 'input');
-  control.id = spec.id;
+  const label = el('label', 'setting-label', { for: spec.id, text: spec.title });
+  label.append(el('small', '', { text: spec.note }), status);
+  const control = spec.options || spec === searchEngine
+    ? el('select', '', { id: spec.id, 'aria-describedby': status.id })
+    : el('input', 'toggle', { id: spec.id, type: 'checkbox', 'aria-describedby': status.id });
   control.disabled = true;
-  control.setAttribute('aria-describedby', status.id);
-  label.htmlFor = control.id;
-  if (!selectable) {
-    control.type = 'checkbox';
-    control.className = 'toggle';
-  }
   row.append(label, control);
   return { row, control, status };
 }
@@ -96,7 +84,7 @@ export function mountBrowserControls({ container, privacy, api, callBridge, setu
   const prefReads = new Map();
   const writes = new Set();
   const bind = (group, section, spec, read, write, paint) => {
-    const { row, control, status } = createControl(doc, spec);
+    const { row, control, status } = createControl(spec);
     group.append(row);
     let revision = 0;
     let saving = false;
@@ -156,16 +144,10 @@ export function mountBrowserControls({ container, privacy, api, callBridge, setu
   let startupControl;
   let startupPagesMissing = false;
   for (const [title, specs] of sections) {
-    const section = doc.createElement('section');
+    const section = el('section', setup ? '' : 'settings-section browser-controls-section');
     section.hidden = true;
-    if (!setup) {
-      section.className = 'settings-section browser-controls-section';
-      const heading = doc.createElement('h2');
-      heading.textContent = title;
-      section.append(heading);
-    }
-    const group = doc.createElement('div');
-    group.className = 'setting-group browser-controls-group';
+    if (!setup) section.append(el('h2', '', { text: title }));
+    const group = el('div', 'setting-group browser-controls-group');
     section.append(group);
     for (const spec of specs) {
       if (spec === searchEngine && api.breezerPrivate?.getSearchEngines && api.breezerPrivate?.setSearchEngine) {
@@ -231,10 +213,11 @@ export function mountBrowserControls({ container, privacy, api, callBridge, setu
   return {
     ready: refresh(),
     flush: () => Promise.all(writes),
-    summary: () => [engineControl, startupControl].flatMap(control => {
-      if (!control?.value) return [];
-      if (control === engineControl) return [['Search', control.selectedOptions[0].textContent]];
-      return [['On startup', startupPagesMissing ? STARTUP_WITHOUT_PAGES : control.selectedOptions[0].textContent]];
-    }),
+    summary: () => {
+      const rows = [];
+      if (engineControl?.value) rows.push(['Search', engineControl.selectedOptions[0].textContent]);
+      if (startupControl?.value) rows.push(['On startup', startupPagesMissing ? STARTUP_WITHOUT_PAGES : startupControl.selectedOptions[0].textContent]);
+      return rows;
+    },
   };
 }

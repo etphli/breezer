@@ -887,13 +887,24 @@ export function aggregateTrials(trials, names = ['breezer', 'chrome']) {
   }
   return result;
 }
+// Keep all workloads and balanced launch order in the shorter local run.
+export function benchmarkDefaults(argv) {
+  const full = argv.includes('--full');
+  return {
+    trials: full || argv.includes('--baseline-breezer') ? 6 : 2,
+    repetitions: full ? 3 : 2, tabs: 10, settleSeconds: full ? 5 : 2,
+    memorySamples: full ? 5 : 3, newTabSamples: 0,
+  };
+}
+
 export async function main(argv = process.argv.slice(2)) {
-  const help = `Usage: node script/benchmark_browsers.mjs --prepare|--run --breezer /absolute/Breezer.app --chrome '/Applications/Google Chrome.app' --output NEW_DIRECTORY [--trials 6 --repetitions 3 --tabs 10 --settle-seconds 5 --memory-samples 5] [--initialized-profiles] [--baseline-breezer /absolute/Previous/Breezer.app] [--physical-footprint] [--new-tab-samples 60]\n--initialized-profiles uses an untimed onboarding pass for each app and verifies each launched PID is active and frontmost at startup readiness. This is credential-isolated protocol v9, not fresh-profile startup.\n--baseline-breezer adds a previous Breezer under protocol v9 three-way. Requires initialized profiles and a multiple of six rounds; every app occupies each order position equally.\n--physical-footprint adds identity-checked macOS footprint and CPU probes under protocol v10. Requires initialized profiles and rerunning every comparison participant.\n--new-tab-samples opens the product new tab that many times per initialized launch, before the other checks, and records when everything on it has loaded (document, fonts, visible images, aria-busy sections, embedded frames and network quiet for 500 ms). The summary adds p50/p95/p99/max. See docs/browser-benchmark.md.\n--prepare verifies bundles, records environment, and compiles the native probes. It never launches a browser.\n--run performs measurements. Run only after builds and competing work have stopped. See docs/browser-benchmark.md.`;
+  const help = `Usage: node script/benchmark_browsers.mjs --prepare|--run --breezer /absolute/Breezer.app --chrome '/Applications/Google Chrome.app' --output NEW_DIRECTORY [--full] [--trials 2 --repetitions 2 --tabs 10 --settle-seconds 2 --memory-samples 3] [--initialized-profiles] [--baseline-breezer /absolute/Previous/Breezer.app] [--physical-footprint] [--new-tab-samples 60]\n--full uses the original 6 trials, 3 repetitions, 5 seconds to settle and 5 memory samples. Explicit values override defaults. Three-way runs always default to 6 trials.\n--initialized-profiles uses an untimed onboarding pass for each app and verifies each launched PID is active and frontmost at startup readiness. This is credential-isolated protocol v9, not fresh-profile startup.\n--baseline-breezer adds a previous Breezer under protocol v9 three-way. Requires initialized profiles and a multiple of six rounds; every app occupies each order position equally.\n--physical-footprint adds identity-checked macOS footprint and CPU probes under protocol v10. Requires initialized profiles and rerunning every comparison participant.\n--new-tab-samples opens the product new tab that many times per initialized launch, before the other checks, and records when everything on it has loaded (document, fonts, visible images, aria-busy sections, embedded frames and network quiet for 500 ms). The summary adds p50/p95/p99/max. See docs/browser-benchmark.md.\n--prepare verifies bundles, records environment, and compiles the native probes. It never launches a browser.\n--run performs measurements. Run only after builds and competing work have stopped. See docs/browser-benchmark.md.`;
   if (argv.includes('--help') || !argv.length) { console.log(help); return; }
-  const options = { trials: 6, repetitions: 3, tabs: 10, settleSeconds: 5, memorySamples: 5, newTabSamples: 0 };
+  const options = benchmarkDefaults(argv);
   const valueKeys = { '--breezer': 'breezer', '--baseline-breezer': 'baselineBreezer', '--chrome': 'chrome', '--output': 'output', '--trials': 'trials', '--repetitions': 'repetitions', '--tabs': 'tabs', '--settle-seconds': 'settleSeconds', '--memory-samples': 'memorySamples', '--new-tab-samples': 'newTabSamples' };
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
+    if (arg === '--full') continue;
     if (arg === '--initialized-profiles') options.initializedProfiles = true;
     else if (arg === '--physical-footprint') options.physicalFootprint = true;
     else if (arg === '--run' || arg === '--prepare') { assert.ok(!options.mode, 'Choose exactly one mode'); options.mode = arg.slice(2); }

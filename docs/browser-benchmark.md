@@ -2,7 +2,9 @@
 
 `script/benchmark_browsers.mjs` compares installed native macOS app bundles. It launches each executable directly with a temporary profile, connects through the Chrome DevTools Protocol, and preserves existing user browser processes and profiles. It needs Node 22 or later and Xcode command line tools. It has no npm dependencies.
 
-Preparation does not launch either browser:
+The default local check runs two rounds in opposite orders, with two repetitions, two seconds to settle and three memory samples. Three-way comparisons still use six rounds to balance launch order. For release comparisons pass `--full` or the explicit counts below. Keep sample counts and settling times identical across compared reports. Short runs are for smoke testing and cannot establish tail latency.
+
+Preparation leaves both browsers closed if they were closed before the command.
 
 ```sh
 node script/benchmark_browsers.mjs --prepare \

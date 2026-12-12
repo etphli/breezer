@@ -1,53 +1,28 @@
-import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, extname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
+import { browserSuite, captureScreenshot, contentType, evidenceDir, skip } from './browser-test-utils.mjs';
 import { RELEASE_VERSION } from '../../features/ai/extension/release-info.js';
 
 // Drives the shipped whats-new.html in headless Chrome. release-info.js is
 // served from the synthetic fixture below (Main ships the real one), and
 // chrome.tabs is a recording stub. Nothing here launches the native app.
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../features/ai/extension');
-const evidence = process.env.BREEZER_AI_EVIDENCE || '/tmp/breezer-ai-evidence';
-const executablePath = process.env.BREEZER_TEST_BROWSER || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : undefined);
+const evidence = evidenceDir();
 const baseline = process.env.BREEZER_UI_BASELINE;
 if (baseline && !/^[a-f0-9]{7,40}$/.test(baseline)) throw new Error('BREEZER_UI_BASELINE must be a commit hash');
-let chromium = null;
-try { ({ chromium } = await import(process.env.BREEZER_PLAYWRIGHT_MODULE || 'playwright')); } catch { /* reported by skip below */ }
-const skip = !chromium ? 'playwright is not installed' : (executablePath && !existsSync(executablePath) ? `no browser at ${executablePath}` : false);
 
 const releaseInfo = (version) => `export const RELEASE = { version: ${JSON.stringify(version)}, title: 'Yours from the first tab' };\nexport const RELEASE_VERSION = RELEASE.version;\n`;
-
-async function startServer() {
-  let release = releaseInfo(RELEASE_VERSION);
-  const server = createServer(async (request, response) => {
-    try {
-      const url = new URL(request.url, 'http://localhost');
-      if (url.pathname === '/favicon.ico') { response.writeHead(204).end(); return; }
-      if (url.pathname === '/release-info.js') {
-        if (release == null) throw new Error('No release info');
-        response.setHeader('Content-Type', 'application/javascript');
-        response.end(release);
-        return;
-      }
-      const path = resolve(root, `.${url.pathname}`);
-      if (!path.startsWith(`${root}/`)) throw new Error('Outside fixture root');
-      const content = baseline
-        ? execFileSync('git', ['show', `${baseline}:features/ai/extension/${url.pathname.slice(1)}`], { cwd: resolve(root, '../../..') })
-        : await readFile(path);
-      response.setHeader('Content-Type', ({ '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.png': 'image/png' })[extname(path)] || 'application/octet-stream');
-      response.end(content);
-    } catch { response.writeHead(404).end(); }
-  });
-  await new Promise((done) => server.listen(0, '127.0.0.1', done));
-  server.setRelease = (value) => { release = value; };
-  return server;
-}
+let release = releaseInfo(RELEASE_VERSION);
+const suite = browserSuite({ handle({ pathname }, response) {
+  if (pathname === '/release-info.js') {
+    if (release == null) throw new Error('No release info');
+    return response.writeHead(200, { 'Content-Type': 'application/javascript' }).end(release);
+  }
+  if (!baseline || pathname === '/favicon.ico') return false;
+  const body = execFileSync('git', ['show', `${baseline}:features/ai/extension/${pathname.slice(1)}`], { cwd: new URL('../..', import.meta.url) });
+  return response.writeHead(200, { 'Content-Type': contentType(pathname) }).end(body);
+} });
 
 function installFixture({ tabs }) {
   window.fx = { removed: [], closed: 0 };
@@ -115,17 +90,14 @@ const contrast = (page, selector) => page.$eval(selector, (node) => {
 });
 
 test('What\'s new page renders, closes its tab and opens Settings', { skip }, async () => {
-  await mkdir(evidence, { recursive: true });
-  const server = await startServer();
-  const base = `http://127.0.0.1:${server.address().port}`;
-  let browser;
+  const base = await suite.base();
+  const browser = await suite.browser();
   try {
-    browser = await chromium.launch({ executablePath, headless: true });
     await withPage(browser, base, {}, async (page) => {
       assert.equal(await page.textContent('#release-name'), `Breezer ${RELEASE_VERSION}`);
       assert.equal(await page.title(), `What's new in Breezer ${RELEASE_VERSION}`);
       assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
-      assert.equal(await page.locator('.feature h3').count(), 5);
+      assert.equal(await page.locator('.feature h3').count(), 6);
       assert.equal(await page.evaluate(() => {
         const ids = [...document.querySelectorAll('[id]')].map(node => node.id);
         return new Set(ids).size === ids.length && [...document.querySelectorAll('.feature')].every(article => {
@@ -147,7 +119,7 @@ test('What\'s new page renders, closes its tab and opens Settings', { skip }, as
       assert.deepEqual(await page.$$eval('.feature', (rows) => rows.map((row) => {
         const plate = row.querySelector('.plate')?.getBoundingClientRect(), copy = row.querySelector('.feature-copy').getBoundingClientRect();
         return !plate ? 'compact' : plate.left < copy.left ? 'left' : 'right';
-      })), ['left', 'right', 'left', 'right', 'left']);
+      })), ['left', 'right', 'left', 'right', 'left', 'right']);
       // Every drawing renders inside its plate.
       assert.equal(await page.$$eval('.plate .art', (arts) => arts.every((art) => {
         const box = art.getBoundingClientRect();
@@ -237,35 +209,25 @@ test('What\'s new page renders, closes its tab and opens Settings', { skip }, as
     await withPage(browser, base, { reducedMotion: 'no-preference' }, async (page) => {
       assert.equal(await page.$eval('.breeze-line', (line) => getComputedStyle(line).animationName), 'breeze');
       assert.equal(await page.$eval('.breeze-line', (line) => getComputedStyle(line).animationIterationCount), '1');
-      assert.equal(await page.$eval('.pdf-shot', (shot) => getComputedStyle(shot).animationName), 'pdf-send');
-      assert.equal(await page.$eval('.pdf-shot', (shot) => getComputedStyle(shot).animationIterationCount), '1');
-      await page.locator('#patch-135').scrollIntoViewIfNeeded();
-      await page.waitForTimeout(2200);
-      await captureScreenshot(page.locator('#patch-135'), { path: `${evidence}/whats-new-135-motion-end.png` });
     });
     await withPage(browser, base, {}, async (page) => {
       assert.equal(await page.$eval('.breeze-line', (line) => getComputedStyle(line).animationName), 'none');
-      assert.equal(await page.$eval('.pdf-shot', (shot) => getComputedStyle(shot).animationName), 'none');
-      assert.equal(await page.$eval('.pdf-shot', (shot) => getComputedStyle(shot).transform), 'none');
-      // The 1.3.5 hero is a large wide drawing on desktop.
-      assert.equal(await page.$eval('.patch-hero .hero-wide', (art) => art.getBoundingClientRect().width > 600 && getComputedStyle(art.parentElement).getPropertyValue('display') !== 'none'), true);
-      await captureScreenshot(page.locator('#patch-135'), { path: `${evidence}/whats-new-135-reduced.png` });
+      await captureScreenshot(page.locator('#f-seas').locator('xpath=ancestor::article'), { path: `${evidence}/whats-new-140-seas.png` });
       assert.equal(await page.$eval('.breeze-line', (line) => getComputedStyle(line).strokeDashoffset), '0px');
     });
 
     // Windows laptop at 125%: 1366x768 physical is about 1093x614 CSS pixels.
     await withPage(browser, base, { viewport: { width: 1093, height: 614 }, deviceScaleFactor: 1.25 }, async (page) => {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-      await captureScreenshot(page.locator('#patch-135'), { path: `${evidence}/whats-new-135-1366-125.png` });
+      await captureScreenshot(page.locator('#more-140'), { path: `${evidence}/whats-new-140-1366-125.png` });
     });
 
     await withPage(browser, base, { viewport: { width: 390, height: 844 } }, async (page) => {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= 390), true);
-      assert.deepEqual(await page.$eval('.patch-hero', (hero) => [getComputedStyle(hero.querySelector('.hero-wide')).display, hero.querySelector('.hero-narrow').getBoundingClientRect().right <= 390]), ['none', true]);
-      await captureScreenshot(page.locator('#patch-135'), { path: `${evidence}/whats-new-135-narrow.png` });
+      await captureScreenshot(page.locator('#more-140'), { path: `${evidence}/whats-new-140-narrow.png` });
       const stacked = await page.$$eval('.feature', rows => rows.map(row =>
         row.querySelector('.feature-copy').getBoundingClientRect().top >= row.querySelector('.plate').getBoundingClientRect().bottom));
-      assert.deepEqual(stacked, [true, true, true, true, true]);
+      assert.deepEqual(stacked, [true, true, true, true, true, true]);
       assert.equal(await page.$$eval('.plate, .pending', nodes => nodes.every(node => node.getBoundingClientRect().right <= 390)), true);
       await captureScreenshot(page, { path: `${evidence}/whats-new-narrow.png` });
       await captureLongPage(page, 'whats-new-narrow');
@@ -338,19 +300,17 @@ test('What\'s new page renders, closes its tab and opens Settings', { skip }, as
     });
 
     // Missing or hostile release info falls back to the plain name as text.
-    server.setRelease(null);
+    release = null;
     await withPage(browser, base, {}, async (page) => {
       assert.equal(await page.textContent('#release-name'), 'Breezer');
       assert.equal(await page.title(), 'What\'s new in Breezer');
     });
-    server.setRelease(releaseInfo('<img src=x onerror=alert(1)>'));
+    release = releaseInfo('<img src=x onerror=alert(1)>');
     await withPage(browser, base, {}, async (page) => {
       assert.equal(await page.textContent('#release-name'), 'Breezer');
       assert.equal(await page.$$eval('.release img', (images) => images.length), 1);
     });
   } finally {
-    try { await browser?.close(); } finally {
-      await new Promise(done => server.close(done));
-    }
+    release = releaseInfo(RELEASE_VERSION);
   }
 });

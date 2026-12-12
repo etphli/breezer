@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chatDay, fitsAddressText, installAddressSuggestions } from '../../features/ai/extension/newtab.js';
+import { chatDay } from '../../features/ai/extension/newtab.js';
+import { fitsAddressText, installAddressSuggestions } from '../../features/ai/extension/address-suggestions.js';
 
 test('a saved chat from a week ago shows its date, not this week’s weekday', () => {
   const at = (d, h, m = 0) => new Date(2026, 10, d, h, m).getTime();

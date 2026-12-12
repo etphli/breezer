@@ -88,8 +88,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   background: var(--raised);
   border: 1px solid var(--line);
   font-size: 13px;
+  text-decoration: none;
 }
-.settings-link { text-decoration: none; }
 .settings-link svg { width: 17px; height: 17px; }
 .settings-link:hover { color: var(--ink); background: var(--hover); }
 
@@ -132,13 +132,13 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   list-style: none;
   /* Pulls the first icon's edge in line with the date above. */
   margin: 0 0 0 -26px;
-  padding: 0;
+  padding: 7px 0;
   display: flex;
   gap: 4px;
 }
 /* Fixed slots: min-width 0 stops a long title from widening its slot, so icon
    centres stay evenly spaced and the name truncates (full title in the tooltip). */
-.site { flex: 0 0 104px; min-width: 0; min-height: 98px; }
+.site { position: relative; flex: 0 0 104px; min-width: 0; min-height: 98px; }
 
 .site-link {
   display: flex;
@@ -166,10 +166,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 .site-icon.has-icon img { opacity: 1; }
 .site-icon.has-icon .site-monogram { visibility: hidden; }
 
-.site-monogram {
-  font: 650 16px var(--sans);
-  color: var(--ink);
-}
+.site-monogram { font: 650 16px var(--sans); color: var(--ink); }
 
 .site-name {
   max-width: 100%;
@@ -211,27 +208,18 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   background: var(--sheet);
   box-shadow: 0 0 0 0.5px var(--line), 0 -1px 3px rgb(0 0 0 / 0.04);
 }
-.sheet:has(.organato:not([data-state="ready"])) {
-  flex: none;
-  border-radius: 16px;
-}
+.sheet:has(.organato:not([data-state="ready"])) { flex: none; border-radius: 16px; }
 .sheet:has(.organato[data-state="loading"]) { flex: 1; min-height: 360px; border-radius: 16px 16px 0 0; }
 .organato .agenda-skeleton { display: none; }
 .organato[data-state="loading"] .agenda-skeleton { display: grid; margin-top: 24px; }
-.skeleton-lane { display: grid; gap: 14px; align-content: start; }
-.skeleton-lane { --skeleton: color-mix(in srgb, var(--ink) 12%, transparent); }
+.skeleton-lane { --skeleton: color-mix(in srgb, var(--ink) 12%, transparent); display: grid; gap: 14px; align-content: start; }
 .skeleton-lane i, .skeleton-lane span { display: block; border-radius: 5px; background: var(--skeleton); }
 .skeleton-lane i { width: 32%; height: 14px; margin-bottom: 8px; }
 .skeleton-lane span { height: 48px; background: linear-gradient(var(--skeleton), var(--skeleton)) left center / 64% 12px no-repeat; border-bottom: 1px solid var(--line); border-radius: 0; }
 .skeleton-lane span:nth-child(3) { background-size: 82% 12px; }
 .skeleton-lane span:nth-child(4) { background-size: 54% 12px; }
 
-.organato-head {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  margin-bottom: 22px;
-}
+.organato-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 22px; }
 
 .organato-title {
   flex: 1;
@@ -260,7 +248,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 }
 .refresh svg { width: 14px; height: 14px; }
 .refresh:hover { background: var(--hover); color: var(--ink); }
-.refresh:disabled { color: var(--muted); }
+.refresh:disabled { color: var(--muted); opacity: .5; cursor: default; }
 .refresh[aria-busy="true"] svg { animation: spin 900ms linear infinite; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -289,11 +277,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 /* Two lanes: dated work (exams and assignments together, in date order) gets
    the wider column; to-dos sit beside it. The date stub on each row is the
    page's one loud element. */
-.lanes {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-  gap: 22px 56px;
-}
+.lanes { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 22px 56px; }
 
 .lane-title {
   margin: 0 0 14px;
@@ -309,12 +293,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 
 .items { list-style: none; margin: 0; padding: 0; display: grid; gap: 15px; }
 
-.item {
-  display: grid;
-  grid-template-columns: 38px minmax(0, 1fr);
-  gap: 14px;
-  align-items: start;
-}
+.item { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 14px; align-items: start; }
 
 .stub {
   display: flex;
@@ -323,15 +302,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   padding-top: 1px;
   color: var(--muted);
 }
-.stub-day {
-  font-family: var(--serif);
-  font-size: 26px;
-  line-height: 1;
-  font-variant-numeric: lining-nums tabular-nums;
-}
+.stub-day { font-family: var(--serif); font-size: 26px; line-height: 1; font-variant-numeric: lining-nums tabular-nums; }
 .stub-week { margin-top: 3px; font-size: 12px; font-weight: 550; line-height: 1.1; }
-.item[data-urgency="soon"] .stub { color: var(--accent); }
-.item[data-urgency="today"] .stub { color: var(--accent); }
+.item:is([data-urgency="soon"], [data-urgency="today"]) .stub { color: var(--accent); }
 .item[data-urgency="today"] .stub-day { font-weight: 600; }
 .item[data-urgency="overdue"] .stub { color: var(--danger); }
 .lane-todos .item { grid-template-columns: 8px minmax(0, 1fr); gap: 10px; }
@@ -382,27 +355,15 @@ a.item-title:hover { text-decoration-color: currentColor; }
   .lanes .lane-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 
-@media (max-width: 560px) {
-  .site-icon { width: 48px; height: 48px; border-radius: 13px; }
-  .organato-title { font-size: 21px; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
-}
-
-@media (forced-colors: active) {
-  .site-icon, .sheet { border: 1px solid CanvasText; }
-  .action-link { border: 1px solid ButtonText; }
 }
 
 :root[data-tone="custom"] { --air: color-mix(in srgb, var(--custom-seed) 18%, white); --air-deep: color-mix(in srgb, var(--custom-seed) 30%, white); --card: #fff; --ink: #17202a; --muted: #46515e; --accent: oklch(from var(--custom-seed) min(l, .48) min(c, .18) h); }
 :root[data-scheme="dark"][data-tone="custom"] { --air: color-mix(in srgb, var(--custom-seed) 12%, #111318); --air-deep: color-mix(in srgb, var(--custom-seed) 20%, #171a20); --card: color-mix(in srgb, var(--custom-seed) 14%, #272b33); --ink: #f1f3f6; --muted: #bcc3ce; --accent: oklch(from var(--custom-seed) max(l, .78) min(c, .15) h); }
 
-.site { position: relative; }
 .site-remove { position: absolute; top: 4px; right: 5px; width: 26px; height: 26px; border: 1px solid var(--line); border-radius: 50%; color: var(--ink); background: var(--raised); cursor: pointer; opacity: 0; font: inherit; }
 .site:hover .site-remove, .site:focus-within .site-remove { opacity: 1; }
-.site-remove:focus-visible, .shortcut-feedback button:focus-visible, .shortcut-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .shortcut-feedback { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; min-height: 36px; margin-top: 4px; font-size: 12px; color: var(--muted); }
 .shortcut-feedback:has(#shortcut-status:empty):not(:has(button:not([hidden]))) { min-height: 0; margin: 0; }
 #shortcut-status { min-width: 0; }
@@ -410,9 +371,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
 .shortcut-menu { position: fixed; z-index: 100; padding: 5px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--raised); box-shadow: 0 5px 25px #0002; }
 .shortcut-menu button { display: block; padding: 10px 14px; border: 0; border-radius: 5px; color: inherit; background: transparent; font: inherit; cursor: pointer; }
 .shortcut-menu button:hover { background: var(--hover); }
-@media (hover: none) { .site-remove { opacity: 1; } }
-
-.sites { padding-block: 7px; }
 
 .site-add-button { width: 100%; border: 0; background: transparent; cursor: pointer; anchor-name: --shortcut-add; }
 .site-add .site-icon { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--muted) 68%, transparent); color: var(--ink); font-size: 25px; font-weight: 400; }
@@ -440,8 +398,7 @@ a.item-title:hover { text-decoration-color: currentColor; }
 /* Below 872px the nine tiles need a second row (48px margins, 88px tracks and 4px gaps). */
 @media (560px < width < 872px) { .sky { --shortcuts-height: 231px; } }
 @media (max-width: 560px) {
-  .sites { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .sites { grid-auto-rows: 76px; row-gap: 4px; }
+  .sites { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 76px; row-gap: 4px; }
   .site { min-height: 0; }
   .site-icon { width: 36px; height: 36px; border-radius: 10px; }
   .site-link { gap: 4px; padding-block: 3px 1px; }
@@ -449,13 +406,9 @@ a.item-title:hover { text-decoration-color: currentColor; }
   .sites > .site-add:only-child { grid-column: 1 / -1; justify-self: center; }
   .sky { --sky-top: 56px; --date-gap: 14px; --date-lines: 2; --shortcuts-height: 236px; }
   .organato-head { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .organato-title { font-size: 21px; }
   .agenda-actions .refresh { padding-left: 0; }
 }
-#refresh:disabled { opacity: .5; cursor: default; }
-
-/* ------------------------------------------------------------ Organato off */
-
-/* The date keeps its position when the optional agenda is turned off. */
 
 /* ---------------------------------------------------------- theme artwork */
 /* Applied AI artwork sits behind everything in an inert, sandboxed frame, over
@@ -477,7 +430,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
 :root[data-artwork="on"] .today { text-shadow: 0 1px 14px color-mix(in srgb, var(--canvas) 80%, transparent); }
 :root[data-artwork="on"] .site:not(.placeholder) .site-name { padding-inline: 4px; border-radius: 4px; background: var(--raised); }
 :root[data-artwork="on"] .site-add .site-icon { background: var(--raised); }
-@media (forced-colors: active) { .theme-image, .theme-artwork, .theme-first-frame, :root[data-artwork="on"] body::before { display: none; } }
 
 /* ---------------------------------------------------------------- experiments
    Everything below applies only when Settings > Experiments turns it on: the
@@ -516,7 +468,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
   pointer-events: none;
   background:
     repeating-radial-gradient(ellipse 125% 72% at 34% 130%, transparent 0 25.5px, var(--isobar) 26.5px 27.5px, transparent 28.5px);
-  -webkit-mask-image: radial-gradient(ellipse 95% 66% at 38% 100%, #000 25%, transparent 78%);
   mask-image: radial-gradient(ellipse 95% 66% at 38% 100%, #000 25%, transparent 78%);
 }
 :root[data-composer="on"] .sky {
@@ -528,10 +479,10 @@ a.item-title:hover { text-decoration-color: currentColor; }
 :root[data-composer="on"] .sky:has(+ .sheet:not([hidden])) { min-height: 0; }
 :root[data-composer="on"] .sites-nav { display: none; }
 
-:root[data-layout-pending] :is(.sky, .sheet) { visibility: hidden; }
+:root[data-layout-pending] :is(.sky, .sheet), .composer-status:empty { visibility: hidden; }
 
-/* The date stays the page's heading for assistive tech but leaves the view. */
-:root[data-composer="on"] .today {
+/* The date and the settings label stay for assistive tech but leave the view. */
+:root[data-composer="on"] :is(.today, .settings-link span), .composer-suggestion-count {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -550,23 +501,11 @@ a.item-title:hover { text-decoration-color: currentColor; }
   background: transparent;
   color: var(--muted);
 }
-:root[data-composer="on"] .settings-link span {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 :root[data-composer="on"] .settings-link:hover { color: var(--ink); background: var(--hover); }
 
 .composer { width: min(620px, 100%); margin: 0 auto; text-align: left; }
 
-:root:not([data-composer="on"]) .composer-box {
-  display: flex;
-  align-items: center;
-  padding: 8px 9px 8px 16px;
-}
+:root:not([data-composer="on"]) .composer-box { display: flex; align-items: center; padding: 8px 9px 8px 16px; }
 
 :root:not([data-composer="on"]) .composer-input { flex: 1; min-width: 0; }
 
@@ -575,6 +514,7 @@ a.item-title:hover { text-decoration-color: currentColor; }
   display: grid;
   gap: 10px;
   padding: 15px 10px 10px 16px;
+  position: relative;
   border-radius: 16px;
   background: var(--raised);
   border: 1px solid var(--line);
@@ -644,8 +584,7 @@ a.item-title:hover { text-decoration-color: currentColor; }
   font-weight: 550;
   cursor: pointer;
 }
-.composer-modes button:hover { color: var(--ink); }
-.composer-modes button[aria-checked="true"] { color: var(--ink); }
+.composer-modes button:is(:hover, [aria-checked="true"]) { color: var(--ink); }
 .composer-modes button[data-mode="ask"][aria-checked="true"] { color: var(--accent); }
 .composer-modes button:focus-visible { outline-offset: 1px; border-radius: 7px; }
 
@@ -684,11 +623,9 @@ a.item-title:hover { text-decoration-color: currentColor; }
 
 .composer-status { min-height: 20px; margin: 8px 6px 0; color: var(--muted); font-size: 12.5px; text-align: center; }
 .composer-status[data-state="error"] { color: var(--danger); }
-.composer-status:empty { visibility: hidden; }
 
-/* Raise the header above the Organato sheet while suggestions are open. */
-.composer-box { position: relative; }
-/* The glass filter contains the dropdown in the form’s stacking context. */
+/* Raise the header above the Organato sheet while suggestions are open. The
+   glass filter contains the dropdown in the form’s stacking context. */
 .composer-box:has(.composer-suggestions:not([hidden])) { z-index: 2; }
 .sky:has(.composer-suggestions:not([hidden])) { position: relative; z-index: 3; }
 .composer-suggestions {
@@ -714,16 +651,11 @@ a.item-title:hover { text-decoration-color: currentColor; }
 .suggestion:hover { background: var(--hover); }
 .suggestion[aria-selected="true"] { background: color-mix(in srgb, var(--ink) 10%, transparent); }
 .suggestion-icon { display: grid; place-items: center; flex: none; width: 16px; height: 16px; color: var(--muted); }
-.suggestion-icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+.suggestion-icon svg { width: 16px; height: 16px; stroke-width: 1.6; }
 .suggestion-icon img { width: 16px; height: 16px; border-radius: 4px; }
 .suggestion-title, .suggestion-detail { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .suggestion-title { flex: 0 1 auto; }
 .suggestion-detail { flex: 1 2 0; color: var(--muted); font-size: 13px; }
-.composer-suggestion-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-@media (forced-colors: active) {
-  .suggestion[aria-selected="true"] { color: HighlightText; background: Highlight; forced-color-adjust: none; }
-  .suggestion[aria-selected="true"] :is(.suggestion-icon, .suggestion-detail) { color: inherit; }
-}
 
 /* Shortcuts: small, unboxed glyphs under the input. */
 .composer-sites {
@@ -757,6 +689,7 @@ a.item-title:hover { text-decoration-color: currentColor; }
 .composer-sites li:is(:hover, :focus-within) .site-remove { opacity: 1; pointer-events: auto; }
 .composer-sites .site-remove:focus-visible { outline-offset: 0; }
 @media (hover: none) {
+  .site-remove { opacity: 1; }
   .composer-sites { gap: 12px; }
   .composer-sites .site-remove { pointer-events: auto; }
 }
@@ -766,9 +699,8 @@ a.item-title:hover { text-decoration-color: currentColor; }
 
 /* Recent chats: one quiet line each, title then a muted trace of the reply. */
 .recent-chats { width: min(440px, 100%); margin: 0 auto 14px; }
-.recent-chats-title { margin: 0 0 4px; padding-inline: 10px; color: var(--muted); font-size: 12px; font-weight: 500; text-align: left; }
+.recent-chats-title { flex: 1 1 auto; margin: 0 0 4px; padding-inline: 10px; color: var(--muted); font-size: 12px; font-weight: 500; text-align: left; }
 .recent-chats-head { display: flex; align-items: baseline; gap: 4px; }
-.recent-chats-head .recent-chats-title { flex: 1 1 auto; }
 .recent-chats-action { padding: 3px 8px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: inherit; font-size: 12px; }
 .recent-chats-action:hover { background: var(--hover); color: var(--ink); }
 .recent-chats-action[data-confirm="true"] { color: var(--danger); }
@@ -807,27 +739,16 @@ a.item-title:hover { text-decoration-color: currentColor; }
 :root[data-glass="glass"] :is(.composer-box, .settings-link, .sheet) {
   background: color-mix(in srgb, var(--raised) var(--glass-opacity, 66%), transparent);
   backdrop-filter: blur(24px) saturate(1.4);
-  -webkit-backdrop-filter: blur(24px) saturate(1.4);
 }
 :root[data-glass="glass"] .composer-box { border-color: color-mix(in srgb, var(--ink) 12%, transparent); }
-:root[data-glass="glass"][data-composer="on"] .settings-link { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+:root[data-glass="glass"][data-composer="on"] .settings-link { background: transparent; backdrop-filter: none; }
 
 @media (max-width: 560px) {
   :root[data-composer="on"] .sky { width: calc(100vw - 32px); padding-top: clamp(64px, 24vh, 200px); }
   .composer-box { padding: 13px 8px 8px 14px; border-radius: 14px; }
   .composer-modes button { padding: 0 9px; }
-  .composer-style { display: none; }
-  .recent-chat-preview { display: none; }
+  .composer-style, .recent-chat-preview { display: none; }
   .recent-chat-title { max-width: none; flex: 1 1 auto; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .composer-thumb, .composer-box, .composer-send { transition: none; }
-}
-@media (forced-colors: active) {
-  :root[data-composer="on"] body::after { display: none; }
-  .composer-thumb { background: Highlight; }
-  .composer-modes button[aria-checked="true"] { color: HighlightText; }
-  .composer-box { border: 1px solid CanvasText; }
 }
 
 /* Personality looks. Each preset changes the shape and type of the box; the
@@ -883,33 +804,18 @@ a.item-title:hover { text-decoration-color: currentColor; }
 
 /* Theme artwork keeps the page background to itself. */
 :root[data-artwork="on"][data-personality] body { background-image: none; }
-@media (forced-colors: active) {
-  :root[data-personality] body, :root[data-personality] .composer-input { background-image: none; }
 
-  :root[data-personality="direct"] .composer-box { box-shadow: none; }
-}
-
-.composer-box:has(.composer-input:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-@media (forced-colors: active) {
-  .composer-box:has(.composer-input:focus-visible) { outline-color: Highlight; }
-}
+.composer-box:has(.composer-input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 /* ------------------------------------------------------------- Breezer looks
    Chosen in Settings > Appearance > Theme. panel-theme.js marks
-   <html data-look="…"> while the browser shows the look's seed colour. Every
-   look is drawn here in CSS: no images, fonts or other resources.
+   <html data-look="…"> while the browser shows the look's seed colour. The four
+   classic designs use CSS. Landscapes use local WebP images.
 
      charcoal  near-black; a pale horizon of fine dots low on the page, a few far lights
      plum      plum twilight; a dot field drifting across in two soft bands
-     sage      muted green behind frosted panes; glossier with the Glass experiment
+     sage      muted green behind frosted panes; glossier with glass enabled
      umber     clay and umber; a low sun behind two hills
-     fathom    deep water drawn as a sea chart; depth contours ripple out from two corners
-     linen     ivory cloth; a fine weave, one soft fold, ink-blue type
-     lune      a quiet night; a softly shaded moon whose shadow edge dissolves into a fine stipple
-     vesper    rose evening; light falling through slatted blinds
 
    Each has a light and a dark variant and keeps the person's colour mode. */
 
@@ -962,64 +868,10 @@ a.item-title:hover { text-decoration-color: currentColor; }
   --look-dot: rgb(80 40 20 / .035); --look-glow: rgb(204 112 70 / .34); --look-hill: #d2ad97; --look-hill-far: #dcbda9;
 }
 
-:root[data-look="fathom"][data-scheme="dark"] {
-  --air: #0c1926; --air-deep: #12233a; --card: #13243a; --ink: #e1ebf3; --muted: #9db1c4; --accent: #86bde6;
-  --canvas: #08121c; --raised: #0f1d2c; --sheet: #0d1a28;
-  --look-field: radial-gradient(70% 60% at 96% -10%, #12304d, transparent 70%), linear-gradient(180deg, #07101a, #0a1724 55%, #0c1c2d);
-  --look-line: rgb(134 189 230 / .24); --look-line-far: rgb(134 189 230 / .13);
-}
-:root[data-look="fathom"][data-scheme="light"] {
-  --air: #e3ecf1; --air-deep: #cfdde6; --card: #fbfdfe; --ink: #0f2436; --muted: #46596b; --accent: #1d5a8a;
-  --canvas: #e6eef3; --raised: #fbfdfe; --sheet: #fbfdfe;
-  --look-field: radial-gradient(70% 60% at 96% -10%, #c9dbe7, transparent 70%), linear-gradient(180deg, #eef4f7, #e5edf2 60%, #dbe6ed);
-  --look-line: rgb(29 90 138 / .24); --look-line-far: rgb(29 90 138 / .13);
-}
-:root[data-look="linen"][data-scheme="dark"] {
-  --air: #1d1b17; --air-deep: #29251f; --card: #29261f; --ink: #efe8da; --muted: #b5ab98; --accent: #b9c8de;
-  --canvas: #171512; --raised: #23201b; --sheet: #201d18;
-  --look-field: radial-gradient(120% 90% at 50% 38%, #1f1c17 40%, #12100d 100%);
-  --look-thread: rgb(240 228 200 / .045); --look-thread-cross: rgb(240 228 200 / .03);
-  --look-fold-shade: rgb(0 0 0 / .32); --look-fold-light: rgb(255 245 220 / .055);
-}
-:root[data-look="linen"][data-scheme="light"] {
-  --air: #f1ebdf; --air-deep: #e6dccb; --card: #fffdf8; --ink: #22201c; --muted: #5d564a; --accent: #2c3d58;
-  --canvas: #f2ece0; --raised: #fffdf8; --sheet: #fffdf8;
-  --look-field: radial-gradient(120% 90% at 50% 38%, #f6f1e7 40%, #e6dbc7 100%);
-  --look-thread: rgb(120 100 70 / .075); --look-thread-cross: rgb(120 100 70 / .05);
-  --look-fold-shade: rgb(110 90 60 / .11); --look-fold-light: rgb(255 255 255 / .75);
-}
-:root[data-look="lune"][data-scheme="dark"] {
-  --air: #12141c; --air-deep: #1a1d28; --card: #1b1e29; --ink: #e9ebf2; --muted: #a3a8b8; --accent: #c9d2e8;
-  --canvas: #0d0f15; --raised: #161922; --sheet: #141720;
-  --look-field: radial-gradient(48% 46% at 84% 12%, #1b1f2c, transparent 72%), linear-gradient(180deg, #0b0d12, #0f1118 60%, #13151e);
-  --moon-lit: #e9e8e3; --moon-mid: #a3a5b0; --moon-low: rgb(84 88 104 / .55);
-  --moon-dots-blend: screen; --moon-dots-filter: contrast(18); --moon-dots-opacity: .8;
-}
-:root[data-look="lune"][data-scheme="light"] {
-  --air: #e9ecf2; --air-deep: #d9dee8; --card: #fcfdfe; --ink: #161a24; --muted: #4d5466; --accent: #3b4a6b;
-  --canvas: #eceff4; --raised: #fcfdfe; --sheet: #fcfdfe;
-  --look-field: radial-gradient(48% 46% at 84% 12%, #f8f9fc, transparent 72%), linear-gradient(180deg, #f1f3f7, #e8ebf1 60%, #dfe3eb);
-  --moon-lit: #ffffff; --moon-mid: #e4e8ef; --moon-low: rgb(206 212 226 / .35);
-  --moon-dots-blend: multiply; --moon-dots-filter: contrast(18) invert(1); --moon-dots-opacity: .5;
-}
-:root[data-look="vesper"][data-scheme="dark"] {
-  --air: #1e1015; --air-deep: #2a161d; --card: #2a171e; --ink: #f7e6ea; --muted: #caa5ae; --accent: #f294a6;
-  --canvas: #160b0f; --raised: #22131a; --sheet: #1f1117;
-  --look-field: linear-gradient(180deg, #120709, #190c11 50%, #26111a);
-  --look-slat: rgb(246 146 166 / .085); --look-glow: rgb(200 66 100 / .32);
-}
-:root[data-look="vesper"][data-scheme="light"] {
-  --air: #f6e8ea; --air-deep: #edd5d9; --card: #fffafa; --ink: #331920; --muted: #6a4650; --accent: #a1354f;
-  --canvas: #f5e9ea; --raised: #fffafa; --sheet: #fffafa;
-  --look-field: linear-gradient(180deg, #f9f0f0, #f4e4e6 55%, #edd4d8);
-  --look-slat: rgb(236 120 142 / .2); --look-glow: rgb(238 150 162 / .38);
-}
-
 :root[data-look] body { background: var(--look-field) fixed, var(--canvas); }
 /* The sheet is a pane the art glows through, so a look still reads below it. */
 :root[data-look] .sheet {
   background: color-mix(in srgb, var(--sheet) 80%, transparent);
-  -webkit-backdrop-filter: blur(6px) saturate(1.1);
   backdrop-filter: blur(6px) saturate(1.1);
 }
 /* The art: body::before holds far lights, body::after the field. Both replace
@@ -1032,7 +884,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
   z-index: 0;
   pointer-events: none;
   background: none;
-  -webkit-mask-image: none;
   mask-image: none;
 }
 
@@ -1042,8 +893,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
   background:
     radial-gradient(ellipse 30% 8% at 50% 67%, var(--look-glow), transparent 72%),
     radial-gradient(circle, var(--look-dot) 0 .8px, transparent 1.25px) 0 0 / 4px 4px;
-  -webkit-mask-image: radial-gradient(ellipse 150% 108% at 50% 132%, transparent 56%, #000 60%, rgb(0 0 0 / .4) 63%, transparent 70%), radial-gradient(ellipse 46% 60% at 50% 66%, #000 16%, rgb(0 0 0 / .2) 100%);
-  -webkit-mask-composite: source-in;
   mask-image: radial-gradient(ellipse 150% 108% at 50% 132%, transparent 56%, #000 60%, rgb(0 0 0 / .4) 63%, transparent 70%), radial-gradient(ellipse 46% 60% at 50% 66%, #000 16%, rgb(0 0 0 / .2) 100%);
   mask-composite: intersect;
 }
@@ -1067,7 +916,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
   background:
     radial-gradient(circle, var(--look-dot) 0 .75px, transparent 1.2px) 0 0 / 4px 4px,
     radial-gradient(ellipse 60% 40% at 18% 96%, var(--look-glow), transparent 72%);
-  -webkit-mask-image: linear-gradient(158deg, transparent 6%, rgb(0 0 0 / .9) 17%, rgb(0 0 0 / .25) 28%, transparent 38%, transparent 55%, rgb(0 0 0 / .55) 68%, #000 80%, rgb(0 0 0 / .4) 92%);
   mask-image: linear-gradient(158deg, transparent 6%, rgb(0 0 0 / .9) 17%, rgb(0 0 0 / .25) 28%, transparent 38%, transparent 55%, rgb(0 0 0 / .55) 68%, #000 80%, rgb(0 0 0 / .4) 92%);
 }
 :root[data-look="plum"][data-scheme="light"]:not([data-artwork="on"]) body::before { opacity: .4; }
@@ -1080,11 +928,10 @@ a.item-title:hover { text-decoration-color: currentColor; }
 :root[data-look="sage"]:not([data-composer="on"]) .settings-link {
   background-color: var(--raised);
   border-color: var(--look-pane-edge);
-  -webkit-backdrop-filter: blur(22px) saturate(1.25);
   backdrop-filter: blur(22px) saturate(1.25);
 }
 :root[data-look="sage"] .sheet { border: 1px solid var(--look-pane-edge); }
-/* Gloss: with the Glass experiment the panes catch a light along their top edge. */
+/* Gloss: with glass enabled the panes catch a light along their top edge. */
 :root[data-look="sage"][data-glass="glass"] :is(.composer-box, .sheet) {
   background-color: color-mix(in srgb, var(--raised) var(--glass-opacity, 66%), transparent);
   background-image: linear-gradient(180deg, var(--look-gloss), transparent 42%);
@@ -1101,85 +948,10 @@ a.item-title:hover { text-decoration-color: currentColor; }
     radial-gradient(ellipse 120% 52% at 50% 104%, color-mix(in srgb, var(--look-glow) 45%, transparent), transparent 72%);
 }
 
-/* Fathom: depth contours drawn as on a sea chart, rippling out from a deep
-   off the upper right and, more faintly, from the lower left. */
-:root[data-look="fathom"]:not([data-artwork="on"]) body::after {
-  background: repeating-radial-gradient(ellipse 120% 100% at 98% -16%, transparent 0 25px, var(--look-line) 26px, transparent 27.5px);
-  -webkit-mask-image: radial-gradient(ellipse 62% 74% at 98% -16%, #000 30%, rgb(0 0 0 / .5) 62%, transparent 92%);
-  mask-image: radial-gradient(ellipse 62% 74% at 98% -16%, #000 30%, rgb(0 0 0 / .5) 62%, transparent 92%);
-}
-:root[data-look="fathom"]:not([data-artwork="on"]) body::before {
-  background: repeating-radial-gradient(circle at -4% 112%, transparent 0 33px, var(--look-line-far) 34px, transparent 35.5px);
-  -webkit-mask-image: radial-gradient(circle at -4% 112%, #000 20%, transparent 60%);
-  mask-image: radial-gradient(circle at -4% 112%, #000 20%, transparent 60%);
-}
-
-/* Linen: a fine plain weave over the cloth, with one soft vertical fold. */
-:root[data-look="linen"]:not([data-artwork="on"]) body::after {
-  background:
-    repeating-linear-gradient(0deg, var(--look-thread) 0 1px, transparent 1px 3px),
-    repeating-linear-gradient(90deg, var(--look-thread-cross) 0 1px, transparent 1px 4px);
-}
-:root[data-look="linen"]:not([data-artwork="on"]) body::before {
-  background: linear-gradient(97deg, transparent 57%, var(--look-fold-shade) 61.6%, var(--look-fold-light) 62%, transparent 66.5%);
-}
-
-/* Lune: a softly shaded moon set into the upper right. body::before is the disc;
-   body::after is a halftone of the same light (a dot screen thresholded by
-   contrast()) masked to the shadow edge, so the terminator dissolves into a
-   fine stipple that thins out toward the dark limb. */
-:root[data-look="lune"] { --moon: 116px; --moon-top: 52px; --moon-right: 120px; }
-:root[data-look="lune"]:not([data-artwork="on"]) body::before,
-:root[data-look="lune"]:not([data-artwork="on"]) body::after {
-  inset: var(--moon-top) var(--moon-right) auto auto;
-  width: var(--moon);
-  height: var(--moon);
-  border-radius: 50%;
-}
-:root[data-look="lune"]:not([data-artwork="on"]) body::before {
-  background:
-    radial-gradient(circle at 44% 46%, rgb(120 122 134 / .1) 0 6%, transparent 11%),
-    radial-gradient(circle at 30% 60%, rgb(120 122 134 / .08) 0 8%, transparent 13%),
-    radial-gradient(circle at 34% 32%, var(--moon-lit) 0, var(--moon-mid) 30%, var(--moon-low) 47%, transparent 63%);
-}
-:root[data-look="lune"]:not([data-artwork="on"]) body::after {
-  background:
-    radial-gradient(closest-side, #6c6c6c, #000) 0 0 / 4px 4px,
-    radial-gradient(closest-side, #fff 84%, #000 100%),
-    radial-gradient(circle at 34% 32%, #fff 0, #c8c8c8 34%, #6a6a6a 52%, #303030 64%, #1c1c1c 72%, #121212 80%, #000 88%);
-  background-blend-mode: screen, multiply, normal;
-  filter: var(--moon-dots-filter);
-  mix-blend-mode: var(--moon-dots-blend);
-  opacity: var(--moon-dots-opacity);
-  -webkit-mask-image: radial-gradient(circle at 34% 32%, transparent 30%, #000 44%);
-  mask-image: radial-gradient(circle at 34% 32%, transparent 30%, #000 44%);
-}
-@media (max-width: 1240px) {
-  :root[data-look="lune"] { --moon: 96px; --moon-top: 48px; --moon-right: 56px; }
-}
-@media (max-width: 760px) {
-  :root[data-look="lune"]:not([data-artwork="on"]) body::before,
-  :root[data-look="lune"]:not([data-artwork="on"]) body::after { display: none; }
-}
-
-/* Vesper: rose evening light falling through slatted blinds onto the upper
-   right of the page, over a low glow. */
-:root[data-look="vesper"]:not([data-artwork="on"]) body::after {
-  background: repeating-linear-gradient(-28deg, transparent 0, var(--look-slat) 7px 22px, transparent 29px 46px);
-  -webkit-mask-image: radial-gradient(ellipse 40% 52% at 76% 26%, #000 10%, rgb(0 0 0 / .45) 55%, transparent 78%);
-  mask-image: radial-gradient(ellipse 40% 52% at 76% 26%, #000 10%, rgb(0 0 0 / .45) 55%, transparent 78%);
-}
-:root[data-look="vesper"]:not([data-artwork="on"]) body::before {
-  background:
-    radial-gradient(ellipse 46% 40% at 78% 24%, color-mix(in srgb, var(--look-glow) 60%, transparent), transparent 72%),
-    radial-gradient(ellipse 90% 34% at 30% 104%, var(--look-glow), transparent 72%);
-}
-
 /* The experimental Home, tuned per look: the box takes the look's surface and
    the send button turns round. Personality shapes still win over these. */
 :root:where([data-look])[data-composer="on"] .composer-box { border-radius: 20px; }
-:root:where([data-look]) .composer-send { border-radius: 999px; }
-:root:where([data-look]) :is(.composer-modes, .composer-thumb, .composer-modes button) { border-radius: 999px; }
+:root:where([data-look]) .composer-send, :root:where([data-look]) :is(.composer-modes, .composer-thumb, .composer-modes button) { border-radius: 999px; }
 :root[data-look][data-composer="on"] .composer-box { border-color: color-mix(in srgb, var(--ink) 9%, transparent); }
 :root[data-look] .composer-input::placeholder { opacity: 1; }
 :root[data-look="charcoal"][data-scheme="dark"][data-composer="on"] {
@@ -1187,7 +959,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
 }
 :root[data-look="plum"][data-composer="on"] .composer-box {
   background: color-mix(in srgb, var(--raised) 82%, transparent);
-  -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
 }
 :root[data-look="plum"][data-scheme="dark"][data-composer="on"] {
@@ -1199,26 +970,6 @@ a.item-title:hover { text-decoration-color: currentColor; }
 }
 :root[data-look="umber"][data-scheme="dark"][data-composer="on"] {
   --lift: inset 0 1px 0 rgb(255 230 210 / .05), 0 0 0 1px rgb(12 6 3 / .55), 0 30px 60px -30px #0a0503;
-}
-:root[data-look="fathom"][data-scheme="dark"][data-composer="on"] {
-  --lift: inset 0 1px 0 rgb(200 230 255 / .05), 0 0 0 1px rgb(2 8 14 / .6), 0 30px 60px -30px #02070c;
-}
-:root[data-look="linen"][data-scheme="light"][data-composer="on"] {
-  --lift: 0 1px 0 rgb(110 90 60 / .08), 0 1px 2px rgb(110 90 60 / .1), 0 22px 40px -28px rgb(80 60 30 / .35);
-}
-/* Lune's box is a quiet glass pill, so the moon keeps the page's attention. */
-:root[data-look="lune"][data-composer="on"] .composer-box {
-  background: color-mix(in srgb, var(--raised) 80%, transparent);
-  border-color: color-mix(in srgb, var(--ink) 12%, transparent);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-}
-:root:where([data-look="lune"])[data-composer="on"] .composer-box { border-radius: 28px; }
-:root[data-look="lune"][data-scheme="dark"][data-composer="on"] {
-  --lift: inset 0 1px 0 rgb(230 236 255 / .05), 0 0 0 1px rgb(4 5 9 / .6), 0 30px 60px -30px #030407;
-}
-:root[data-look="vesper"][data-scheme="dark"][data-composer="on"] {
-  --lift: inset 0 1px 0 rgb(255 225 232 / .05), 0 0 0 1px rgb(14 4 8 / .6), 0 30px 60px -30px #0b0306;
 }
 :root[data-look][data-composer="on"] .composer-site:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); }
 
@@ -1232,9 +983,80 @@ a.item-title:hover { text-decoration-color: currentColor; }
 @media (prefers-reduced-transparency: reduce) {
   :root[data-look="sage"][data-scheme="light"] { --raised: #f2f5f3; --sheet: #f2f5f3; }
   :root[data-look="sage"][data-scheme="dark"] { --raised: #26312b; --sheet: #222c27; }
-  :root[data-look] :is(.composer-box, .settings-link, .sheet, .site-icon) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  :root[data-look] :is(.composer-box, .settings-link, .sheet, .site-icon) { backdrop-filter: none; }
 }
+/* Forced colours: system colours, no art. */
 @media (forced-colors: active) {
   :root[data-look] body { background: Canvas; }
-  :root[data-look] body::before, :root[data-look] body::after { display: none; }
+  :root[data-look] body::before, :root[data-look] body::after, :root[data-composer="on"] body::after,
+  .theme-image, .theme-artwork, .theme-first-frame, :root[data-artwork="on"] body::before { display: none; }
+  .site-icon, .sheet, .composer-box { border: 1px solid CanvasText; }
+  .action-link { border: 1px solid ButtonText; }
+  .suggestion[aria-selected="true"] { color: HighlightText; background: Highlight; forced-color-adjust: none; }
+  .suggestion[aria-selected="true"] :is(.suggestion-icon, .suggestion-detail) { color: inherit; }
+  .composer-thumb { background: Highlight; }
+  .composer-modes button[aria-checked="true"] { color: HighlightText; }
+  :root[data-personality] body, :root[data-personality] .composer-input { background-image: none; }
+  :root[data-personality="direct"] .composer-box { box-shadow: none; }
+  .composer-box:has(.composer-input:focus-visible) { outline-color: Highlight; }
+}
+:root[data-look="coast"] { --landscape: url("coast.webp"); }
+:root[data-look="night"] { --landscape: url("night.webp"); }
+:root[data-look="mist"] { --landscape: url("mist.webp"); }
+:root[data-look="amber"] { --landscape: url("amber.webp"); }
+:root[data-look="dusk-sea"] { --landscape: url("dusk-sea.webp"); }
+:root[data-look="fjord"] { --landscape: url("fjord.webp"); }
+
+.composer-modes :is(svg, kbd) { display: none; }
+:root[data-clock] .sky { text-align: center; padding-top: clamp(58px, 20vh, 246px); }
+#newtab-clock {
+  font: 200 clamp(60px, min(12vw, 15vh), 128px)/1.15 var(--sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.069em;
+}
+:root[data-clock] .sky .today {
+  position: static; width: auto; height: auto; clip-path: none; white-space: normal;
+  margin: 0 0 clamp(20px, 5vh, 46px); font: 450 clamp(16px, 2vw, 20px)/1.5 var(--sans);
+  letter-spacing: -.015em;
+}
+:root[data-clock][data-composer] .composer-box[data-mode="search"] {
+  display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-radius: 22px;
+}
+:root[data-clock] [data-mode="search"] .composer-input { flex: 1; min-width: 0; font-size: clamp(14px, 2vw, 19px); }
+:root[data-clock] [data-mode="search"] .composer-bar { display: contents; }
+:root[data-clock] [data-mode="search"] .composer-send {
+  order: -1; margin: 0; background: none; color: var(--muted); width: 36px; height: 40px;
+}
+:root[data-clock] [data-mode="search"] .composer-send svg { width: 24px; height: 24px; stroke-width: 1.25; }
+:root[data-clock] [data-mode="search"] .composer-modes { background: none; padding: 0; border: none; }
+:root[data-clock] [data-mode="search"] .composer-thumb { display: none; }
+:root[data-clock] [data-mode="search"] .composer-modes button[data-mode="search"] {
+  position: absolute; width: 1px; height: 1px; padding: 0; clip-path: inset(50%);
+}
+:root[data-clock] [data-mode="search"] .composer-modes:focus-within { outline: 2px solid var(--accent); }
+:root[data-clock] [data-mode="search"] .composer-modes button {
+  display: flex; align-items: center; padding: 0 5px; font-size: 0;
+}
+:root[data-clock] [data-mode="search"] button[data-mode="ask"] kbd {
+  display: block; margin-right: 12px; padding: 5px 8px; border-radius: 6px; background: var(--hover); font: 500 13px var(--sans);
+}
+:root[data-clock] [data-mode="search"] .composer-modes svg { display: block; width: 28px; height: 28px; color: #4667ff; }
+@media (width < 500px) {
+  :root[data-clock] [data-mode="search"] button[data-mode="ask"] kbd { display: none; }
+  :root[data-clock][data-composer] .composer-box[data-mode="search"] { padding-inline: 6px; gap: 2px; }
+}
+@media (forced-colors: none) {
+  :root[data-landscape]:not([data-artwork="on"]) body {
+    background: linear-gradient(#06193330, transparent 65%), var(--landscape) center 52% / cover fixed, var(--canvas);
+  }
+  :root[data-landscape]:not([data-artwork="on"]) body::before, :root[data-landscape]:not([data-artwork="on"]) body::after { display: none; }
+  :root[data-landscape]:not([data-artwork="on"]) :is(#newtab-clock, .sky .today) {
+    color: white; text-shadow: 0 2px 16px #001a3859;
+  }
+  :root[data-landscape] .sky .composer-box { box-shadow: 0 14px 40px #061a3433; }
+  :root[data-landscape] .composer-box:has(.composer-input:focus-visible) {
+    outline: 2px solid #ffffffad; outline-offset: 1px; border-color: #23477442;
+  }
+  :root[data-landscape] .recent-chats { background: var(--raised); padding: 12px; border-radius: 18px; }
+  :root[data-landscape] .composer-status:not(:empty) { background: var(--raised); border-radius: 8px; padding: 4px; }
 }

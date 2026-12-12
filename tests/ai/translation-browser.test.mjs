@@ -1,14 +1,12 @@
-import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { setTimeout as delayFor } from 'node:timers/promises';
 import { createServer } from 'node:http';
-import { mkdtemp, mkdir, cp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, cp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-let chromium;
-try { ({ chromium } = await import(process.env.BREEZER_PLAYWRIGHT_MODULE || 'playwright')); } catch {}
+import { join } from 'node:path';
+import { captureScreenshot, chromium, evidenceDir, extensionRoot } from './browser-test-utils.mjs';
 
 const fixture = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Cuaderno de viaje</title><style>
 body{max-width:760px;margin:60px auto;font:18px/1.6 Georgia;color:#17302c;background:#eff8f4}h1{font-size:38px}input,button{padding:9px}pre{background:white;padding:12px}iframe{height:40px} .hidden{display:none}
@@ -17,10 +15,24 @@ const listen = (server, port = 0, host = '127.0.0.1') => new Promise((resolve, r
 const close = server => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
 const languages = [{ code: 'en', name: 'English', targets: ['es'] }, { code: 'es', name: 'Spanish', targets: ['en'] }];
 
+// Loads a copy of the shipped extension whose worker installs only translation.
+// Fixture-only host grants replace native activeTab invocation and optional
+// permission prompts.
+async function launchExtension(temporary, { name, worker, viewport, edit }) {
+  const extension = join(temporary, 'extension');
+  await cp(extensionRoot, extension, { recursive: true });
+  await edit?.(extension);
+  await writeFile(join(extension, 'manifest.json'), JSON.stringify({ manifest_version: 3, name, version: '1.0', permissions: ['activeTab', 'scripting', 'tabs', 'contextMenus', 'storage'], host_permissions: ['http://127.0.0.1/*', 'http://localhost/*'], background: { service_worker: 'fixture-worker.js', type: 'module' } }));
+  await writeFile(join(extension, 'fixture-worker.js'), `import { installTranslation } from './translation-background.js'; installTranslation(chrome);
+${worker}`);
+  const context = await chromium.launchPersistentContext(join(temporary, 'profile'), { channel: 'chromium', headless: true, args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension], viewport });
+  const serviceWorker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  return { context, worker: serviceWorker, extensionId: new URL(serviceWorker.url()).host };
+}
+
 test('real disposable Chromium extension: provider path, DOM identity, restore, dynamic content, failure/cancel/retry and navigation', { skip: process.env.BREEZER_TRANSLATION_LIVE ? 'Run separately from live provider acceptance' : (!chromium && 'Playwright not installed'), timeout: 120000 }, async t => {
   const temporary = await mkdtemp(join(tmpdir(), 'breezer-translation-'));
-  const evidence = process.env.BREEZER_AI_EVIDENCE || '/tmp/breezer-translation-evidence';
-  await mkdir(evidence, { recursive: true });
+  const evidence = evidenceDir('/tmp/breezer-translation-evidence');
   const requests = []; let fail = false, heldResponse, onRequest;
   const provider = createServer(async (req, res) => {
     if (req.url === '/languages') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(languages)); return; }
@@ -41,31 +53,22 @@ test('real disposable Chromium extension: provider path, DOM identity, restore, 
   const server = createServer((req, res) => { res.setHeader('Content-Type', req.url === '/plain' ? 'text/plain' : 'text/html'); res.end(req.url === '/plain' ? 'Hola mundo' : fixture); });
   let context;
   t.after(async () => { await context?.close(); await close(server); if (provider.listening) await close(provider); await rm(temporary, { recursive: true, force: true }); });
-  await listen(provider, 5000, 'localhost');
+  const providerPort = await listen(provider, 0, 'localhost');
   const port = await listen(server);
-  const extension = join(temporary, 'extension');
-  await cp(resolve('features/ai/extension'), extension, { recursive: true });
-  if (process.env.BREEZER_UI_BASELINE) {
-    assert.match(process.env.BREEZER_UI_BASELINE, /^[0-9a-f]{7,40}$/i);
-    await writeFile(join(extension, 'translation.css'), execFileSync('git', ['show', `${process.env.BREEZER_UI_BASELINE}:features/ai/extension/translation.css`]));
-  }
-  // Only the shipped translation subsystem runs. Fixture-only host grants replace
-  // native activeTab invocation and optional permission prompts in this test.
-  await writeFile(join(extension, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Breezer translation acceptance fixture', version: '1.0', permissions: ['activeTab', 'scripting', 'tabs', 'contextMenus', 'storage'], host_permissions: ['http://127.0.0.1/*', 'http://localhost/*'], background: { service_worker: 'fixture-worker.js', type: 'module' } }));
-  await writeFile(join(extension, 'fixture-worker.js'), `
-    import { installTranslation } from './translation-background.js';
-    installTranslation(chrome);
+  const baselineCss = process.env.BREEZER_UI_BASELINE;
+  if (baselineCss) assert.match(baselineCss, /^[0-9a-f]{7,40}$/i);
+  let worker, extensionId;
+  ({ context, worker, extensionId } = await launchExtension(temporary, {
+    name: 'Breezer translation acceptance fixture', viewport: { width: 960, height: 950 },
+    edit: extension => baselineCss && writeFile(join(extension, 'translation.css'), execFileSync('git', ['show', `${baselineCss}:features/ai/extension/translation.css`])),
+    worker: `import { PROVIDERS } from './translation-provider.js';
+    PROVIDERS.local.base = 'http://localhost:${providerPort}';
     globalThis.fixturePings = 0;
     chrome.runtime.onConnect.addListener(port => {
       if (port.name !== 'breezer-translation-ui') return;
-      port.onMessage.addListener(message => {
-        if (message.type === 'ping') globalThis.fixturePings++;
-      });
-    });
-  `);
-  context = await chromium.launchPersistentContext(join(temporary, 'profile'), { channel: 'chromium', headless: true, args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension], viewport: { width: 960, height: 950 } });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
-  const extensionId = new URL(worker.url()).host;
+      port.onMessage.addListener(message => { if (message.type === 'ping') globalThis.fixturePings++; });
+    });`,
+  }));
   const page = await context.newPage(); await page.goto('http://127.0.0.1:' + port + '/article');
   await page.evaluate(() => {
     window.original = document.body.innerHTML;
@@ -340,10 +343,8 @@ test('real disposable Chromium extension: provider path, DOM identity, restore, 
   await settings.getByRole('button', { name: 'Save translation settings' }).click();
   // The save now re-reads under the settings lock; poll the worker's copy until it lands.
   let saved;
-  for (let attempt = 0; attempt < 100; attempt++) {
+  for (let attempt = 0; attempt < 100 && saved?.provider !== 'local'; attempt++, await delayFor(50)) {
     saved = await settings.evaluate(async () => (await chrome.storage.local.get('translation.v1'))['translation.v1']);
-    if (saved.provider === 'local') break;
-    await new Promise(resolve => setTimeout(resolve, 50));
   }
   assert.equal(saved.provider, 'local');
   assert.equal(saved.apiKey, '', 'changing provider never forwards its credential');
@@ -362,17 +363,13 @@ test('real disposable Chromium extension: provider path, DOM identity, restore, 
 test('live local LibreTranslate model translates the actual page in disposable Chromium', { skip: !process.env.BREEZER_TRANSLATION_LIVE && 'Set BREEZER_TRANSLATION_LIVE=1 with your local server running', timeout: 120000 }, async t => {
   assert.ok(chromium, 'Install Playwright first');
   const temporary = await mkdtemp(join(tmpdir(), 'breezer-translation-live-'));
-  const evidence = process.env.BREEZER_AI_EVIDENCE || '/tmp/breezer-translation-evidence';
-  await mkdir(evidence, { recursive: true });
+  const evidence = evidenceDir('/tmp/breezer-translation-evidence');
   const server = createServer((req, res) => { res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><html lang="es"><meta charset="utf-8"><title>Live translation check</title><body style="font:22px/1.6 Georgia;margin:60px"><h1>Hola mundo</h1><p id="text">La biblioteca abre por la mañana.</p><a href="/next">Continuar leyendo</a><input value="untouched"><button>Enviar</button></body></html>'); });
   let context;
   t.after(async () => { await context?.close(); await close(server); await rm(temporary, { recursive: true, force: true }); });
   const port = await listen(server);
-  const extension = join(temporary, 'extension'); await cp(resolve('features/ai/extension'), extension, { recursive: true });
-  await writeFile(join(extension, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Breezer live translation acceptance fixture', version: '1.0', permissions: ['activeTab', 'scripting', 'tabs', 'contextMenus', 'storage'], host_permissions: ['http://127.0.0.1/*', 'http://localhost/*'], background: { service_worker: 'fixture-worker.js', type: 'module' } }));
-  await writeFile(join(extension, 'fixture-worker.js'), "import { installTranslation } from './translation-background.js'; installTranslation(chrome);");
-  context = await chromium.launchPersistentContext(join(temporary, 'profile'), { channel: 'chromium', headless: true, args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension], viewport: { width: 900, height: 700 } });
-  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  let worker;
+  ({ context, worker } = await launchExtension(temporary, { name: 'Breezer live translation acceptance fixture', worker: '', viewport: { width: 900, height: 700 } }));
   const page = await context.newPage(); await page.goto('http://127.0.0.1:' + port + '/');
   const tabId = await worker.evaluate(async url => (await chrome.tabs.query({ url }))[0].id, page.url());
   const ui = await context.newPage(); await ui.goto('chrome-extension://' + new URL(worker.url()).host + '/translation.html?tab=' + tabId);

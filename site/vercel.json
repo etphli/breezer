@@ -3,7 +3,11 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "rewrites": [{ "source": "/dashboard", "destination": "/api/dashboard" }],
-  "redirects": [{ "source": "/privacy", "destination": "/privacy-policy", "permanent": true }],
+  "redirects": [
+    { "source": "/privacy", "destination": "/privacy-policy", "permanent": true },
+    { "source": "/ui-polish", "destination": "https://github.com/etphli/breezer/tree/v1.3.6/site/ui-polish", "permanent": false },
+    { "source": "/ui-polish/evidence/:file", "destination": "https://raw.githubusercontent.com/etphli/breezer/v1.3.6/site/ui-polish/evidence/:file", "permanent": false }
+  ],
   "crons": [{ "path": "/api/retention", "schedule": "0 4 * * *" }],
   "functions": { "api/*.js": { "maxDuration": 60 } },
   "headers": [

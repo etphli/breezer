@@ -6,7 +6,7 @@ import { createDom, event, userClick, userType } from './settings-dom.mjs';
 import { mountWelcome } from '../../features/ai/extension/onboarding.js';
 import { SETUP_KEY } from '../../features/ai/extension/setup-state.js';
 
-const html = readFileSync(new URL('../../features/ai/extension/workspace.html', import.meta.url), 'utf8');
+const html = readFileSync(new URL('../../features/ai/extension/preferences.html', import.meta.url), 'utf8');
 const NAVIGATOR = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
 const restoreNavigator = () => Object.defineProperty(globalThis, 'navigator', NAVIGATOR);
 const settle = async (rounds = 10) => { for (let i = 0; i < rounds; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };

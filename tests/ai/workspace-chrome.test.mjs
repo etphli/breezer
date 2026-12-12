@@ -112,7 +112,7 @@ test('sidebar checks once, offers restart after a validated reply, and edits and
     await page.goto(`http://127.0.0.1:${server.address().port}/workspace.html#/sidebar?w=7`);
     const address = page.getByRole('combobox', { name: 'Search or type an address' });
     const restart = page.getByRole('button', { name: 'Restart', exact: true });
-    assert.equal(await address.isVisible(), false);
+    await address.waitFor();
     assert.equal(await restart.isVisible(), false);
     await page.waitForFunction(() => updatePort.sent.length === 1);
     assert.equal(await page.evaluate(() => updatePort.sent[0].type), 'update-check');
@@ -128,8 +128,9 @@ test('sidebar checks once, offers restart after a validated reply, and edits and
     await page.getByRole('button', { name: 'Check again' }).waitFor();
     assert.equal(await restart.isVisible(), false);
     assert.equal(await page.evaluate(() => updatePort.sent.length), 2, 'installation never replays');
-    await page.evaluate(() => chrome.storage.local.set({ breezerExperiments: { sidebarSearch: true } }));
-    await address.waitFor();
+    const modules = await page.evaluate(() => performance.getEntriesByType('resource').map(r => new URL(r.name).pathname.split('/').pop()));
+    assert.ok(modules.includes('address-suggestions.js'));
+    assert.deepEqual(modules.filter(name => ['settings.js', 'newtab.js'].includes(name)), []);
     const dock = page.locator('#space-dock');
     await page.locator('.sidebar').evaluate(node => { node.dataset.spaceDock = 'alternate'; });
     assert.equal(await dock.locator('.space-dots').evaluate(node => getComputedStyle(node).backgroundColor), 'rgba(0, 0, 0, 0)');
@@ -297,6 +298,48 @@ test('the downloads footer follows browser state and keeps actions on eligible d
     await page.waitForFunction(() => fx.tabs.some(tab => tab.url === 'chrome://downloads/'));
     await show([], 'erased');
     await trigger.waitFor({ state: 'hidden' });
+    assert.deepEqual(errors, []);
+  } finally {
+    try { await browser?.close(); } finally { await new Promise(resolve => server.close(resolve)); }
+  }
+});
+
+test('the sidebar opens Breezer AI from the click, falls back to a compact chat and toggles Split View', { skip }, async () => {
+  const server = await startServer();
+  let browser;
+  try {
+    browser = await chromium.launch({ executablePath, headless: true });
+    const page = await browser.newPage({ viewport: { width: 230, height: 720 } });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript({ content: `
+      (${installFixture})(${JSON.stringify({ seed: seed(), bridge: true })});
+      chrome.sidePanel = { open: options => { fx.calls.push(['sidePanel.open', options]); return Promise.resolve(); } };
+      chrome.breezerPrivate.toggleSplitView = (id, callback) => {
+        fx.calls.push(['toggleSplitView', id]);
+        const tab = fx.tabs.find(tab => tab.id === id);
+        tab.splitViewId = tab.splitViewId >= 0 ? -1 : 3;
+        callback();
+      };
+    ` });
+    await page.goto(`http://127.0.0.1:${server.address().port}/workspace.html#/sidebar?w=7`);
+    const ai = page.getByRole('button', { name: 'Ask Breezer AI' });
+    await ai.click();
+    assert.deepEqual(await page.evaluate(() => fx.calls.filter(([name]) => name === 'sidePanel.open')), [['sidePanel.open', { windowId: 7 }]]);
+    await page.evaluate(() => { chrome.sidePanel.open = () => Promise.reject(new Error('No gesture')); });
+    await ai.click();
+    await page.waitForFunction(() => fx.calls.some(([name]) => name === 'windows.create'));
+    const split = page.getByRole('button', { name: 'Split View', exact: true });
+    await split.click();
+    await page.getByRole('button', { name: 'Exit Split View' }).waitFor();
+    assert.equal(await page.locator('#sidebar-split').getAttribute('aria-pressed'), 'true');
+    const box = await ai.boundingBox();
+    assert.ok(box.x < 20 && box.y < 20, 'the AI button sits at the top left');
+    await page.setViewportSize({ width: 42, height: 700 });
+    for (const button of [ai, page.locator('#sidebar-split')]) {
+      const bounds = await button.boundingBox();
+      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 42, JSON.stringify(bounds));
+    }
     assert.deepEqual(errors, []);
   } finally {
     try { await browser?.close(); } finally { await new Promise(resolve => server.close(resolve)); }

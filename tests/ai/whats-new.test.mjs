@@ -68,16 +68,23 @@ test('Continue browsing closes this tab, else the window', async () => {
   assert.equal(closed, 4);
 });
 
-test('the new edition shows 1.3 features and their verification limits', () => {
-  assert.doesNotMatch(text, /Update 1\.[12]\.\d|New group in the horizontal tab strip|\d+(?:\.\d+)?\s*(?:%|ms|MiB|x faster)|faster than Chrome/);
-  assert.match(text, /Slipstream/);
-  assert.match(text, /breezer:\/\/settings/i);
-  assert.match(text, /folder/i);
-  assert.match(text, /tables/i);
-  assert.match(text, /memory/i);
-  assert.match(text, /Apply theme/i);
-  assert.match(text, /Restore previous look/i);
-  assert.match(text, /shortcut/i);
+test('the new edition shows 1.4 features and their verification limits', () => {
+  assert.doesNotMatch(text, /Update 1\.[123]\.\d|Slipstream|\d+(?:\.\d+)?\s*(?:%|ms|MiB|x faster)|faster than Chrome|times faster/);
+  assert.match(html, /<h2 id="features-title" class="visually-hidden">New in Breezer 1\.4<\/h2>/);
+  assert.match(text, /blue wind button/i);
+  assert.match(text, /top-left corner of the sidebar/i);
+  assert.match(text, /Chromium's built-in side-by-side tabs/);
+  assert.match(text, /keyboard access/i);
+  assert.match(text, /downloads/i);
+  for (const sea of ['Coast', 'Mist', 'Dusk sea', 'Night', 'Amber', 'Fjord']) assert.ok(text.includes(sea), sea);
+  assert.match(text, /under Appearance/);
+  assert.match(text, /New Tab clock in Settings, under Experiments/);
+  assert.match(text, /off until you choose it/);
+  for (const flag of ['Glass look', 'sidebar search', 'New Tab composer', 'recent chats', 'space dock']) assert.ok(text.includes(flag), flag);
+  assert.match(text, /on by default/);
+  assert.match(text, /If you turned one off before, it stays off/);
+  assert.match(text, /personality stays on Standard/);
+  assert.match(text, /Pins come back sooner/);
   assert.match(text, /Google Docs/i);
   assert.doesNotMatch(text, /Google Docs (?:now works|is fixed|works correctly)|Touch ID (?:now|is now|works|is fixed|support)/i);
   assert.equal([...html.matchAll(/data-action="continue"/g)].length, 2);
@@ -188,7 +195,7 @@ test('makes no claim the measurements do not support', () => {
 
 test('illustrates each highlight and uses unique heading IDs', () => {
   const features = [...html.matchAll(/<article class="feature[^"]*" aria-labelledby="([^"]+)">([\s\S]*?)<\/article>/g)];
-  assert.equal(features.length, 5);
+  assert.equal(features.length, 6);
   for (const [, id, body] of features) {
     assert.match(body, /<figure[^>]*aria-hidden="true"/, id);
     assert.match(body, new RegExp(`<h3 id="${id}">[^<]+</h3>`));
@@ -200,11 +207,14 @@ test('illustrates each highlight and uses unique heading IDs', () => {
 test('stays light and honours reduced motion', () => {
   assert.match(html, /<meta name="color-scheme" content="light">/);
   assert.doesNotMatch(css, /prefers-color-scheme/);
-  // Every animation sits behind a no-preference query: the masthead breeze and
-  // the 1.3.5 PDF view moving into the composer, each played once.
+  // The only animation is the masthead breeze, drawn once behind a no-preference query.
   const animated = [...css.matchAll(/animation:/g)].length;
   const guarded = [...css.matchAll(/@media \(prefers-reduced-motion: no-preference\) \{[^@]*animation:/g)].length;
-  assert.equal(animated, 2);
-  assert.equal(guarded, 2);
-  assert.match(css, /\.pdf-shot \{ animation: pdf-send [^;]* 1 both; \}/);
+  assert.equal(animated, 1);
+  assert.equal(guarded, 1);
+});
+
+test('keeps no styles for retired 1.3 drawings', () => {
+  for (const retired of ['pdf-send', 'patch-hero', 'strip-steps', 'patch-strip', 'hero-wide', '.art .toast', '.art .lane']) assert.ok(!css.includes(retired), retired);
+  for (const [, cls] of css.matchAll(/^\.art \.([a-z0-9-]+)/gm)) assert.match(html, new RegExp(`class="[^"]*\\b${cls}\\b`), cls);
 });

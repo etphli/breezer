@@ -538,3 +538,14 @@ test('full load ends at the first frame that can render the settled page', () =>
   assert.equal(benchmark.firstFrameAfter([100], 150), undefined);
   assert.equal(benchmark.firstFrameAfter(undefined, 150), undefined);
 });
+
+test('short runs retain balanced order and full restores the release sample sizes', async () => {
+  const { benchmarkDefaults } = await import('../script/benchmark_browsers.mjs');
+  const quick = benchmarkDefaults([]);
+  assert.deepEqual(comparisonPlan(quick).roundOrders, [['breezer', 'chrome'], ['chrome', 'breezer']]);
+  assert.ok(quick.memorySamples >= 2 && quick.repetitions >= 1);
+  assert.equal(benchmarkDefaults(['--baseline-breezer', 'old.app']).trials, 6);
+  assert.deepEqual(benchmarkDefaults(['--full']), {
+    trials: 6, repetitions: 3, tabs: 10, settleSeconds: 5, memorySamples: 5, newTabSamples: 0,
+  });
+});

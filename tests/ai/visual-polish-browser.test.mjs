@@ -1,55 +1,22 @@
-import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import { existsSync } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, extname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { browserSuite, captureScreenshot, collectErrors, evidenceDir, serveFavicons, skip as noBrowser } from './browser-test-utils.mjs';
 
 // Geometry and screenshot checks for the favourites tile grid in the sidebar
 // and the one-row site shortcuts on the new tab. Drives the shipped HTML/CSS/JS
 // in headless Chrome against small chrome.* fixtures; all data is test data.
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../features/ai/extension');
-const evidence = process.env.BREEZER_AI_EVIDENCE || '/tmp/breezer-ai-evidence';
-const executablePath = process.env.BREEZER_TEST_BROWSER || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : undefined);
-const playwrightModule = process.env.BREEZER_PLAYWRIGHT_MODULE || 'playwright';
-let chromium = null;
+const evidence = evidenceDir();
 let PNG = null;
 try {
-  ({ chromium } = await import(playwrightModule));
+  const playwrightModule = process.env.BREEZER_PLAYWRIGHT_MODULE || 'playwright';
   ({ PNG } = createRequire(playwrightModule.startsWith('/') ? playwrightModule : import.meta.url)('pngjs'));
 } catch { /* reported by skip below */ }
-const skip = !chromium || !PNG ? 'playwright or pngjs is not installed' : (executablePath && !existsSync(executablePath) ? `no browser at ${executablePath}` : false);
+const skip = noBrowser || (!PNG && 'pngjs is not installed');
+const suite = browserSuite({ handle: serveFavicons });
 
 const svg = (letter, color) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${color}"/><text x="16" y="22" font-family="Helvetica" font-size="17" font-weight="700" text-anchor="middle" fill="#fff">${letter}</text></svg>`;
 const icon = (letter, color) => `data:image/svg+xml,${encodeURIComponent(svg(letter, color))}`;
-const COLORS = ['#1a73e8', '#c2410c', '#0f766e', '#7c3aed', '#be123c', '#15803d', '#b45309', '#334155', '#0e7490'];
-
-async function startServer() {
-  const server = createServer(async (request, response) => {
-    try {
-      const url = new URL(request.url, 'http://localhost');
-      if (url.pathname === '/favicon.ico') { response.writeHead(204).end(); return; }
-      if (url.pathname === '/_favicon/') {
-        const host = new URL(url.searchParams.get('pageUrl')).hostname;
-        response.setHeader('Content-Type', 'image/svg+xml');
-        response.end(svg(host[0].toUpperCase(), COLORS[[...host].reduce((sum, c) => sum + c.charCodeAt(0), 0) % COLORS.length]));
-        return;
-      }
-      const path = resolve(root, `.${url.pathname}`);
-      if (!path.startsWith(`${root}/`)) throw new Error('Outside fixture root');
-      const content = await readFile(path);
-      response.setHeader('Content-Type', ({ '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript', '.png': 'image/png' })[extname(path)] || 'application/octet-stream');
-      response.end(content);
-    } catch { response.writeHead(404).end(); }
-  });
-  await new Promise((done) => server.listen(0, '127.0.0.1', done));
-  return server;
-}
-
-// Intervals between neighbouring centres, rounded to 0.5 px.
 const intervals = (centres) => centres.slice(1).map((c, i) => Math.round((c - centres[i]) * 2) / 2);
 const spread = (values) => Math.max(...values) - Math.min(...values);
 
@@ -146,8 +113,7 @@ async function withSidebar(browser, base, { width, favorites = 4, appearance = {
   const context = await browser.newContext({ viewport: { width, height: 560 }, deviceScaleFactor: 2, reducedMotion, locale: 'en-US' });
   await context.addInitScript(installSidebarFixture, { seed: seed(favorites), appearance: { ...APPEARANCE, ...appearance } });
   const page = await context.newPage();
-  const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message));
+  const errors = collectErrors(page);
   try {
     await page.goto(`${base}/workspace.html#/sidebar?w=7`);
     await page.locator('#sidebar:not([hidden])').waitFor();
@@ -194,95 +160,88 @@ function assertTileGrid(geometry, label) {
 }
 
 test('favourite tiles stay even, centred and usable across sidebar widths and themes', { skip }, async () => {
-  await mkdir(evidence, { recursive: true });
-  const server = await startServer();
-  const base = `http://127.0.0.1:${server.address().port}`;
-  const browser = await chromium.launch({ executablePath, headless: true });
-  try {
-    const cases = [
-      { name: '240-light', width: 240 },
-      { name: '260-light', width: 260, columns: 4 },
-      { name: '300-light', width: 300, columns: 4 },
-      { name: '300-dark-tide-one', width: 300, favorites: 1, appearance: { theme: 'tide', colorMode: 'dark' } },
-      { name: '240-dark-rose-six', width: 240, favorites: 6, appearance: { theme: 'rose', colorMode: 'dark' } },
-      { name: '300-custom', width: 300, columns: 4, appearance: { theme: '#d0543c' } },
-      { name: '300-custom-dark', width: 300, columns: 4, appearance: { theme: '#d0543c', colorMode: 'dark' } },
-      { name: 'compact-rail', width: 120, appearance: { sidebarMode: 'compact' } },
-      { name: '360-large-font', width: 360, columns: 4, appearance: { sidebarFontSize: 20 } },
-    ];
-    for (const item of cases) {
-      await withSidebar(browser, base, item, async (page) => {
-        const geometry = await tileGeometry(page);
-        assertTileGrid(geometry, item.name);
-        if (item.name === 'compact-rail') {
-          assert.equal(new Set(geometry.tiles.map((t) => Math.round(t.cx))).size, 1, 'compact rail stacks tiles in one column');
-        } else {
-          const columns = item.columns ?? 3;
-          assert.equal(new Set(geometry.tiles.slice(0, columns).map((t) => Math.round(t.top))).size, 1, 'favorites use wider columns on narrow sidebars');
-          if (geometry.tiles.length > columns) assert.ok(geometry.tiles[columns].top > geometry.tiles[0].top);
-        }
-        await captureScreenshot(page, { path: `${evidence}/favorites-${item.name}.png`, clip: { x: 0, y: 0, width: item.width, height: 240 } });
-      });
-    }
-
-    // States: active, live, asleep, hover and keyboard focus read distinctly.
-    await withSidebar(browser, base, { width: 300, reducedMotion: 'reduce' }, async (page) => {
-      const fill = (selector) => page.$eval(selector, (node) => getComputedStyle(node).backgroundColor);
-      const active = await fill('#favorites .tile.active');
-      const live = await fill('#favorites .tile.live:not(.active)');
-      const asleep = await fill('#favorites .tile:not(.live)');
-      assert.notEqual(active, asleep, 'the active tile has the selected fill');
-      assert.equal(live, asleep, 'the resting tiles use one fill');
-      const marker = selector => page.$eval(selector, node => getComputedStyle(node, '::after').content);
-      assert.notEqual(await marker('#favorites .tile.live:not(.active)'), 'none', 'an open favorite has a marker');
-      assert.equal(await marker('#favorites .tile:not(.live)'), 'none', 'an unopened favorite has no marker');
-      await page.hover('#favorites .tile:not(.live)');
-      assert.notEqual(await fill('#favorites .tile:not(.live):hover'), asleep, 'hover changes the asleep tile');
-      assert.equal(await page.$eval('#favorites .tile:not(.live)', (node) => getComputedStyle(node).transitionDuration), '0s', 'reduced motion drops tile transitions');
-      await page.mouse.move(280, 520);
-
-      // Roving focus lands on the active tile and moves with arrows.
-      await page.focus('#favorites .tile.active');
-      await page.keyboard.press('ArrowRight');
-      assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Chat');
-      await page.keyboard.press('ArrowRight');
-      const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement); return { style: s.outlineStyle, width: s.outlineWidth, label: document.activeElement.getAttribute('aria-label'), visible: document.activeElement.matches(':focus-visible') }; });
-      assert.deepEqual(ring, { style: 'solid', width: '2px', label: 'Notes, asleep', visible: true });
-      await captureScreenshot(page, { path: `${evidence}/favorites-focus-300.png`, clip: { x: 0, y: 0, width: 300, height: 120 } });
-
-      // Context menu removal and Undo still work on a tile.
-      await page.click('#favorites .tile[aria-label="Notes, asleep"]', { button: 'right' });
-      await page.getByRole('menuitem', { name: 'Remove from favorites' }).click();
-      await page.waitForFunction(() => document.querySelectorAll('#favorites .tile:not(.leaving)').length === 3);
-      await page.getByRole('button', { name: 'Undo' }).click();
-      await page.waitForFunction(() => document.querySelectorAll('#favorites .tile:not(.leaving)').length === 4);
-
-      // A click opens the favourite.
-      await page.click('#favorites .tile[aria-label="Music, asleep"]');
-      await page.waitForFunction(() => window.fx.calls.some(([name, url]) => name === 'tabs.create' && url === 'https://music.example.com/'));
+  const base = await suite.base();
+  const browser = await suite.browser();
+  const cases = [
+    { name: '240-light', width: 240 },
+    { name: '260-light', width: 260, columns: 4 },
+    { name: '300-light', width: 300, columns: 4 },
+    { name: '300-dark-tide-one', width: 300, favorites: 1, appearance: { theme: 'tide', colorMode: 'dark' } },
+    { name: '240-dark-rose-six', width: 240, favorites: 6, appearance: { theme: 'rose', colorMode: 'dark' } },
+    { name: '300-custom', width: 300, columns: 4, appearance: { theme: '#d0543c' } },
+    { name: '300-custom-dark', width: 300, columns: 4, appearance: { theme: '#d0543c', colorMode: 'dark' } },
+    { name: 'compact-rail', width: 120, appearance: { sidebarMode: 'compact' } },
+    { name: '360-large-font', width: 360, columns: 4, appearance: { sidebarFontSize: 20 } },
+  ];
+  for (const item of cases) {
+    await withSidebar(browser, base, item, async (page) => {
+      const geometry = await tileGeometry(page);
+      assertTileGrid(geometry, item.name);
+      if (item.name === 'compact-rail') {
+        assert.equal(new Set(geometry.tiles.map((t) => Math.round(t.cx))).size, 1, 'compact rail stacks tiles in one column');
+      } else {
+        const columns = item.columns ?? 3;
+        assert.equal(new Set(geometry.tiles.slice(0, columns).map((t) => Math.round(t.top))).size, 1, 'favorites use wider columns on narrow sidebars');
+        if (geometry.tiles.length > columns) assert.ok(geometry.tiles[columns].top > geometry.tiles[0].top);
+      }
+      await captureScreenshot(page, { path: `${evidence}/favorites-${item.name}.png`, clip: { x: 0, y: 0, width: item.width, height: 240 } });
     });
-
-    // The temporary empty drop target floats: showing it moves nothing beneath it.
-    await withSidebar(browser, base, { width: 240, favorites: 0 }, async (page) => {
-      const before = await page.$eval('#space-pane', (node) => node.getBoundingClientRect().top);
-      const target = await page.evaluate(() => {
-        const favorites = document.getElementById('favorites');
-        favorites.hidden = false;
-        favorites.classList.add('empty');
-        const box = favorites.getBoundingClientRect();
-        const firstRow = document.querySelector('.space-pane .row').getBoundingClientRect();
-        return { position: getComputedStyle(favorites).position, height: box.height, width: box.width, gap: firstRow.top - box.bottom };
-      });
-      assert.equal(target.position, 'absolute');
-      assert.ok(target.height >= 30 && target.width > 180, `drop target ${target.width}x${target.height}`);
-      assert.ok(target.gap >= 4, 'The drop target clears the first tab row');
-      assert.equal(await page.$eval('#space-pane', (node) => node.getBoundingClientRect().top), before, 'tab rows stay put');
-      await captureScreenshot(page, { path: `${evidence}/favorites-empty-drop-target.png`, clip: { x: 0, y: 0, width: 240, height: 160 } });
-    });
-  } finally {
-    await browser.close();
-    server.close();
   }
+
+  // States: active, live, asleep, hover and keyboard focus read distinctly.
+  await withSidebar(browser, base, { width: 300, reducedMotion: 'reduce' }, async (page) => {
+    const fill = (selector) => page.$eval(selector, (node) => getComputedStyle(node).backgroundColor);
+    const active = await fill('#favorites .tile.active');
+    const live = await fill('#favorites .tile.live:not(.active)');
+    const asleep = await fill('#favorites .tile:not(.live)');
+    assert.notEqual(active, asleep, 'the active tile has the selected fill');
+    assert.equal(live, asleep, 'the resting tiles use one fill');
+    const marker = selector => page.$eval(selector, node => getComputedStyle(node, '::after').content);
+    assert.notEqual(await marker('#favorites .tile.live:not(.active)'), 'none', 'an open favorite has a marker');
+    assert.equal(await marker('#favorites .tile:not(.live)'), 'none', 'an unopened favorite has no marker');
+    await page.hover('#favorites .tile:not(.live)');
+    assert.notEqual(await fill('#favorites .tile:not(.live):hover'), asleep, 'hover changes the asleep tile');
+    assert.equal(await page.$eval('#favorites .tile:not(.live)', (node) => getComputedStyle(node).transitionDuration), '0s', 'reduced motion drops tile transitions');
+    await page.mouse.move(280, 520);
+
+    // Roving focus lands on the active tile and moves with arrows.
+    await page.focus('#favorites .tile.active');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Chat');
+    await page.keyboard.press('ArrowRight');
+    const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement); return { style: s.outlineStyle, width: s.outlineWidth, label: document.activeElement.getAttribute('aria-label'), visible: document.activeElement.matches(':focus-visible') }; });
+    assert.deepEqual(ring, { style: 'solid', width: '2px', label: 'Notes, asleep', visible: true });
+    await captureScreenshot(page, { path: `${evidence}/favorites-focus-300.png`, clip: { x: 0, y: 0, width: 300, height: 120 } });
+
+    // Context menu removal and Undo still work on a tile.
+    await page.click('#favorites .tile[aria-label="Notes, asleep"]', { button: 'right' });
+    await page.getByRole('menuitem', { name: 'Remove from favorites' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('#favorites .tile:not(.leaving)').length === 3);
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('#favorites .tile:not(.leaving)').length === 4);
+
+    // A click opens the favourite.
+    await page.click('#favorites .tile[aria-label="Music, asleep"]');
+    await page.waitForFunction(() => window.fx.calls.some(([name, url]) => name === 'tabs.create' && url === 'https://music.example.com/'));
+  });
+
+  // The temporary empty drop target floats: showing it moves nothing beneath it.
+  await withSidebar(browser, base, { width: 240, favorites: 0 }, async (page) => {
+    const before = await page.$eval('#space-pane', (node) => node.getBoundingClientRect().top);
+    const target = await page.evaluate(() => {
+      const favorites = document.getElementById('favorites');
+      favorites.hidden = false;
+      favorites.classList.add('empty');
+      const box = favorites.getBoundingClientRect();
+      const firstRow = document.querySelector('.space-pane .row').getBoundingClientRect();
+      return { position: getComputedStyle(favorites).position, height: box.height, width: box.width, gap: firstRow.top - box.bottom };
+    });
+    assert.equal(target.position, 'absolute');
+    assert.ok(target.height >= 30 && target.width > 180, `drop target ${target.width}x${target.height}`);
+    assert.ok(target.gap >= 4, 'The drop target clears the first tab row');
+    assert.equal(await page.$eval('#space-pane', (node) => node.getBoundingClientRect().top), before, 'tab rows stay put');
+    await captureScreenshot(page, { path: `${evidence}/favorites-empty-drop-target.png`, clip: { x: 0, y: 0, width: 240, height: 160 } });
+  });
 });
 
 // Mean change in luminance (0-255) per pixel row of a band, between two
@@ -298,39 +257,32 @@ function bandShift(before, after) {
 }
 
 test('floating menus cast a tight dark shadow, never a pale halo, in every scheme', { skip }, async () => {
-  await mkdir(evidence, { recursive: true });
-  const server = await startServer();
-  const base = `http://127.0.0.1:${server.address().port}`;
-  const browser = await chromium.launch({ executablePath, headless: true });
-  try {
-    for (const item of [
-      { name: 'dark-tide', appearance: { theme: 'tide', colorMode: 'dark' } },
-      { name: 'dark-custom', appearance: { theme: '#d0543c', colorMode: 'dark' } },
-      { name: 'light-mint', appearance: { theme: 'mint', colorMode: 'light' } },
-    ]) {
-      await withSidebar(browser, base, { width: 300, favorites: 0, appearance: item.appearance, reducedMotion: 'reduce' }, async (page) => {
-        const row = page.locator('.row[role="treeitem"]').first();
-        await row.click({ button: 'right' });
-        const box = await page.locator('#menu').boundingBox();
-        // The band beneath the menu, inset from its rounded corners.
-        const clip = { x: box.x + 16, y: box.y + box.height + 1, width: box.width - 32, height: 32 };
-        await page.mouse.move(2, 2);
-        const open = await page.screenshot({ clip, scale: 'css' });
-        await captureScreenshot(page, { path: `${evidence}/menu-shadow-${item.name}.png`, clip: { x: 0, y: Math.max(0, box.y - 40), width: 300, height: box.height + 96 } });
-        await page.keyboard.press('Escape');
-        await page.locator('#menu').waitFor({ state: 'hidden' });
-        await page.mouse.move(2, 2);
-        const shift = bandShift(await page.screenshot({ clip, scale: 'css' }), open);
-        const label = `${item.name}: ${shift.map((v) => v.toFixed(1))}`;
-        if (process.env.BREEZER_LOG_SHADOW) console.log(label);
-        assert.ok(Math.max(...shift) <= 0.5, `${label}: the shadow never lightens the sidebar`);
-        assert.ok(Math.min(...shift.slice(0, 6)) < -1.5, `${label}: some contact depth remains`);
-        assert.ok(shift.slice(20).every((v) => Math.abs(v) <= 0.75), `${label}: no broad haze 20px out`);
-      });
-    }
-  } finally {
-    await browser.close();
-    server.close();
+  const base = await suite.base();
+  const browser = await suite.browser();
+  for (const item of [
+    { name: 'dark-tide', appearance: { theme: 'tide', colorMode: 'dark' } },
+    { name: 'dark-custom', appearance: { theme: '#d0543c', colorMode: 'dark' } },
+    { name: 'light-mint', appearance: { theme: 'mint', colorMode: 'light' } },
+  ]) {
+    await withSidebar(browser, base, { width: 300, favorites: 0, appearance: item.appearance, reducedMotion: 'reduce' }, async (page) => {
+      const row = page.locator('.row[role="treeitem"]').first();
+      await row.click({ button: 'right' });
+      const box = await page.locator('#menu').boundingBox();
+      // The band beneath the menu, inset from its rounded corners.
+      const clip = { x: box.x + 16, y: box.y + box.height + 1, width: box.width - 32, height: 32 };
+      await page.mouse.move(2, 2);
+      const open = await page.screenshot({ clip, scale: 'css' });
+      await captureScreenshot(page, { path: `${evidence}/menu-shadow-${item.name}.png`, clip: { x: 0, y: Math.max(0, box.y - 40), width: 300, height: box.height + 96 } });
+      await page.keyboard.press('Escape');
+      await page.locator('#menu').waitFor({ state: 'hidden' });
+      await page.mouse.move(2, 2);
+      const shift = bandShift(await page.screenshot({ clip, scale: 'css' }), open);
+      const label = `${item.name}: ${shift.map((v) => v.toFixed(1))}`;
+      if (process.env.BREEZER_LOG_SHADOW) console.log(label);
+      assert.ok(Math.max(...shift) <= 0.5, `${label}: the shadow never lightens the sidebar`);
+      assert.ok(Math.min(...shift.slice(0, 6)) < -1.5, `${label}: some contact depth remains`);
+      assert.ok(shift.slice(20).every((v) => Math.abs(v) <= 0.75), `${label}: no broad haze 20px out`);
+    });
   }
 });
 
@@ -385,8 +337,7 @@ async function withNewTab(browser, base, { width, height = 720, appearance = { t
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, reducedMotion, locale: 'en-US' });
   await context.addInitScript(installNewTabFixture, { view: { topSites: NEW_TAB_SITES, organato: { enabled: false } }, appearance });
   const page = await context.newPage();
-  const errors = [];
-  page.on('pageerror', (error) => errors.push(error.message));
+  const errors = collectErrors(page);
   try {
     await page.goto(`${base}/newtab.html`);
     await page.waitForSelector('html[data-loaded="true"]');
@@ -427,59 +378,52 @@ function assertSiteRow(sites, visible, label, viewport) {
 }
 
 test('new-tab sites keep equal slots and icon spacing whatever the title length', { skip }, async () => {
-  await mkdir(evidence, { recursive: true });
-  const server = await startServer();
-  const base = `http://127.0.0.1:${server.address().port}`;
-  const browser = await chromium.launch({ executablePath, headless: true });
-  try {
-    const cases = [
-      // Every saved shortcut and Add remain visible at narrow widths.
-      { name: 'wide-dark-tide', width: 1440, visible: 9 },
-      { name: 'wide-light-mint', width: 1280, visible: 9, appearance: { theme: 'mint', colorMode: 'light' } },
-      { name: 'medium-custom', width: 900, visible: 9, appearance: { theme: '#d0543c', colorMode: 'light' } },
-      { name: 'small-custom-dark', width: 640, visible: 9, appearance: { theme: '#d0543c', colorMode: 'dark' } },
-      { name: 'mobile-dark', width: 390, visible: 9 },
-    ];
-    for (const item of cases) {
-      await withNewTab(browser, base, item, async (page) => {
-        const sites = await siteGeometry(page);
-        assertSiteRow(sites, item.visible, item.name, item.width);
-        assert.ok(sites.some((s) => s.truncated), `${item.name}: long titles are truncated`);
-        assert.ok(sites.some((s) => s.text === 'X' && !s.truncated), `${item.name}: short titles are whole`);
-        if (item.width <= 920) {
-          await page.locator('.site:not(.site-add) .site-link').last().focus();
-          const last = await page.locator('.site:not(.site-add)').last().boundingBox();
-          const add = await page.locator('.site-add').boundingBox();
-          assert.ok(last.x >= 0 && last.x + last.width <= item.width, `${item.name}: final shortcut stays inside the window`);
-          assert.ok(add.x >= 0 && add.x + add.width <= item.width, `${item.name}: Add stays inside the window`);
-          await page.locator('#sites').evaluate((node) => { node.scrollLeft = 0; });
-          await page.locator('#today').click();
-        }
-        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${item.name}: no page overflow`);
-        await captureScreenshot(page, { path: `${evidence}/newtab-sites-${item.name}.png`, clip: { x: 0, y: 0, width: item.width, height: 360 } });
-      });
-    }
-
-    // Keyboard: link then its Remove button; the button shows on focus and removes without navigating.
-    await withNewTab(browser, base, { width: 1280, reducedMotion: 'reduce' }, async (page) => {
-      await page.keyboard.press('Tab');
-      await page.keyboard.press('Tab');
-      assert.equal(await page.evaluate(() => document.activeElement.getAttribute('href')), 'https://canvas.example.edu/');
-      await page.keyboard.press('Tab');
-      const remove = await page.evaluate(() => ({ label: document.activeElement.getAttribute('aria-label'), opacity: getComputedStyle(document.activeElement).opacity, outline: getComputedStyle(document.activeElement).outlineStyle }));
-      assert.deepEqual(remove, { label: 'Remove Canvas LMS shortcut', opacity: '1', outline: 'solid' });
-      await captureScreenshot(page, { path: `${evidence}/newtab-sites-remove-focus.png`, clip: { x: 0, y: 0, width: 1280, height: 360 } });
-      await page.keyboard.press('Enter');
-      await page.waitForFunction(() => !document.querySelector('.site-link[href="https://canvas.example.edu/"]'));
-      assert.ok(page.url().endsWith('/newtab.html'), 'Remove must not open the site');
-      assert.equal(await page.evaluate(() => document.activeElement.id), 'shortcut-undo');
-      assertSiteRow(await siteGeometry(page), 9, 'after removal', 1280); // the next site fills the gap, then Add
-      await page.keyboard.press('Enter');
-      await page.waitForSelector('.site-link[href="https://canvas.example.edu/"]');
-      assert.equal(await page.$eval('.site:hover .site-icon, .site-icon', (node) => getComputedStyle(node).transitionDuration), '0s', 'reduced motion drops the hover lift');
+  const base = await suite.base();
+  const browser = await suite.browser();
+  const cases = [
+    // Every saved shortcut and Add remain visible at narrow widths.
+    { name: 'wide-dark-tide', width: 1440, visible: 9 },
+    { name: 'wide-light-mint', width: 1280, visible: 9, appearance: { theme: 'mint', colorMode: 'light' } },
+    { name: 'medium-custom', width: 900, visible: 9, appearance: { theme: '#d0543c', colorMode: 'light' } },
+    { name: 'small-custom-dark', width: 640, visible: 9, appearance: { theme: '#d0543c', colorMode: 'dark' } },
+    { name: 'mobile-dark', width: 390, visible: 9 },
+  ];
+  for (const item of cases) {
+    await withNewTab(browser, base, item, async (page) => {
+      const sites = await siteGeometry(page);
+      assertSiteRow(sites, item.visible, item.name, item.width);
+      assert.ok(sites.some((s) => s.truncated), `${item.name}: long titles are truncated`);
+      assert.ok(sites.some((s) => s.text === 'X' && !s.truncated), `${item.name}: short titles are whole`);
+      if (item.width <= 920) {
+        await page.locator('.site:not(.site-add) .site-link').last().focus();
+        const last = await page.locator('.site:not(.site-add)').last().boundingBox();
+        const add = await page.locator('.site-add').boundingBox();
+        assert.ok(last.x >= 0 && last.x + last.width <= item.width, `${item.name}: final shortcut stays inside the window`);
+        assert.ok(add.x >= 0 && add.x + add.width <= item.width, `${item.name}: Add stays inside the window`);
+        await page.locator('#sites').evaluate((node) => { node.scrollLeft = 0; });
+        await page.locator('#today').click();
+      }
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${item.name}: no page overflow`);
+      await captureScreenshot(page, { path: `${evidence}/newtab-sites-${item.name}.png`, clip: { x: 0, y: 0, width: item.width, height: 360 } });
     });
-  } finally {
-    await browser.close();
-    server.close();
   }
+
+  // Keyboard: link then its Remove button; the button shows on focus and removes without navigating.
+  await withNewTab(browser, base, { width: 1280, reducedMotion: 'reduce' }, async (page) => {
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.getAttribute('href')), 'https://canvas.example.edu/');
+    await page.keyboard.press('Tab');
+    const remove = await page.evaluate(() => ({ label: document.activeElement.getAttribute('aria-label'), opacity: getComputedStyle(document.activeElement).opacity, outline: getComputedStyle(document.activeElement).outlineStyle }));
+    assert.deepEqual(remove, { label: 'Remove Canvas LMS shortcut', opacity: '1', outline: 'solid' });
+    await captureScreenshot(page, { path: `${evidence}/newtab-sites-remove-focus.png`, clip: { x: 0, y: 0, width: 1280, height: 360 } });
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.querySelector('.site-link[href="https://canvas.example.edu/"]'));
+    assert.ok(page.url().endsWith('/newtab.html'), 'Remove must not open the site');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'shortcut-undo');
+    assertSiteRow(await siteGeometry(page), 9, 'after removal', 1280); // the next site fills the gap, then Add
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('.site-link[href="https://canvas.example.edu/"]');
+    assert.equal(await page.$eval('.site:hover .site-icon, .site-icon', (node) => getComputedStyle(node).transitionDuration), '0s', 'reduced motion drops the hover lift');
+  });
 });

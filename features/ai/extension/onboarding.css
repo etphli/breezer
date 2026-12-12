@@ -298,11 +298,18 @@ body.route-welcome {
   overflow: hidden;
   transition: background-color 300ms ease;
 }
-.mini-hero { min-height: 34%; display: grid; place-content: center; justify-items: center; gap: 7px; border-radius: 8px; background: var(--air); font-weight: 650; }
-.mini-lines { display: grid; gap: 7px; }
-.mini-lines i { height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 9%, transparent); }
-.mini-lines i:nth-child(2) { width: 86%; }
-.mini-lines i:nth-child(3) { width: 64%; }
+.mini-hero {
+  margin: 25% auto 8px; width: 86%; padding: 9px; border-radius: 10px;
+  color: var(--muted); background: var(--air); font-size: 10px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+@media (forced-colors: none) {
+  .mini:not([data-theme-preview]) .mini-page {
+    background: var(--welcome-art, url("coast.webp")) center / cover;
+  }
+  .mini:not([data-theme-preview]) .mini-hero { box-shadow: 0 4px 18px #12264736; }
+}
+
 .mini-deadlines { display: grid; gap: 6px; margin-top: auto; }
 .mini-deadlines span {
   display: flex; align-items: center; gap: 8px;
@@ -487,4 +494,34 @@ body.route-welcome {
   .wl-choice[aria-checked="true"] { outline: 3px solid Highlight; }
   .wl-progress li[aria-current="step"] { border-color: Highlight; }
   .mini { display: none; }
+}
+
+/* Give the first choice the whole window. The live preview returns during setup. */
+@media (forced-colors: none) {
+  .route-welcome:has(.mini[data-step="welcome"]) {
+    --welcome-art: url("coast.webp");
+    background-image: linear-gradient(95deg, #061932e0, #08224380 43%, #1027490a 82%), var(--welcome-art);
+    background-size: cover;
+    background-position: center;
+  }
+  :root[data-scheme="dark"] .route-welcome { --welcome-art: url("night.webp"); }
+  .welcome:has(.mini[data-step="welcome"]) {
+    color: white;
+    --focus: white;
+    .wl-top { border: 0; }
+    .wl-stage { grid-template-columns: 1fr; }
+    .mini { display: none; }
+    .wl-bridge-note { color: var(--ink); background: var(--card); }
+    .wl-step h1 {
+      color: inherit; font-size: clamp(48px, 6.4vw, 88px); line-height: 1.01;
+      letter-spacing: -.055em; max-width: 10ch; font-weight: 570; margin-bottom: 22px;
+    }
+    .wl-lede { color: #f3f7ff; max-width: 39ch; font-size: clamp(16px, 1.55vw, 20px); margin-bottom: 32px; }
+    .button { background: #112c4766; border: 1px solid #ffffff70; color: white; border-radius: 14px; padding: 0 21px; min-height: 48px; }
+    #wl-start { background: white; color: #112b49; box-shadow: 0 6px 22px #071f3933; }
+    .button:hover { box-shadow: 0 0 0 3px #ffffff40; }
+  }
+  @media (width < 700px) {
+    .route-welcome:has(.mini[data-step="welcome"]) { background-image: linear-gradient(#071e3a55, #071e3ace), var(--welcome-art); }
+  }
 }

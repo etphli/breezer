@@ -10,7 +10,7 @@
 <body>
   <div class="panel">
     <header class="toolbar">
-      <div class="brand"><img src="icon128.png" width="22" height="22" alt=""><span>Breezer AI</span></div>
+      <div class="brand"><span class="brand-mark"><svg id="wind" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/></svg></span><span>Breezer AI</span></div>
       <div class="toolbar-actions">
         <button id="new-chat" class="icon-button" title="New conversation" aria-label="New conversation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>New chat</span></button>
         <button id="open-profile" class="profile-button" title="What the assistant remembers about you" aria-label="Edit your personal context"><span id="profile-initial" aria-hidden="true">Y</span><span>Profile</span></button>
@@ -21,6 +21,7 @@
 
     <main id="conversation" class="conversation" tabindex="-1" aria-label="Conversation">
       <section id="welcome" class="welcome">
+        <span class="brand-mark"><svg aria-hidden="true"><use href="#wind"/></svg></span>
         <h1>What are we working on<span id="greeting-name"></span>?</h1>
         <div id="welcome-status" class="welcome-status" role="status" hidden>
           <p id="welcome-status-text"></p>

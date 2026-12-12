@@ -1,22 +1,16 @@
-import { captureScreenshot } from './browser-test-utils.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
-import { existsSync } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
-import { dirname, extname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { browserSuite, captureScreenshot, collectErrors, evidenceDir, skip } from './browser-test-utils.mjs';
 import { NOW, CONNECTED, installFixture } from './newtab-browser-fixture.mjs';
 
 // Drives the New Tab box and its compact shortcuts in a real browser. The address
 // bar is a synthetic chrome.breezerPrivate; every site and draft is test data.
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, '../../features/ai/extension');
-const evidence = process.env.BREEZER_AI_EVIDENCE || resolve(here, '../../build/support/newtab-address-evidence');
-const executablePath = process.env.BREEZER_TEST_BROWSER || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : undefined);
-let chromium = null;
-try { ({ chromium } = await import(process.env.BREEZER_PLAYWRIGHT_MODULE || 'playwright')); } catch { /* reported by skip below */ }
-const skip = !chromium ? 'playwright is not installed' : (executablePath && !existsSync(executablePath) ? `no browser at ${executablePath}` : false);
+const evidence = evidenceDir(new URL('../../build/support/newtab-address-evidence', import.meta.url).pathname);
+const suite = browserSuite({ handle(url, response) {
+  if (url.pathname !== '/_favicon/') return false;
+  return response.writeHead(200, { 'Content-Type': 'image/svg+xml' }).end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#1a73e8"/></svg>');
+} });
 
 function extendPage({ omnibox, experiments, look }) {
   if (experiments && !JSON.parse(localStorage.getItem('shortcut-fixture') || '{}').breezerExperiments) {
@@ -81,45 +75,23 @@ async function open({
   look,
   run,
 }) {
-  const server = createServer(async (request, response) => {
-    try {
-      const url = new URL(request.url, 'http://localhost');
-      if (url.pathname === '/favicon.ico') { response.writeHead(204).end(); return; }
-      if (url.pathname === '/_favicon/') {
-        response.setHeader('Content-Type', 'image/svg+xml');
-        response.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#1a73e8"/></svg>');
-        return;
-      }
-      const path = resolve(root, `.${url.pathname}`);
-      if (!path.startsWith(`${root}/`)) throw new Error('Outside fixture root');
-      response.setHeader('Content-Type', ({ '.html': 'text/html', '.css': 'text/css', '.js': 'application/javascript' })[extname(path)] || 'application/octet-stream');
-      response.end(await readFile(path));
-    } catch { response.writeHead(404).end(); }
-  });
-  await new Promise(done => server.listen(0, '127.0.0.1', done));
-  const browser = await chromium.launch({ executablePath, headless: true });
-  try {
-    const context = await browser.newContext({ viewport, colorScheme, reducedMotion: 'reduce', locale: 'en-US' });
-    await context.addInitScript({ content: `if (location.pathname === '/newtab.html') {
-      (${installFixture})(${JSON.stringify({ view })});
-      (${extendPage})(${JSON.stringify({ omnibox, experiments, look })});
-    }` });
-    await context.route('https://example.com/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Example</title>' }));
-    const page = await context.newPage();
-    page.setDefaultTimeout(8000);
-    await page.clock.setFixedTime(NOW);
-    const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-    await page.goto(`http://127.0.0.1:${server.address().port}/newtab.html`);
-    await page.waitForFunction(() => document.documentElement.dataset.loaded === 'true' && document.activeElement?.id === 'composer-input');
-    if (experiments?.newTabComposer) await page.waitForFunction(() => !document.querySelector('#composer-modes').hidden);
-    await run({ page, input: page.locator('#composer-input'), list: page.locator('#composer-suggestions'), rows: page.locator('#composer-suggestions [role="option"]') });
-    assert.deepEqual(errors, []);
-  } finally {
-    await browser.close();
-    server.close();
-  }
+  const base = await suite.base();
+  const context = await (await suite.browser()).newContext({ viewport, colorScheme, reducedMotion: 'reduce', locale: 'en-US' });
+  await context.addInitScript({ content: `if (location.pathname === '/newtab.html') {
+    (${installFixture})(${JSON.stringify({ view })});
+    (${extendPage})(${JSON.stringify({ omnibox, experiments, look })});
+  }` });
+  await context.route('https://example.com/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Example</title>' }));
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  await page.clock.setFixedTime(NOW);
+  const errors = collectErrors(page, [], { console: true });
+  await page.goto(`${base}/newtab.html`);
+  await page.waitForFunction(() => document.documentElement.dataset.loaded === 'true' && document.activeElement?.id === 'composer-input');
+  if (experiments?.newTabComposer) await page.waitForFunction(() => !document.querySelector('#composer-modes').hidden);
+  await run({ page, input: page.locator('#composer-input'), list: page.locator('#composer-suggestions'), rows: page.locator('#composer-suggestions [role="option"]') });
+  assert.deepEqual(errors, []);
+  await context.close();
 }
 
 const box = page => page.locator('#composer-input').evaluate(node => ({
@@ -140,7 +112,6 @@ test('typing shows the address bar’s suggestions and Enter opens its default m
     assert.deepEqual(await rows.locator('.suggestion-title').allInnerTexts(), ['Example', 'exa', 'Example docs']);
     assert.equal(await rows.first().getAttribute('aria-selected'), 'true');
     assert.equal(await input.getAttribute('aria-controls'), 'composer-suggestions');
-    await mkdir(evidence, { recursive: true });
     await captureScreenshot(page, { path: join(evidence, 'newtab-suggestions-light.png') });
 
     await page.keyboard.press('Enter');
@@ -177,7 +148,6 @@ test('Glossy glass autocomplete stays above shortcuts and Organato in Charcoal',
     }), true, 'Suggestions receive clicks above the site shortcuts');
     assert.deepEqual(await sheet.boundingBox(), before, 'Opening suggestions keeps the agenda in place');
 
-    await mkdir(evidence, { recursive: true });
     await captureScreenshot(page, { path: join(evidence, 'newtab-suggestions-over-organato.png') });
     const row = await last.boundingBox();
     const x = row.x + row.width / 2;
@@ -360,7 +330,6 @@ test('compact shortcuts can be removed, undone and restored', { skip, timeout: 6
     assert.equal(await remove('Canvas').evaluate(node => getComputedStyle(node).opacity), '0');
     await link('Canvas').hover();
     assert.equal(await remove('Canvas').evaluate(node => getComputedStyle(node).opacity), '1');
-    await mkdir(evidence, { recursive: true });
     await captureScreenshot(page, { path: join(evidence, 'newtab-compact-remove.png') });
     const target = await remove('Canvas').boundingBox();
     assert.ok(target.width >= 24 && target.height >= 24, 'The remove target is at least 24 by 24');
@@ -422,7 +391,6 @@ test('suggestions fit narrow and short windows in both layouts', { skip, timeout
     await open({ ...options, run: async ({ page, list, rows }) => {
       await page.keyboard.type('exa');
       await rows.nth(2).waitFor();
-      await mkdir(evidence, { recursive: true });
       await captureScreenshot(page, { path: join(evidence, `newtab-suggestions-${name}.png`) });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, name);
       const on = await rows.nth(1).evaluate(node => {

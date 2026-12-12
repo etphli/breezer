@@ -25,6 +25,8 @@ function originalSource(current) {
   replace('const message = state.running?.message;', 'const message = state.messages.find((item) => item.id === state.running?.assistantId);');
   replace(/    \/\/ Resolve once[^\n]*\n    message: state.messages.find\(\(item\) => item.id === assistantId\),\n/, '');
   replace('    state.running.message = null;\n', '');
+  replace('const message = state.running.message;', 'const message = state.messages.find((item) => item.id === state.running.assistantId);');
+  replace('const replied = Boolean(run.message.text);', 'const replied = Boolean(state.messages.find((item) => item.id === run.assistantId)?.text);');
   replace('const empty = run && !run.message.text;', 'const empty = run && !state.messages.find((item) => item.id === run.assistantId).text;');
   replace('Boolean(run.message.stats)', 'Boolean(state.messages.find((item) => item.id === run.assistantId).stats)');
   replace('const reply = state.running.message;', 'const reply = state.messages.find((item) => item.id === state.running.assistantId);');
@@ -234,6 +236,16 @@ async function measure(code, size) {
   await h.saveConversation();
   return { size, start, streaming, save: { ...h.counts } };
 }
+
+test('finishing a reply reuses the running message without searching older turns', async () => {
+  const h = harness(source, records(1200));
+  const run = await h.start();
+  h.receive({ type: 'delta', id: run.id, text: 'Done' });
+  h.flush();
+  h.reset();
+  h.finish();
+  assert.equal(h.counts.findCallbacks, 0);
+});
 
 test('negative control reproduces per-delta/frame traversal and full-filter temporary arrays', async () => {
   const before = await measure(baseline, 1200);

@@ -5,13 +5,13 @@ import { TONES } from '../../features/ai/extension/workspace-store.js';
 
 const dir = new URL('../../features/ai/extension/', import.meta.url);
 const read = (name) => readFileSync(new URL(name, dir), 'utf8');
-const files = ['workspace.html', 'workspace.css', 'settings.css', 'workspace.js', 'workspace-store.js', 'settings.js', 'settings-nav.js', 'settings-onboarding.js', 'browser-settings.js', 'onboarding.js', 'onboarding.css', 'setup-state.js'];
+const files = ['workspace.html', 'preferences.html', 'workspace.css', 'settings.css', 'workspace.js', 'workspace-store.js', 'settings.js', 'settings-nav.js', 'settings-onboarding.js', 'browser-settings.js', 'onboarding.js', 'onboarding.css', 'setup-state.js'];
 
 test('workspace files never parse HTML from strings or load remote resources', () => {
   for (const name of files) {
     const original = read(name);
     // The hub address is an input example. The links navigate only on user request.
-    const source = name === 'workspace.html' ? original
+    const source = name === 'preferences.html' ? original
       .replace('placeholder="http://127.0.0.1:8765"', '')
       .replaceAll('<a href="https://organato.vercel.app" target="_blank" rel="noreferrer">Organato Settings</a>', '')
       .replaceAll('<a href="https://brave.com/search/api/" target="_blank" rel="noreferrer">Brave Search API key</a>', '') : original;
@@ -19,7 +19,7 @@ test('workspace files never parse HTML from strings or load remote resources', (
     const remote = [...source.matchAll(/https?:\/\/[^\s'"`)]+/g)].map((match) => match[0]).filter((url) => url !== 'http://www.w3.org/2000/svg');
     assert.deepEqual(remote, [], `${name} references remote URLs`);
   }
-  const html = read('workspace.html');
+  const html = read('workspace.html') + read('preferences.html');
   assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)/, 'no inline scripts');
   assert.doesNotMatch(html, /\son[a-z]+=/i, 'no inline event handlers');
   assert.doesNotMatch(html, /\sstyle=/i, 'no inline styles');

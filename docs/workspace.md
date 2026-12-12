@@ -141,7 +141,7 @@ The migration records `breezer.workspace.appearance_defaults_version = 2`. It pr
 
 Native behavior requires a compiled Breezer app. `tests/ai/workspace-native.mjs` checks v1 saved choices by default. `BREEZER_TEST_FRESH_PROFILE=1` selects fresh defaults. Its settings checks include font boundaries and rejected mixed patches. Browser fixture and source checks do not prove native compilation, live policy enforcement, or window geometry.
 
-Numbered favorite activation is covered by `tests/ai/workspace-browser.test.mjs` and the native dispatch contracts in `script/check_breezer_workspace.py`. The browser fixture replays the host's cancelable DOM command; it does not send a physical Command-number key through macOS. See [shortcut evidence and native acceptance](evidence/favorite-shortcuts/README.md) for the remaining combined-build gate.
+Numbered favorite activation is covered by `tests/ai/workspace-browser.test.mjs` and the native dispatch contracts in `script/check_breezer_workspace.py`. The browser fixture replays the host's cancelable DOM command; it does not send a physical Command-number key through macOS. See [shortcut evidence and native acceptance](https://github.com/etphli/breezer/blob/v1.3.6/docs/evidence/favorite-shortcuts/README.md) for the remaining combined-build gate.
 
 ## Source layout
 

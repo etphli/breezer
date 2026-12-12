@@ -37,7 +37,7 @@ node tests/ai/browser-page.mjs
 
 The editor browser check asserts capture, hit-layer clicks outside the gutter, trusted insertion, Shift-arrow selection within and across requests, preservation of a user's existing selection, stale handle rejection, secrets, detached/navigated/cross-origin frames, site scoping, a late focus change, cancellation and frame Escape cleanup. CI runs it and uploads the fixture image.
 
-![Synthetic editor after follow-up editing, not Google Docs acceptance](evidence/docs-control/docs-editor-fixture.png)
+![Synthetic editor after follow-up editing, not Google Docs acceptance](https://raw.githubusercontent.com/etphli/breezer/v1.3.6/docs/evidence/docs-control/docs-editor-fixture.png)
 
 `BREEZER_CONTROL_MODULE` can point to a historical browser-tools module, with its matching page-context import beside it, to rerun the same fixture against the old implementation. `BREEZER_TEST_BROWSER` selects a disposable test executable; Playwright creates a temporary profile. Never point this check at the installed Breezer profile.
 

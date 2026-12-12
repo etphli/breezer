@@ -9,7 +9,7 @@ import { DEFAULT_APPEARANCE, WorkspaceStore, normalizeAppearance, validateAppear
 import { THEME_LOOKS } from '../../features/ai/extension/panel-theme.js';
 import { ARTWORK_KEY, LOOK_UNDO_KEY } from '../../features/ai/extension/browser-theme.js';
 
-const html = readFileSync(new URL('../../features/ai/extension/workspace.html', import.meta.url), 'utf8');
+const html = readFileSync(new URL('../../features/ai/extension/preferences.html', import.meta.url), 'utf8');
 const { mountSettings } = await import('../../features/ai/extension/settings.js');
 const settle = async (rounds = 10) => { for (let i = 0; i < rounds; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
 
@@ -50,11 +50,11 @@ async function openSettings({ appearance = {}, local = {} } = {}) {
   return { ...dom, storage, native, bridge: breezerPrivate, calls, swatches, look, status, cancel };
 }
 
-test('the theme picker offers the eight looks in one radio group', async () => {
+test('the theme picker offers all ten looks in one radio group', async () => {
   const page = await openSettings();
   const radios = page.swatches.querySelectorAll('[role="radio"]');
-  assert.equal(radios.length, 8);
-  assert.deepEqual(radios.map((radio) => radio.dataset.value), ['charcoal', 'plum', 'sage', 'umber', 'fathom', 'linen', 'lune', 'vesper'].map((id) => `look:${id}`));
+  assert.equal(radios.length, 10);
+  assert.deepEqual(radios.map((radio) => radio.dataset.value), ['charcoal', 'plum', 'sage', 'umber', 'coast', 'night', 'mist', 'amber', 'dusk-sea', 'fjord'].map((id) => `look:${id}`));
   for (const id of Object.keys(THEME_LOOKS)) {
     assert.equal(page.look(id).getAttribute('aria-checked'), 'false');
     assert.equal(page.look(id).querySelector('.look-preview').dataset.look, id);

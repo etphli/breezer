@@ -42,7 +42,6 @@ jobs:
             assets
             upstream
             /upstream.lock.json
-            docs/evidence/memory-20261102/native-transport-final-*.json
           sparse-checkout-cone-mode: false
       - uses: actions/setup-node@v7.1.0
         with:
@@ -73,8 +72,6 @@ jobs:
             !/advertising/
             !/site/videos/
             !/docs/evidence/*
-            /docs/evidence/memory-20261102/native-transport-final-*.json
-            /docs/evidence/memory-20261102/native-transport-summary.json
       - uses: actions/setup-python@v6
         with:
           python-version-file: upstream/helium-macos/helium-chromium/.python-version

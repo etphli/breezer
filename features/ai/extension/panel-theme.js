@@ -14,20 +14,18 @@ export const THEME_REFRESH_MESSAGE = 'breezer.theme.refresh';
 // page can read it without loading the artwork sanitizer.
 export const ARTWORK_KEY = 'theme.artwork.v1';
 
-// Breezer looks: a native seed colour plus page art drawn in CSS, so they need no
-// extra extension resources and load nothing. The browser frame is painted from
-// the seed through the custom-colour bridge; New Tab, the assistant panel and
-// Command-K mark <html data-look="…"> and draw the rest. Each look keeps the
-// person's colour mode and has its own light and dark variant.
+// The native frame uses the seed. Only New Tab and the picker load landscape art.
 export const THEME_LOOKS = Object.freeze({
   charcoal: Object.freeze({ name: 'Charcoal', seed: '#2e2f33', description: 'Graphite night with a dotted horizon and a few far lights.' }),
   plum: Object.freeze({ name: 'Plum', seed: '#5b3a6e', description: 'Plum twilight over a fine, drifting dot field.' }),
   sage: Object.freeze({ name: 'Sage', seed: '#7b9384', description: 'Muted green behind frosted panes. Glossier with Glass on.' }),
   umber: Object.freeze({ name: 'Umber', seed: '#8a5034', description: 'Warm clay and umber, late in the evening.' }),
-  fathom: Object.freeze({ name: 'Fathom', seed: '#1f3b5a', description: 'Deep water drawn as a sea chart, its depth lines rippling out.' }),
-  linen: Object.freeze({ name: 'Linen', seed: '#d8cbb1', description: 'Ivory cloth with a fine weave, one soft fold and ink-blue type.' }),
-  lune: Object.freeze({ name: 'Lune', seed: '#2b2f3d', description: 'A quiet night and a soft moon, its shadow edge in fine stipple.' }),
-  vesper: Object.freeze({ name: 'Vesper', seed: '#8d3550', description: 'Rose evening light falling through slatted blinds.' }),
+  'coast': Object.freeze({ name: 'Coast', seed: '#365e8c', description: 'A sailboat in the morning sun.', landscape: true }),
+  'night': Object.freeze({ name: 'Night', seed: '#263667', description: 'Moonlight over the water.', landscape: true }),
+  'mist': Object.freeze({ name: 'Mist', seed: '#315f62', description: 'Sea mist between the headlands.', landscape: true }),
+  'amber': Object.freeze({ name: 'Amber', seed: '#a95140', description: 'A warm horizon at sundown.', landscape: true }),
+  'dusk-sea': Object.freeze({ name: 'Dusk sea', seed: '#69679b', description: 'Violet hills in the last light.', landscape: true }),
+  'fjord': Object.freeze({ name: 'Fjord', seed: '#415e73', description: 'Quiet water between blue peaks.', landscape: true }),
 });
 
 // The look a page should draw: the applied record names one and the browser
@@ -50,6 +48,8 @@ export function applyTheme(root, { tone, scheme, look = null }) {
   const custom = /^#[0-9a-f]{6}$/i.test(tone);
   if (look && Object.hasOwn(THEME_LOOKS, look)) root.dataset.look = look;
   else delete root.dataset.look;
+  if (THEME_LOOKS[root.dataset.look]?.landscape) root.dataset.landscape = 'on';
+  else delete root.dataset.landscape;
   root.dataset.tone = custom ? 'custom' : tone;
   if (custom) root.style.setProperty('--custom-seed', tone);
   else root.style.removeProperty('--custom-seed');

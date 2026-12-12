@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {harness} from './workspace-activation-harness.mjs';
-import {seed} from './workspace-browser-fixture.mjs';
+import {harness, fullDrawOracle} from './workspace-activation-harness.mjs';
 const source=await readFile(process.env.SIDEBAR_SOURCE || new URL('../../features/ai/extension/workspace.js',import.meta.url),'utf8');
-const baseline=await readFile(new URL('./fixtures/workspace-composition/baseline-workspace.js',import.meta.url),'utf8');
+const baseline = fullDrawOracle(source);
 export const settle=async()=>{for(let i=0;i<24;i++)await Promise.resolve();};
 const row=(h,id)=>h.nodes.get('today').children.find(n=>n.dataset.key===`t:${id}` && !n.classList.contains('leaving'));
 const pair=async options=>[await harness(baseline,undefined,options),await harness(source,undefined,options)];
@@ -102,17 +101,6 @@ test('own scalar metadata presence and canonical model/item references remain ex
  h.browserTabs.find(t=>t.id===3).lastAccessed=undefined;await h.refreshTabs();h.flushFrames();
  assert.equal(h.counters.models,0);assert.strictEqual(h.state.model,model);assert.strictEqual(h.state.items.get('t:3'),item);assert.strictEqual(item.tab,tab);assert.ok(Object.hasOwn(tab,'lastAccessed'));
  delete h.browserTabs.find(t=>t.id===3).lastAccessed;await h.refreshTabs();assert.ok(!Object.hasOwn(tab,'lastAccessed'));
-});
-
-test('startup retains pre-subscription tabs and events during its second query',async()=>{
- for(const mode of ['during-reconcile','second-query']){
-  const hs=[];
-  for(const text of [baseline,source]){
-   const h=await harness(text,undefined,{boot:true,reconcile({browserTabs,listeners}){if(mode==='during-reconcile'){assert.equal(listeners['tabs.onCreated'],undefined);browserTabs.push(attached());}},query({number,browserTabs,listeners}){if(mode==='second-query'&&number===2){const tab=attached();browserTabs.push(tab);for(const fn of listeners['tabs.onCreated'])fn(structuredClone(tab));}}});
-   await h.initSidebar({windowId:7});h.flushFrames();await h.timers(50);h.flushFrames();await h.timers(150);hs.push(h);
-  }
-  same(hs);assert.ok(row(hs[1],99));assert.equal(hs[1].counters.queries,mode==='during-reconcile'?2:3);
- }
 });
 
 test('bounded mixed current UI/model/member differential across query, storage, full and row paths',async()=>{

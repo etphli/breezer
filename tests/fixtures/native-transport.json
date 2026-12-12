@@ -1,0 +1,62 @@
+{
+  "status": "passed",
+  "runtime": {
+    "path": "/fixture/node",
+    "version": "v22.0.0",
+    "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+  },
+  "otherHostSources": {
+    "claude.mjs": "2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "payloadBytes": 4096,
+  "chunkBytes": 256,
+  "pairedRounds": 2,
+  "baselineProtocolSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+  "candidateProtocolSha256": "4444444444444444444444444444444444444444444444444444444444444444",
+  "results": [
+    {
+      "name": "baseline",
+      "round": 0,
+      "replyMs": 2,
+      "before": {"pid": 1, "node": "v22.0.0", "cpu": {"user": 0, "system": 0}, "memory": {"rss": 10000, "heapTotal": 9000, "heapUsed": 8000, "external": 512, "arrayBuffers": 128}},
+      "after": {"pid": 1, "node": "v22.0.0", "cpu": {"user": 1000, "system": 0}, "memory": {"rss": 10000, "heapTotal": 9000, "heapUsed": 8000, "external": 512, "arrayBuffers": 129}},
+      "usage": {"schema": 1, "captureStartedNs": "10", "captureEndedNs": "11", "processes": [{"pid": 1, "status": "ok", "startAbstime": "5", "executableUuid": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "physicalFootprintBytes": 1048576, "residentBytes": 1048576, "lifetimeMaxPhysicalFootprintBytes": 1048576}]},
+      "retainedArrayBufferBytes": 1,
+      "cpuUserMicros": 1000,
+      "cpuSystemMicros": 0
+    },
+    {
+      "name": "candidate",
+      "round": 0,
+      "replyMs": 4,
+      "before": {"pid": 2, "node": "v22.0.0", "cpu": {"user": 0, "system": 0}, "memory": {"rss": 10000, "heapTotal": 9000, "heapUsed": 8000, "external": 512, "arrayBuffers": 128}},
+      "after": {"pid": 2, "node": "v22.0.0", "cpu": {"user": 2000, "system": 0}, "memory": {"rss": 10000, "heapTotal": 9000, "heapUsed": 8000, "external": 512, "arrayBuffers": 130}},
+      "usage": {"schema": 1, "captureStartedNs": "10", "captureEndedNs": "11", "processes": [{"pid": 2, "status": "ok", "startAbstime": "5", "executableUuid": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "physicalFootprintBytes": 2097152, "residentBytes": 2097152, "lifetimeMaxPhysicalFootprintBytes": 2097152}]},
+      "retainedArrayBufferBytes": 2,
+      "cpuUserMicros": 2000,
+      "cpuSystemMicros": 0
+    },
+    {
+      "name": "candidate",
+      "round": 1,
+      "replyMs": 6,
+      "before": {"pid": 3, "node": "v22.0.0", "cpu": {"user": 0, "system": 0}, "memory": {"rss": 10000, "heapTotal": 9000, "heapUsed": 8000, "external": 512, "arrayBuffers": 128}},
+      "after": {"pid": 3, "node": "v22.0.0", "cpu": {"user": 3000, "system": 0}, "memory": {"rss": 10000, "heapTotal": 9000, "heapUsed": 8000, "external": 512, "arrayBuffers": 131}},
+      "usage": {"schema": 1, "captureStartedNs": "10", "captureEndedNs": "11", "processes": [{"pid": 3, "status": "ok", "startAbstime": "5", "executableUuid": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "physicalFootprintBytes": 3145728, "residentBytes": 3145728, "lifetimeMaxPhysicalFootprintBytes": 3145728}]},
+      "retainedArrayBufferBytes": 3,
+      "cpuUserMicros": 3000,
+      "cpuSystemMicros": 0
+    },
+    {
+      "name": "baseline",
+      "round": 1,
+      "replyMs": 8,
+      "before": {"pid": 4, "node": "v22.0.0", "cpu": {"user": 0, "system": 0}, "memory": {"rss": 10000, "heapTotal": 9000, "heapUsed": 8000, "external": 512, "arrayBuffers": 128}},
+      "after": {"pid": 4, "node": "v22.0.0", "cpu": {"user": 4000, "system": 0}, "memory": {"rss": 10000, "heapTotal": 9000, "heapUsed": 8000, "external": 512, "arrayBuffers": 132}},
+      "usage": {"schema": 1, "captureStartedNs": "10", "captureEndedNs": "11", "processes": [{"pid": 4, "status": "ok", "startAbstime": "5", "executableUuid": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "physicalFootprintBytes": 4194304, "residentBytes": 4194304, "lifetimeMaxPhysicalFootprintBytes": 4194304}]},
+      "retainedArrayBufferBytes": 4,
+      "cpuUserMicros": 4000,
+      "cpuSystemMicros": 0
+    }
+  ]
+}

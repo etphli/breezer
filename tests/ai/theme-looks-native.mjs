@@ -48,19 +48,19 @@ try {
   for (const [id, look] of Object.entries(THEME_LOOKS)) {
     await select(`look:${id}`, look.seed, original.colorMode);
   }
-  const cancel = settings.getByRole('button', { name: 'Cancel Vesper and return to your previous theme' });
+  const cancel = settings.getByRole('button', { name: `Cancel ${Object.values(THEME_LOOKS).at(-1).name} and return to your previous theme` });
   await cancel.click();
   await cancel.waitFor({ state: 'hidden' });
   const restored = await appearance();
   assert.equal(restored.theme, original.theme);
   assert.equal(restored.nativeDefaultTheme, original.nativeDefaultTheme);
   assert.equal(restored.colorMode, original.colorMode);
-  await select('look:lune', THEME_LOOKS.lune.seed, original.colorMode);
+  await select('look:coast', THEME_LOOKS.coast.seed, original.colorMode);
   await settings.locator('#custom-theme-color').fill('#ab3456');
   await settings.locator('#custom-theme-apply').click();
   await settings.waitForFunction(async () => (await chrome.breezerPrivate.getAppearance()).theme === '#ab3456');
   assert.equal((await appearance()).colorMode, original.colorMode);
-  console.log('PASS: all eight packaged Looks, Cancel, and a plain color after a Look preserve the color mode.');
+  console.log('PASS: all packaged Looks, Cancel, and a plain color after a Look preserve the color mode.');
 } finally {
   try { await context?.close(); } finally { await rm(profile, { recursive: true, force: true }); }
 }

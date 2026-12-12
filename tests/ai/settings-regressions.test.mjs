@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createDom, event } from './settings-dom.mjs';
 import { mountOrganato } from '../../features/ai/extension/settings.js';
 
-const html = readFileSync(new URL('../../features/ai/extension/workspace.html', import.meta.url), 'utf8');
+const html = readFileSync(new URL('../../features/ai/extension/preferences.html', import.meta.url), 'utf8');
 
 function fixture() {
   const dom = createDom(html);

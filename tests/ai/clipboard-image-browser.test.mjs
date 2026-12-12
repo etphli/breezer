@@ -1,21 +1,13 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { launch, skip } from './browser-test-utils.mjs';
 
-let chromium;
-try { ({ chromium } = await import(process.env.BREEZER_PLAYWRIGHT_MODULE || 'playwright')); } catch {}
-const executablePath = process.env.BREEZER_TEST_BROWSER || (process.platform === 'darwin'
-  ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-  : undefined);
-const skip = !chromium ? 'Playwright is not installed' : (executablePath && !existsSync(executablePath)
-  ? `No browser at ${executablePath}`
-  : false);
 const limit = 512 * 1024;
 
 test('pasted images use the existing image attachment format in Chromium', { skip }, async t => {
   const source = await readFile(new URL('../../features/ai/extension/clipboard-image.js', import.meta.url));
-  const browser = await chromium.launch({ executablePath, headless: true });
+  const browser = await launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.route('https://clipboard-image.test/**', route => {
