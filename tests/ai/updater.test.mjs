@@ -206,19 +206,39 @@ test('the running worker survives replacement and deletion of its original runti
   const { fileURLToPath } = await import('node:url');
   const fixtureRoot = fileURLToPath(new URL('../../build/', import.meta.url)); await mkdir(fixtureRoot, { recursive: true });
   const root = await mkdtemp(join(fixtureRoot, 'breezer-runtime-lifetime-'));
+  const { spawn } = await import('node:child_process');
+  const { once } = await import('node:events');
+  let worker;
   try {
     const app = join(root, 'runtime-directory'), host = join(root, 'host'), marker = join(root, 'completed');
     await mkdir(app); await mkdir(host);
     const runtime = join(app, 'node'); await copyFile(process.execPath, runtime); await chmod(runtime, 0o700);
-    await writeFile(join(host, 'update-worker.mjs'), `import {writeFile} from 'node:fs/promises';\nprocess.on('disconnect',async()=>{await new Promise(r=>setTimeout(r,250));await writeFile(${JSON.stringify(marker)},'alive');});\nprocess.send({type:'update-worker-ready'});`);
-    await startUpdateWorker(app, manifest, { host, runtime });
+    // Use a test-only pipe as a barrier. The worker can prove liveness only
+    // after the parent has deleted the old runtime and closed its input.
+    await writeFile(join(host, 'update-worker.mjs'), `
+      import { writeFile } from 'node:fs/promises';
+      process.once('disconnect', async () => {
+        let message = '';
+        for await (const chunk of process.stdin) message += chunk;
+        if (message === 'removed') await writeFile(${JSON.stringify(marker)}, 'alive');
+      });
+      process.send({ type: 'update-worker-ready' });
+    `);
+    await startUpdateWorker(app, manifest, {
+      host, runtime,
+      spawnProcess(command, args, options) {
+        worker = spawn(command, args, { ...options, stdio: ['pipe', ...options.stdio.slice(1)] });
+        return worker;
+      },
+    });
+    worker.ref();
     await rename(app, app + '.old'); await mkdir(app); await rm(app + '.old', { recursive: true });
-    const until = Date.now() + 3000;
-    let result;
-    while (Date.now() < until) {
-      try { result = await readFile(marker, 'utf8'); break; } catch {}
-      await new Promise(resolve => setTimeout(resolve, 20));
-    }
-    assert.equal(result, 'alive');
-  } finally { await rm(root, { recursive: true, force: true }); }
+    const exited = once(worker, 'exit', { signal: AbortSignal.timeout(3000) });
+    worker.stdin.end('removed');
+    assert.deepEqual(await exited, [0, null]);
+    assert.equal(await readFile(marker, 'utf8'), 'alive');
+  } finally {
+    if (worker?.exitCode === null) worker.kill();
+    await rm(root, { recursive: true, force: true });
+  }
 });
