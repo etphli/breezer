@@ -21,7 +21,8 @@ class Selection(unittest.TestCase):
     def test_focused_changes_accumulate(self):
         self.assertEqual(affected(['docs/building-windows.md', 'README.md']), set())
         self.assertEqual(affected(['site/index.html', 'docs/website.md']), {'site'})
-        self.assertEqual(affected(['tests/benchmark-shards.test.mjs']), {'benchmark-tests'})
+        self.assertEqual(affected(['tests/benchmark-shards.test.mjs']), {'unit'})
+        self.assertIn('assistant-panel', affected(['features/ai/host/attachments.mjs']))
         self.assertEqual(affected(['tests/windows/build_breezer_test.py', 'site/lib/metrics.js']),
                          {'site', 'windows', 'tooling'})
         self.assertTrue({'unit', 'overlays', 'tooling', 'windows', 'site', 'settings-core', 'onboarding', 'workspace-interactions', 'assistant-panel', 'assistant-chat'}
@@ -56,6 +57,9 @@ class Selection(unittest.TestCase):
             (Path(folder) / 'README.md').write_text('updated\n')
             git('commit', '-qam', 'docs')
             self.assertIn('browsers=[]', plan())
+            self.assertIn('"translation"', plan(CI_FORCE_FULL='true'))
+            head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=folder, text=True).strip()
+            self.assertIn('"translation"', plan(CI_FORCE_FULL='true', CI_INCREMENTAL='1', CI_BASE=head))
             # The documentation commit must not hide an earlier source change.
             self.assertIn('upstream=true', plan(CI_INCREMENTAL='1', CI_BASE=base))
 

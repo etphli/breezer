@@ -78,13 +78,14 @@ jobs:
         env:
           GH_TOKEN: ${{ inputs.suite == 'incremental' && github.token || '' }}
           SUITE: ${{ inputs.suite }}
+          CI_FORCE_FULL: ${{ inputs.capture_evidence || inputs.translation_real_idle }}
         shell: bash
         run: |
           # Query Actions while fetching the two trees. No credentials are
-          # passed to git or to the checked-out planner and its tests.
+          # passed to git or to the checked-out planner.
           if [[ "$SUITE" == incremental ]]; then
             export CI_INCREMENTAL=1
-            if [[ "$GITHUB_REF_TYPE" == branch && "${{ inputs.capture_evidence }}" != true && "${{ inputs.translation_real_idle }}" != true ]]; then
+            if [[ "$GITHUB_REF_TYPE" == branch && "$CI_FORCE_FULL" != true ]]; then
               gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs" \
                 -f branch="$GITHUB_REF_NAME" -f event=workflow_dispatch -f status=success \
                 -f created=">=$(date -u -d '24 hours ago' +%FT%TZ)" \
@@ -100,8 +101,7 @@ jobs:
           if [[ "$SUITE" == incremental ]]; then depth=32; fi
           git fetch -q --no-tags --depth="$depth" --filter=blob:none origin "$GITHUB_SHA"
           git reset --soft FETCH_HEAD
-          git checkout HEAD -- script/ci_changes.py script/benchmark_browsers.mjs \
-            script/summarize_browser_shards.mjs 'tests/benchmark-*.test.mjs'
+          git checkout HEAD -- script/ci_changes.py
           if [[ -n "${lookup:-}" ]] && wait "$lookup" && read -r run sha < "$RUNNER_TEMP/base" &&
              [[ "$run" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]]; then
             export CI_BASE="$sha"

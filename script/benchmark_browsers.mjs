@@ -367,6 +367,18 @@ async function until(label, probe, timeout = 30000, interval = 25) {
   }
   throw new Error(`${label} timed out: ${last?.message || 'condition never became true'}`);
 }
+// Signals are asynchronous. Never start a hosted sample while a previous
+// browser or helper still owns its profile.
+export function waitForBrowserExit(remaining, snapshot = ps, timeout = 2000) {
+  const owned = new Map(remaining);
+  return until('browser exit', () => !snapshot().some(row => owned.get(row.pid) === row.command), timeout);
+}
+// After a failure or interrupt, keep the original diagnosis and continue
+// finalizing the report even if a teardown step also fails.
+export async function cleanupAfterFailure(record, cleanup) {
+  try { await cleanup(); }
+  catch (error) { (record.cleanupErrors ??= []).push(error.stack || String(error)); }
+}
 // Target.closeTarget can return before the tab is gone; under load a later
 // page count could otherwise still include it.
 export async function closeTargetAndWait(cdp, targetId) {
@@ -727,6 +739,7 @@ async function launch(browser, profile, url, output, label, probeExecutable, { i
     cdp?.socket.close();
     windowProbe?.kill();
     await writeFile(join(output, `${label}.browser.log`), Buffer.concat(logs));
+    if (shard && remaining.length) await waitForBrowserExit(remaining);
   };
   try {
     windowProbe = spawn(probeExecutable, [String(proc.pid), ...(initializedProfiles ? ['--activate'] : [])], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -784,7 +797,7 @@ async function launch(browser, profile, url, output, label, probeExecutable, { i
   } catch (error) {
     await instance.captureFailure(error);
     error.launchResult = result;
-    await cleanup();
+    await cleanupAfterFailure(result, cleanup);
     throw error;
   }
 }
@@ -998,11 +1011,18 @@ export async function main(argv = process.argv.slice(2), preparedProbe) {
   report.fixtureUrl = fixtureUrl;
   let active;
   let profile;
+  const closeActive = async () => {
+    try { await active.cleanup(); }
+    finally { active = undefined; }
+  };
+  const cleanUpRemaining = async () => {
+    if (active) await cleanupAfterFailure(report, closeActive);
+    if (profile) await cleanupAfterFailure(report, () => rm(profile, { recursive: true, force: true }));
+  };
   const interrupt = async (signal, code) => {
     report.status = 'interrupted';
     report.error = signal;
-    await active?.cleanup();
-    if (profile) await rm(profile, { recursive: true, force: true });
+    await cleanUpRemaining();
     await save();
     process.exit(code);
   };
@@ -1020,8 +1040,7 @@ export async function main(argv = process.argv.slice(2), preparedProbe) {
         if (options.initializedProfiles) {
           active = await launch(browsers[name], profile, fixtureUrl, options.output, `trial-${trial + 1}-${name}-setup`, probeExecutable, { initializedProfiles: true, setup: true, shard: options.shard });
           report.setups.push(active.result);
-          await active.cleanup();
-          active = undefined;
+          await closeActive();
           if (!options.shard) await sleep(2000);
         }
         for (const state of options.initializedProfiles ? ['initialized', 'reused'] : ['fresh', 'reused']) {
@@ -1036,8 +1055,7 @@ export async function main(argv = process.argv.slice(2), preparedProbe) {
           report.trials.push(active.result);
           if (state !== 'reused') await exercise(active, fixtureUrl, options);
           await save();
-          await active.cleanup();
-          active = undefined;
+          await closeActive();
           if (!options.shard) await sleep(2000);
         }
         await rm(profile, { recursive: true, force: true });
@@ -1055,8 +1073,7 @@ export async function main(argv = process.argv.slice(2), preparedProbe) {
     process.exitCode = 1;
     console.error(error.stack);
   } finally {
-    await active?.cleanup();
-    if (profile) await rm(profile, { recursive: true, force: true });
+    await cleanUpRemaining();
     await new Promise(done => server.close(done));
     process.off('SIGINT', onSigint);
     process.off('SIGTERM', onSigterm);

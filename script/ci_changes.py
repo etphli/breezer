@@ -21,6 +21,9 @@ def affected(paths):
             jobs.update(('windows', 'tooling'))
         elif path.startswith(('features/ai/host/', 'features/ai/windows/')):
             jobs.update(('unit', 'tooling', 'windows', 'overlays'))
+            if path.startswith('features/ai/host/'):
+                # The retry fixture checks the host's provider payload.
+                jobs.add('assistant-panel')
         elif path.startswith('features/ai/extension/'):
             # Packaging and native overlays copy the whole extension. Browser
             # fixtures also share pages, settings, background and theme code.
@@ -28,7 +31,7 @@ def affected(paths):
         elif path.startswith('features/rust-performance/'):
             jobs.update(('unit', 'tooling'))
         elif path.startswith('tests/benchmark-') and path.endswith('.test.mjs'):
-            jobs.add('benchmark-tests')
+            jobs.add('unit')
         elif path.startswith(('tests/ai/', 'tests/sync/')) and path.endswith('.test.mjs'):
             jobs.update(('unit', *BROWSERS))
         else:
@@ -37,6 +40,8 @@ def affected(paths):
 
 
 def selection():
+    if os.getenv('CI_FORCE_FULL') == 'true':
+        return FULL
     base = 'HEAD^1'
     if os.getenv('CI_INCREMENTAL'):
         base = os.getenv('CI_BASE')
@@ -59,13 +64,6 @@ def selection():
 
 def main():
     jobs = selection()
-    if 'benchmark-tests' in jobs and 'unit' not in jobs:
-        # Keep the small dependency-free accounting tests on this runner.
-        files = sorted('tests/' + name for name in os.listdir('tests')
-                       if name.startswith('benchmark-') and name.endswith('.test.mjs'))
-        if not files:
-            raise RuntimeError('Missing benchmark tests')
-        subprocess.run(['node', '--test', *files], check=True)
     browsers = [suite for suite in BROWSERS if suite in jobs]
     print('Selected:', sorted(jobs) or ['no additional suites'])
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
