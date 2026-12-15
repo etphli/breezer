@@ -12,6 +12,9 @@ function options(shard, quick) {
 test('full shards preserve every order, quick shards exercise each app once', () => {
   const orders = quick => [1, 2, 3].flatMap(n => hostedPlan(options(n, quick)).roundOrders);
   assert.deepEqual(orders(false).sort(), comparisonPlan(options(1, false)).roundOrders.sort());
+  const continuous = [1, 2, 3].map(n => hostedPlan({ ...options(n, false), continuous: true }));
+  assert.deepEqual(continuous.flatMap(plan => plan.roundOrders), orders(false));
+  assert.notEqual(continuous[0].protocol, hostedPlan(options(1, false)).protocol);
   assert.deepEqual(orders(true), [['breezer'], ['baselineBreezer'], ['chrome']]);
   assert.throws(() => hostedPlan({ ...options(1, true), trials: 6 }));
   assert.throws(() => hostedPlan({ ...options(1, true), physicalFootprint: true }));

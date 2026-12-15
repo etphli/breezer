@@ -15,6 +15,7 @@ fetch_app() (
   digest="$(awk 'NR == 1 {print $1}' "$image.sha256")"
   [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
   printf '%s  %s\n' "$digest" "$image" | shasum -a 256 -c -
+  printf '%s' "$digest" > "$dir/digest"
   hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$dir/mount" "$image"
   trap 'hdiutil detach "$dir/mount"' EXIT
   ditto "$dir/mount/Breezer.app" "$dir/Breezer.app"
@@ -59,3 +60,6 @@ node --input-type=module - "$work/native-window-probe" --run --initialized-profi
 import { main } from './script/benchmark_browsers.mjs';
 await main(process.argv.slice(3), process.argv[2]);
 JS
+if [[ "$MODE" == full ]]; then
+  printf '{"candidate":"%s","baseline":"%s"}\n' "$(cat "$work/candidate/digest")" "$(cat "$work/baseline/digest")" > "$RUNNER_TEMP/measurement/images.json"
+fi

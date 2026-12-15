@@ -20,6 +20,7 @@ export function combine(reports, mode) {
     assert.equal(options.shard, index + 1);
     assert.equal(Boolean(options.quick), quick);
     const plan = hostedPlan(options);
+    assert.equal(report.protocol, first.protocol);
     assert.equal(report.protocol, plan.protocol + '-newtab-full-load');
     assert.deepEqual(report.roundOrders, plan.roundOrders);
     assert.deepEqual(report.flags, commonFlags);

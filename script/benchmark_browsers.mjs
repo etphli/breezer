@@ -50,7 +50,7 @@ export function hostedPlan(options) {
   const plan = comparisonPlan(options);
   const order = plan.roundOrders[[0, 3, 5][shard - 1]];
   return {
-    protocol: plan.protocol + '-hosted',
+    protocol: plan.protocol + (options.continuous ? '-hosted-v2' : '-hosted'),
     roundOrders: [order, [...order].reverse()],
   };
 }
@@ -671,7 +671,7 @@ function environment() {
     gitStatus: command('/usr/bin/git', ['-C', root, 'status', '--short']),
   };
 }
-async function launch(browser, profile, url, output, label, probeExecutable, { initializedProfiles = false, setup = false } = {}) {
+async function launch(browser, profile, url, output, label, probeExecutable, { initializedProfiles = false, setup = false, shard } = {}) {
   const args = [`--user-data-dir=${profile}`, ...commonFlags, url];
   const started = performance.now();
   const proc = spawn(browser.executable, args, { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
@@ -713,7 +713,7 @@ async function launch(browser, profile, url, output, label, probeExecutable, { i
       remaining.push([pid, originalCommand]);
       try { process.kill(pid, 'SIGTERM'); } catch {}
     }
-    await sleep(500);
+    if (!shard || remaining.length) await sleep(500);
     // Recheck only survivors. A process already gone can never be ours again.
     for (const [pid, originalCommand] of remaining) {
       const row = ps().find(item => item.pid === pid);
@@ -815,7 +815,7 @@ async function exercise(instance, fixtureUrl, options) {
     for (let index = 0; index < options.newTabSamples; index++) {
       instance.operation = { stage: 'new-tab-full-load', requestedUrl: 'chrome://newtab/', index };
       result.newTabFullLoads.push({ index, ...await openFullyLoadedTab(cdp, 'chrome://newtab/') });
-      if (!options.quick) await sleep(300);
+      if (!options.shard) await sleep(300);
     }
   }
   result.newTabs = [];
@@ -956,6 +956,9 @@ export async function main(argv = process.argv.slice(2), preparedProbe) {
   assert.ok(Number.isSafeInteger(options.newTabSamples) && options.newTabSamples >= 0, 'Invalid newTabSamples');
   assert.ok(options.tabs >= 2);
   assert.ok(!options.quick || (options.shard && !argv.includes('--full')), '--quick requires --shard and excludes --full');
+  // Hosted v2 starts the next operation after verified teardown. Local
+  // runs keep their original pacing. Never shorten a scored quiet window.
+  if (options.shard && !options.quick) options.continuous = true;
   const plan = options.shard === undefined ? comparisonPlan(options) : hostedPlan(options);
   options.output = resolve(options.output);
   const browsers = {};
@@ -1009,17 +1012,17 @@ export async function main(argv = process.argv.slice(2), preparedProbe) {
   process.once('SIGTERM', onSigterm);
   try {
     // Do not count window-probe compilation or binary hashing in a browser timing.
-    await sleep(options.quick ? 1000 : 10000);
+    await sleep(options.shard ? 1000 : 10000);
     for (let trial = 0; trial < plan.roundOrders.length; trial++) {
       const order = plan.roundOrders[trial];
       for (const name of order) {
         profile = await mkdtemp(join(tmpdir(), `breezer-benchmark-${name}-`));
         if (options.initializedProfiles) {
-          active = await launch(browsers[name], profile, fixtureUrl, options.output, `trial-${trial + 1}-${name}-setup`, probeExecutable, { initializedProfiles: true, setup: true });
+          active = await launch(browsers[name], profile, fixtureUrl, options.output, `trial-${trial + 1}-${name}-setup`, probeExecutable, { initializedProfiles: true, setup: true, shard: options.shard });
           report.setups.push(active.result);
           await active.cleanup();
           active = undefined;
-          if (!options.quick) await sleep(2000);
+          if (!options.shard) await sleep(2000);
         }
         for (const state of options.initializedProfiles ? ['initialized', 'reused'] : ['fresh', 'reused']) {
           await rm(join(profile, 'DevToolsActivePort'), { force: true });
@@ -1035,7 +1038,7 @@ export async function main(argv = process.argv.slice(2), preparedProbe) {
           await save();
           await active.cleanup();
           active = undefined;
-          if (!options.quick) await sleep(2000);
+          if (!options.shard) await sleep(2000);
         }
         await rm(profile, { recursive: true, force: true });
         profile = undefined;
