@@ -110,7 +110,8 @@ test('a title truncated inside an emoji stays well-formed and existing lone surr
   assert.doesNotThrow(() => JSON.parse(serializeSyncModel(recordWorkspaceChanges(emptySyncModel(), {}, projected, 'client_alpha'))));
 });
 
-test('a policy-blocked appearance change does not wake the worker in a loop', async () => {
+test('a policy-blocked appearance change does not wake the worker in a loop', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { locks: { request: async (_n, fn) => fn() } } });
   let pref = serializeSyncModel(recordWorkspaceChanges(emptySyncModel(), {}, { 'appearance/theme': { appearance: 'rose' } }, 'client_other'));
   const saved = { [STORE_KEY]: defaultStore() };
@@ -131,8 +132,13 @@ test('a policy-blocked appearance change does not wake the worker in a loop', as
     },
   };
   const handle = installWorkspaceSync(api);
-  await new Promise(resolve => setTimeout(resolve, 2000));
-  handle.dispose();
+  t.after(() => handle.dispose());
+  // Drain async storage and native callbacks between timer ticks so that a
+  // self-scheduled cycle still has time to run within the observation window.
+  for (let elapsed = 0; elapsed < 2000; elapsed += 25) {
+    t.mock.timers.tick(25);
+    await new Promise(resolve => setImmediate(resolve));
+  }
   assert.equal(saved['workspace.sync.state.v1']?.phase, 'appearanceBlocked');
   assert.equal(saved[APPEARANCE_REV_KEY], undefined, 'a failed appearance change is not announced');
   assert.ok(reads <= 2, `expected the worker to settle, saw ${reads} cycles`);

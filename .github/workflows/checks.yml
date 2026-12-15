@@ -1,4 +1,5 @@
 name: Breezer source and tests
+run-name: ${{ inputs.suite && format('Breezer {0} · {1}', inputs.suite, github.ref_name) || github.event.pull_request.title || github.event.head_commit.message }}
 
 on:
   push:
@@ -6,6 +7,22 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      suite:
+        description: 'Full CI, changes since full CI, the last commit, or hosted benchmarks'
+        type: choice
+        options: [full, incremental, last-commit, benchmark-source, benchmark-quick, benchmark-full, benchmark-repeat]
+        default: full
+      native_run:
+        description: 'For benchmark-repeat only, the successful benchmark-full run ID to reuse'
+        type: string
+      candidate:
+        description: 'Native benchmark candidate release tag'
+        type: string
+        default: v1.4.0
+      baseline:
+        description: 'Benchmark baseline release tag'
+        type: string
+        default: v1.3.7
       capture_evidence:
         description: 'Capture browser screenshots for visual review'
         type: boolean
@@ -27,7 +44,74 @@ env:
   PYTHONDONTWRITEBYTECODE: '1'
 
 jobs:
+  benchmarks:
+    if: startsWith(inputs.suite, 'benchmark-')
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/benchmarks.yml
+    with:
+      mode: ${{ inputs.suite == 'benchmark-repeat' && 'repeat' || inputs.suite == 'benchmark-full' && 'full' || inputs.suite == 'benchmark-quick' && 'quick' || 'source' }}
+      native_run: ${{ inputs.native_run }}
+      candidate: ${{ inputs.candidate }}
+      baseline: ${{ inputs.baseline }}
+
+  changes:
+    name: Select affected checks
+    if: github.event_name == 'pull_request' || inputs.suite == 'last-commit' || inputs.suite == 'incremental'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      unit: ${{ steps.plan.outputs.unit }}
+      upstream: ${{ steps.plan.outputs.upstream }}
+      tooling: ${{ steps.plan.outputs.tooling }}
+      native: ${{ steps.plan.outputs.native }}
+      windows: ${{ steps.plan.outputs.windows }}
+      overlays: ${{ steps.plan.outputs.overlays }}
+      browsers: ${{ steps.plan.outputs.browsers }}
+    steps:
+      - id: plan
+        name: Check affected files in the public merge tree
+        env:
+          GH_TOKEN: ${{ inputs.suite == 'incremental' && github.token || '' }}
+          SUITE: ${{ inputs.suite }}
+          CI_FORCE_FULL: ${{ inputs.capture_evidence || inputs.translation_real_idle }}
+        shell: bash
+        run: |
+          # Query Actions while fetching the two trees. No credentials are
+          # passed to git or to the checked-out planner.
+          if [[ "$SUITE" == incremental ]]; then
+            export CI_INCREMENTAL=1
+            if [[ "$GITHUB_REF_TYPE" == branch && "$CI_FORCE_FULL" != true ]]; then
+              gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs" \
+                -f branch="$GITHUB_REF_NAME" -f event=workflow_dispatch -f status=success \
+                -f created=">=$(date -u -d '24 hours ago' +%FT%TZ)" \
+                --jq 'first(.workflow_runs[] | select(.head_repository.full_name == env.GITHUB_REPOSITORY
+                  and .display_title == ("Breezer full · " + env.GITHUB_REF_NAME)) | [.id,.head_sha] | @tsv)' > "$RUNNER_TEMP/base" &
+              lookup=$!
+            fi
+          fi
+          unset GH_TOKEN
+          git init -q
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          depth=2
+          if [[ "$SUITE" == incremental ]]; then depth=32; fi
+          git fetch -q --no-tags --depth="$depth" --filter=blob:none origin "$GITHUB_SHA"
+          git reset --soft FETCH_HEAD
+          git checkout HEAD -- script/ci_changes.py
+          if [[ -n "${lookup:-}" ]] && wait "$lookup" && read -r run sha < "$RUNNER_TEMP/base" &&
+             [[ "$run" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            export CI_BASE="$sha"
+            echo "Comparing with [full CI]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+          python3 script/ci_changes.py
+
   unit:
+    needs: changes
+    if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.unit != 'false' }}
     name: JavaScript unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -46,6 +130,25 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
+      - run: node tests/run-node-tests.mjs unit-js
+
+  rust:
+    needs: changes
+    if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.unit != 'false' }}
+    name: Rust compiler and native host handoff
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            features/ai/host
+            features/rust-performance
+            tests/ai
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
       - name: Check Rust host handoff and raw compiler
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/breezer-rust
@@ -55,10 +158,12 @@ jobs:
           cargo +1.97.0 test --locked --manifest-path features/rust-performance/raw-compiler/Cargo.toml
           cargo +1.97.0 build --locked --manifest-path features/rust-performance/Cargo.toml --features local-host
           printf 'BREEZER_RUST_HOST_TEST_BINARY=%s/debug/breezer-local-host\n' "$CARGO_TARGET_DIR" >> "$GITHUB_ENV"
-      - run: node tests/run-node-tests.mjs unit
+      - run: node --test tests/ai/rust-native-handoff.test.mjs
 
-  upstream-and-tooling:
-    name: Upstream, packaging, and tooling
+  upstream:
+    needs: changes
+    if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.upstream != 'false' }}
+    name: Verify upstream history and inherited tests
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -68,21 +173,43 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
+            /upstream/
+            /upstream.lock.json
+            /script/
+            /docs/upstream-originals/
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: upstream/helium-macos/helium-chromium/.python-version
+      - name: Verify complete upstream import and run inherited tests
+        run: |
+          python script/verify_upstream.py
+          python -m pip install -r upstream/helium-macos/helium-chromium/.requirements.txt
+          python script/check_helium.py
+
+  tooling:
+    needs: changes
+    if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.tooling != 'false' }}
+    name: Packaging and tooling
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
             /*
             !/advertising/
             !/site/videos/
             !/docs/evidence/*
       - uses: actions/setup-python@v6
         with:
-          python-version-file: upstream/helium-macos/helium-chromium/.python-version
+          python-version: '3.12'
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Verify complete upstream import and run inherited tests
-        run: |
-          python script/verify_upstream.py
-          python -m pip install -r upstream/helium-macos/helium-chromium/.requirements.txt
-          python script/check_helium.py
+          node-version: '24'
+      - name: Install pinned branding dependency
+        run: python -m pip install "$(sed -n '/^pillow==/p' upstream/helium-macos/helium-chromium/.requirements.txt)"
       - name: Check build script syntax
         run: |
           bash -n script/build_and_run.sh
@@ -90,24 +217,36 @@ jobs:
           python -m compileall -q script features tests
       - name: Verify build and packaging
         run: |
-          python script/check_breezer_build_profile.py
-          python script/check_ai_packaging.py
-          python script/check_breezer_installer.py
-          python script/check_breezer_preparation.py
-          python script/check_breezer_release.py
-          python tests/update_queue_test.py
-          python tests/build_tooling_test.py
-          python tests/ai_resources_test.py
-          python tests/memory_package_test.py
+          # Each check owns its temporary fixtures. Start the slowest first.
+          printf '%s\n' \
+            tests/update_queue_test.py \
+            script/check_breezer_preparation.py \
+            tests/build_tooling_test.py \
+            script/check_breezer_build_profile.py \
+            script/check_ai_packaging.py \
+            script/check_breezer_installer.py \
+            script/check_breezer_release.py \
+            tests/ai_resources_test.py \
+            tests/memory_package_test.py \
+          | xargs -P 4 -n 1 bash -c '
+            log="$RUNNER_TEMP/${1##*/}.log"
+            status=0
+            python "$1" > "$log" 2>&1 || status=$?
+            printf "\n%s (exit %s)\n%s\n" "$1" "$status" "$(cat "$log")"
+            exit "$status"
+          ' _
           python -m unittest discover -s tests/ai -p '*_test.py'
       - name: Verify filter source overlays and benchmark reporting
         run: |
           python tests/filter-source-overlays/fixtures/main-port-20261115/prepare.py --check
+          python tests/ci_changes_test.py
           python tests/filter_source_overlays_test.py
           python tests/apply_breezer_filter_lists_test.py
           python tests/native_transport_summary_test.py
 
   chromium-overlays:
+    needs: changes
+    if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.overlays != 'false' }}
     name: Pinned Chromium source overlays
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -150,10 +289,16 @@ jobs:
             test -f "$download/grit.py"
             mv "$download" "$grit"
           fi
-          python script/check_branding.py "$grit" --native
-          python script/check_ai_overlay.py
-          python script/check_breezer_omnibox.py
+          # The shared Chromium download cache uses atomic file replacement.
+          # Each check applies its changes in a separate temporary tree.
+          python script/check_branding.py "$grit" --native &
+          branding=$!
+          python script/check_breezer_omnibox.py &
+          omnibox=$!
+          python script/check_ai_overlay.py &
+          overlay=$!
           python script/check_breezer_workspace.py
+          wait "$overlay"
           BREEZER_WORKSPACE_PRISTINE="$(PYTHONPATH=script python -c 'import check_ai_overlay; print(check_ai_overlay.CACHE)')" \
             python tests/workspace_native_test.py
           python script/check_breezer_sync.py --reuse-cache
@@ -164,8 +309,12 @@ jobs:
           python tests/passwords_overlay_regressions_test.py
           python tests/mac_hover_card_default_test.py
           python tests/code_sign_clones_test.py
+          wait "$branding"
+          wait "$omnibox"
 
   native-fixtures:
+    needs: changes
+    if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.native != 'false' }}
     name: Compiled native fixtures
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -179,14 +328,21 @@ jobs:
             !/advertising/
             !/site/videos/
             !/docs/evidence/
-      - name: Verify saved-frame build preparation
-        run: python3 script/check_breezer_frame_budget.py --fixture-source tests/fixtures/frame-budget/base --work-dir build/frame-budget-fixture-check
-      - name: Verify native scrollbar scheduling and failure controls
+      - name: Verify saved-frame preparation, scrollbars and failure controls
         run: |
-          python3 script/check_breezer_hidden_scrollbar.py --failure-controls
-          python3 script/check_breezer_hidden_scrollbar_prestart.py
+          python3 script/check_breezer_frame_budget.py --fixture-source tests/fixtures/frame-budget/base --work-dir build/frame-budget-fixture-check &
+          frame=$!
+          python3 script/check_breezer_hidden_scrollbar_prestart.py &
+          prestart=$!
+          status=0
+          python3 script/check_breezer_hidden_scrollbar.py --failure-controls || status=1
+          wait "$frame" || status=1
+          wait "$prestart" || status=1
+          exit "$status"
 
   windows-tooling:
+    needs: changes
+    if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.windows != 'false' }}
     name: Windows packaging and WSL build supervisor
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -204,45 +360,74 @@ jobs:
         with:
           python-version: '3.12'
       - name: Verify Windows packaging, cleanup, and recovery
+        shell: bash
         run: |
           command -v ninja
+          # The process lifetime tests and PowerShell counter do not use Pillow.
+          python tests/windows/unattended_build_test.py &
+          build=$!
+          python tests/windows/unattended_cleanup_test.py &
+          cleanup=$!
+          pwsh -NoProfile -File tests/windows/build-progress.test.ps1 -OutputDirectory "$RUNNER_TEMP" &
+          counter=$!
           python -m pip install "$(sed -n '/^pillow==/p' upstream/helium-macos/helium-chromium/.requirements.txt)"
-          for test in tests/windows/*_test.py; do
-            python "$test" -v
-          done
-          python tests/windows_import_test.py
-      - name: Verify the PowerShell build counter
-        shell: pwsh
-        run: ./tests/windows/build-progress.test.ps1 -OutputDirectory $env:RUNNER_TEMP
+          status=0
+          printf '%s\n' tests/windows/*_test.py tests/windows_import_test.py |
+            grep -vE '/unattended_(build|cleanup)_test.py$' |
+            xargs -P 4 -n 1 python || status=1
+          wait "$build" || status=1
+          wait "$cleanup" || status=1
+          wait "$counter" || status=1
+          exit "$status"
 
   browser-tests:
+    needs: changes
+    if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.browsers != '[]' }}
     name: Browser tests (${{ matrix.suite }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
-        suite: [assistant, workspace, settings, pages-and-whats-new, translation]
+        suite: ${{ fromJSON(needs.changes.outputs.browsers || '["assistant-panel","assistant-chat","workspace-core","workspace-interactions","settings-core","onboarding","new-tab","layout-and-whats-new","translation","site"]') }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/docs/evidence/
-            ${{ matrix.suite != 'translation' && '!/advertising/' || '' }}
-            ${{ matrix.suite != 'translation' && '!/site/videos/' || '' }}
+      - name: Select preinstalled Node 24
+        id: runtime
+        run: |
+          for node in "$RUNNER_TOOL_CACHE"/node/24.*/x64/bin/node; do
+            if [[ -x "$node" ]]; then
+              dirname "$node" >> "$GITHUB_PATH"
+              echo 'ready=true' >> "$GITHUB_OUTPUT"
+            fi
+          done
       - uses: actions/setup-node@v7.1.0
+        if: steps.runtime.outputs.ready != 'true'
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version: '24'
+      - name: Restore locked Playwright browsers
+        id: playwright
+        uses: actions/cache/restore@v5
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            tests/ai/node_modules
+          key: playwright-node24-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.suite == 'translation' && 'full' || 'shell' }}-${{ hashFiles('tests/ai/package*.json') }}
       - name: Install and verify browser fixture dependencies
         working-directory: tests/ai
         env:
           BROWSER_INSTALL_OPTION: ${{ matrix.suite != 'translation' && '--only-shell' || '' }}
         run: |
-          npm ci --ignore-scripts
-          npx playwright install chromium ${BROWSER_INSTALL_OPTION:+"$BROWSER_INSTALL_OPTION"}
+          # Verify imports on every runner so missing packages cannot turn
+          # real tests into skips. A cache hit already passed the launch probe.
+          if [[ "${{ steps.playwright.outputs.cache-hit }}" == true ]]; then
+            node --input-type=module -e "import { chromium } from 'playwright'; import 'pngjs'"
+            exit 0
+          fi
+          npm ci --ignore-scripts --no-audit --no-fund
+          node_modules/.bin/playwright install chromium ${BROWSER_INSTALL_OPTION:+"$BROWSER_INSTALL_OPTION"}
           if ! node --input-type=module <<'JS'
           import { chromium } from 'playwright';
           import 'pngjs';
@@ -252,29 +437,39 @@ jobs:
           }
           JS
           then
-            npx playwright install-deps chromium
+            node_modules/.bin/playwright install --with-deps chromium ${BROWSER_INSTALL_OPTION:+"$BROWSER_INSTALL_OPTION"}
+            node --input-type=module -e "import { chromium } from 'playwright'; import 'pngjs'; await (await chromium.launch()).close()"
           fi
+      - name: Save the shared browser download once per variant
+        if: steps.playwright.outputs.cache-hit != 'true' && (matrix.suite == 'assistant-panel' || matrix.suite == 'translation' || matrix.suite == 'site' && needs.changes.outputs.browsers == '["site"]')
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/.cache/ms-playwright
+            tests/ai/node_modules
+          key: ${{ steps.playwright.outputs.cache-primary-key }}
       - name: Run browser fixtures
+        if: matrix.suite != 'site'
         env:
           BREEZER_TEST_SUITE: ${{ matrix.suite }}
           BREEZER_TEST_EVIDENCE: ${{ inputs.capture_evidence && '1' || '' }}
           BREEZER_AI_EVIDENCE: ${{ runner.temp }}/breezer-ai-evidence
-          BREEZER_PASSKEY_EVIDENCE: ${{ runner.temp }}/breezer-passkey-evidence
           BREEZER_TRANSLATION_REAL_IDLE: ${{ inputs.translation_real_idle && '1' || '' }}
+          BREEZER_PASSKEY_EVIDENCE: ${{ runner.temp }}/breezer-passkey-evidence
         run: node tests/run-node-tests.mjs "$BREEZER_TEST_SUITE"
       - name: Verify Login Enter in stock Chromium
-        if: matrix.suite == 'settings'
+        if: matrix.suite == 'settings-core'
         run: node tests/passwords/enter-browser.mjs --baseline
       - name: Verify website and dashboard
-        if: ${{ !cancelled() && matrix.suite == 'translation' }}
+        if: matrix.suite == 'site'
         env:
           BREEZER_SITE_EVIDENCE: ${{ runner.temp }}/breezer-site-evidence
         run: |
-          npm ci --ignore-scripts --prefix site
+          npm ci --ignore-scripts --no-audit --no-fund --prefix site
           npm test --prefix site
       - name: Upload verification screenshots
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && (inputs.capture_evidence || failure() || matrix.suite == 'site' || matrix.suite == 'settings-core') }}
+        uses: actions/upload-artifact@v7
         with:
           name: browser-verification-${{ matrix.suite }}
           path: |

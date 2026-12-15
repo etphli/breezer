@@ -3,6 +3,28 @@ import assert from 'node:assert/strict';
 import { accountPageTargets, aggregateTrials, captureFailureState, commonFlags, comparisonPlan, cpuTimeCentiseconds, nativeForegroundReady, observedCpuWindow, nativeCpuWindow, pageReady, parseProcessLoad, parseProcesses, processRole, processTree, summarize } from '../script/benchmark_browsers.mjs';
 import * as benchmark from '../script/benchmark_browsers.mjs';
 
+test('hosted cleanup waits for surviving browser processes but ignores reused PIDs', async () => {
+  const remaining = [[20, '/Browser'], [21, '/Browser Helper']];
+  const snapshots = [
+    [{ pid: 20, command: '/Browser' }, { pid: 21, command: '/Browser Helper' }],
+    [{ pid: 21, command: '/Browser Helper' }],
+    [{ pid: 21, command: '/Other' }],
+  ];
+  await benchmark.waitForBrowserExit(remaining, () => snapshots.shift());
+  assert.equal(snapshots.length, 0);
+  await assert.rejects(benchmark.waitForBrowserExit(remaining, () => [{ pid: 20, command: '/Browser' }], 30),
+    /browser exit timed out/);
+});
+
+test('secondary cleanup failures preserve the original diagnosis and allow finalization', async () => {
+  const report = { status: 'failed', error: 'initial launch failed' };
+  await benchmark.cleanupAfterFailure(report, async () => { throw new Error('browser exit timed out'); });
+  await benchmark.cleanupAfterFailure(report, () => { throw new Error('profile in use'); });
+  assert.equal(report.error, 'initial launch failed');
+  assert.match(report.cleanupErrors[0], /browser exit timed out/);
+  assert.match(report.cleanupErrors[1], /profile in use/);
+});
+
 test('footprint instrumentation has its own initialized protocol and preserves balanced orders', () => {
   assert.throws(() => comparisonPlan({ trials: 6, physicalFootprint: true }), /initialized-profiles/);
   const two = comparisonPlan({ trials: 6, initializedProfiles: true, physicalFootprint: true });

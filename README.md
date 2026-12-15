@@ -42,7 +42,17 @@ python3.10 -m venv .venv
 .venv/bin/python script/check_helium.py
 ```
 
-GitHub Actions runs the complete suite on Linux. One inherited test assumes Linux's `/bin/false` path, which is `/usr/bin/false` on this Mac. The test is preserved without skips or edits.
+GitHub Actions runs the full Linux suite on pushes to main and on a manual `full` run. Pull requests compare the merge tree to its first parent and run affected checks. Shared inputs, unknown paths and missing diffs run everything. Select `last-commit` in **Breezer source and tests** to check just the most recent commit on a branch.
+
+For repeated checks on a feature branch, use `incremental`. It checks all changes since the latest successful manual `full` run on this branch in the past 24 hours. An unchanged commit reuses that result. If the reference is missing, outside the fetched history or no longer an ancestor, the workflow runs every suite. Requesting screenshots or the real translation idle deadline also forces a full run.
+
+```sh
+gh workflow run checks.yml --ref "$(git branch --show-current)" -f suite=incremental
+```
+
+Run [hosted benchmarks](docs/browser-benchmark.md#run-on-github-actions) to keep working while GitHub measures the branch and released browsers.
+
+The inherited tests run on Linux. One inherited test assumes Linux's `/bin/false` path, which is `/usr/bin/false` on this Mac. The test is preserved without skips or edits.
 
 Run Breezer's JavaScript unit and browser fixture suites separately:
 
@@ -53,7 +63,7 @@ npm ci --ignore-scripts --prefix tests/ai
 node tests/run-node-tests.mjs workspace
 ```
 
-Choose `assistant`, `workspace`, `settings`, `pages`, `whats-new`, or `translation` for the browser suite. Use `pages-and-whats-new` to run those two suites with one setup, as CI does. Add `--list` to see its files. Set `BREEZER_TEST_TIMINGS=/tmp/suite.jsonl` to record per-file durations. Evidence screenshots are optional: set `BREEZER_TEST_EVIDENCE=1`, or select `capture_evidence` in the workflow dispatch. Screenshots used by pixel assertions always run. The workflow's manual dispatch can also run the translation fixture across Chromium's real worker idle deadline.
+Choose `assistant`, `workspace`, `settings`, `pages`, `whats-new`, or `translation` for the browser suite. Use `pages-and-whats-new` to run those two suites together. CI distributes the larger suites across separate runners. Add `--list` to see its files. Set `BREEZER_TEST_TIMINGS=/tmp/suite.jsonl` to record per-file durations. Evidence screenshots are optional: set `BREEZER_TEST_EVIDENCE=1`, or select `capture_evidence` in the workflow dispatch. Screenshots used by pixel assertions always run. The workflow's manual dispatch can also run the translation fixture across Chromium's real worker idle deadline.
 
 Compiled Breezer browser tests and tests with live providers or signed packages need the corresponding build or test environment.
 

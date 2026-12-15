@@ -45,28 +45,28 @@ test('download page offers Windows only when a verified Windows build is publish
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   const origin = `http://127.0.0.1:${server.address().port}`;
   const executablePath = process.env.BREEZER_TEST_BROWSER || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : undefined);
-  const browser = await chromium.launch({ executablePath, headless: true });
-
-  const open = async ({ userAgent, release, list = [release], path = '/download', status = 200, viewport = { width: 1440, height: 1050 } }) => {
-    const context = await browser.newContext({ userAgent, viewport, reducedMotion: 'reduce' });
-    const page = await context.newPage();
-    const errors = []; page.on('pageerror', error => errors.push(error.message));
-    let calls = 0;
-    await page.route('https://api.github.com/**', route => {
-      calls++;
-      const body = route.request().url().includes('/releases?') ? list : release;
-      route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status === 200 ? body : { message: 'API rate limit exceeded' }) });
-    });
-    const done = page.waitForResponse(r => r.url().startsWith('https://api.github.com/'));
-    await page.goto(`${origin}${path}`);
-    await done;
-    await page.waitForTimeout(100);
-    return { page, context, errors, calls: () => calls };
-  };
+  let browser;
   const visible = (page, selector) => page.locator(selector).isVisible();
   const macHref = page => page.locator('[data-download]').getAttribute('href');
 
   try {
+    browser = await chromium.launch({ executablePath, headless: true });
+    const open = async ({ userAgent, release, list = [release], path = '/download', status = 200, viewport = { width: 1440, height: 1050 } }) => {
+      const context = await browser.newContext({ userAgent, viewport, reducedMotion: 'reduce' });
+      const page = await context.newPage();
+      const errors = []; page.on('pageerror', error => errors.push(error.message));
+      let calls = 0;
+      await page.route('https://api.github.com/**', route => {
+        calls++;
+        const body = route.request().url().includes('/releases?') ? list : release;
+        route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status === 200 ? body : { message: 'API rate limit exceeded' }) });
+      });
+      const done = page.waitForResponse(r => r.url().startsWith('https://api.github.com/'));
+      await page.goto(`${origin}${path}`);
+      await done;
+      await page.waitForTimeout(100);
+      return { page, context, errors, calls: () => calls };
+    };
     const staticPage = await browser.newPage({ javaScriptEnabled: false });
     await staticPage.goto(`${origin}/download`);
     const originalMacHref = await macHref(staticPage);
@@ -177,5 +177,9 @@ test('download page offers Windows only when a verified Windows build is publish
       assert.doesNotMatch(await s.page.locator('#home-platforms').innerText(), /Windows/);
       await s.context.close();
     }
-  } finally { await browser.close(); await new Promise(done => server.close(done)); }
+  } finally {
+    try { await browser?.close(); } finally {
+      await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
+    }
+  }
 });

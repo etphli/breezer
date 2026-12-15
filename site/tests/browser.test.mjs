@@ -33,19 +33,20 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = `http://127.0.0.1:${server.address().port}`;
   const executablePath = process.env.BREEZER_TEST_BROWSER || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : undefined);
-  const browser = await chromium.launch({ executablePath, headless: true });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1050 } });
-  await page.addInitScript(() => {
-    const stroke = CanvasRenderingContext2D.prototype.stroke;
-    CanvasRenderingContext2D.prototype.stroke = function (...args) {
-      if (this.canvas.classList.contains('wind')) {
-        window.windChannels = this.strokeStyle.match(/^rgba?\(\s*\d+,\s*\d+,\s*\d+/)?.[0];
-      }
-      return stroke.apply(this, args);
-    };
-  });
-  const errors = []; page.on('pageerror', error => errors.push(error.message));
+  let browser;
   try {
+    browser = await chromium.launch({ executablePath, headless: true });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1050 } });
+    await page.addInitScript(() => {
+      const stroke = CanvasRenderingContext2D.prototype.stroke;
+      CanvasRenderingContext2D.prototype.stroke = function (...args) {
+        if (this.canvas.classList.contains('wind')) {
+          window.windChannels = this.strokeStyle.match(/^rgba?\(\s*\d+,\s*\d+,\s*\d+/)?.[0];
+        }
+        return stroke.apply(this, args);
+      };
+    });
+    const errors = []; page.on('pageerror', error => errors.push(error.message));
     const version = '1.3.99';
     const tag = `v${version}`;
     const filename = `Breezer-${tag}-arm64.dmg`;
@@ -147,5 +148,9 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
     await page.waitForFunction(() => window.saved['breezer.usage.enabled'] === false); assert.equal(await control.isChecked(), false);
     await page.keyboard.press('Space'); await page.waitForFunction(() => window.saved['breezer.usage.enabled'] === true);
     assert.deepEqual(errors, []);
-  } finally { await browser.close(); await new Promise(resolve => server.close(resolve)); }
+  } finally {
+    try { await browser?.close(); } finally {
+      await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
+    }
+  }
 });

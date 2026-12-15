@@ -1,5 +1,51 @@
 # Installed browser benchmark
 
+## Run on GitHub Actions
+
+From a pushed branch, run one command and keep working. The command returns the run URL. It starts no local browser, build or installation.
+
+```sh
+gh workflow run checks.yml --ref "$(git branch --show-current)" -f suite=benchmark-source
+```
+
+Choose the scope with `-f suite=…` in the command above. Each mode includes the source benchmarks.
+
+| Suite | What it measures |
+| --- | --- |
+| `benchmark-source` | Two Linux jobs compare the branch with the baseline tag for New Tab, regular and pinned 500-tab sidebars and the native messaging protocol. They also measure the branch’s workspace model, sidebar events and settings. |
+| `benchmark-quick` | Also runs one initialized and one reused launch per app on separate hosted Macs, with three full-load tab opens per app, two repetitions, two seconds to settle and three memory samples. Use it to catch breakage. Machine differences and low sample counts rule out browser rankings or tail claims. |
+| `benchmark-full` | Also runs all six browser orders across three Macs. Each Mac runs one order and its reverse serially. Each app gets six pairs of launches, 240 full-load tab opens, three repetitions, five-second settling and five memory samples. |
+| `benchmark-repeat` | Reruns the complete source workload and revalidates a previous full run’s native observations. The summary links the original run. It does not relaunch the native browsers. |
+
+For example, to compare two published Apple Silicon builds with the runner’s Chrome, run the following command.
+
+```sh
+gh workflow run checks.yml --ref "$(git branch --show-current)" \
+  -f suite=benchmark-full -f candidate=v1.4.0 -f baseline=v1.3.7
+```
+
+The tags above are the defaults. The native jobs verify the DMG checksum, signature, bundle identity and version before running disposable copies. Only the Linux jobs exercise branch source. A native change needs a built app. Use the local instructions below for an unpublished candidate or a physical-footprint run.
+
+For later source changes, pass the numeric run ID from a successful `benchmark-full` URL on the same branch. Use it while the original artifacts are available. Replace `RUN_ID` with that number.
+
+```sh
+gh workflow run checks.yml --ref "$(git branch --show-current)" \
+  -f suite=benchmark-repeat -f native_run=RUN_ID
+```
+
+Use the same candidate and baseline tags. The workflow checks the original run, native harness code, release DMG hashes, browser versions, launch order and coverage. A mismatch or missing artifact fails the repeat. Run `benchmark-full` for new native observations, including a newer runner Chrome, or after changing the native harness.
+
+Open the run summary for native results and download the artifacts within seven days. The two `source-*` artifacts contain JSON measurements and screenshots. The `mac-1`, `mac-2` and `mac-3` artifacts retain raw observations and logs, including partial results on failure. A complete run produces `browser-summary/summary.json`. It includes each host’s measurements so you can inspect variation. Compare within a hosted run and keep local results separate. Hosted full runs marked `hosted-v2` and smoke runs start the next sample after teardown without extra pauses between launches or tab opens. Both preserve foreground checks and the 500 ms network quiet window. Keep older paced observations separate.
+
+To validate the reports again, download into a new directory and select the same mode (`quick` or `full`).
+
+```sh
+gh run download "$RUN_ID" --pattern 'mac-*' --dir "build/run-$RUN_ID"
+node script/summarize_browser_shards.mjs "build/run-$RUN_ID" full
+```
+
+## Run locally
+
 `script/benchmark_browsers.mjs` compares installed native macOS app bundles. It launches each executable directly with a temporary profile, connects through the Chrome DevTools Protocol, and preserves existing user browser processes and profiles. It needs Node 22 or later and Xcode command line tools. It has no npm dependencies.
 
 The default local check runs two rounds in opposite orders, with two repetitions, two seconds to settle and three memory samples. Three-way comparisons still use six rounds to balance launch order. For release comparisons pass `--full` or the explicit counts below. Keep sample counts and settling times identical across compared reports. Short runs are for smoke testing and cannot establish tail latency.
