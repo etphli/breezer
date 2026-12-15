@@ -924,7 +924,15 @@ export function benchmarkDefaults(argv) {
   };
 }
 
-export async function main(argv = process.argv.slice(2)) {
+export async function compileWindowProbe(directory) {
+  const probeSource = join(directory, 'native-window-probe.swift');
+  const probeExecutable = join(directory, 'native-window-probe');
+  await writeFile(probeSource, windowProbeSource);
+  execFileSync('/usr/bin/xcrun', ['swiftc', probeSource, '-o', probeExecutable], { stdio: 'pipe', timeout: 120000 });
+  return probeExecutable;
+}
+
+export async function main(argv = process.argv.slice(2), preparedProbe) {
   const help = `Usage: node script/benchmark_browsers.mjs --prepare|--run --breezer /absolute/Breezer.app --chrome '/Applications/Google Chrome.app' --output NEW_DIRECTORY [--full] [--trials 2 --repetitions 2 --tabs 10 --settle-seconds 2 --memory-samples 3] [--initialized-profiles] [--baseline-breezer /absolute/Previous/Breezer.app] [--physical-footprint] [--new-tab-samples 60]\n--full uses the original 6 trials, 3 repetitions, 5 seconds to settle and 5 memory samples. Explicit values override defaults. Three-way runs always default to 6 trials.\n--initialized-profiles uses an untimed onboarding pass for each app and verifies each launched PID is active and frontmost at startup readiness. This is credential-isolated protocol v9, not fresh-profile startup.\n--baseline-breezer adds a previous Breezer under protocol v9 three-way. Requires initialized profiles and a multiple of six rounds; every app occupies each order position equally.\n--physical-footprint adds identity-checked macOS footprint and CPU probes under protocol v10. Requires initialized profiles and rerunning every comparison participant.\n--new-tab-samples opens the product new tab that many times per initialized launch, before the other checks, and records when everything on it has loaded (document, fonts, visible images, aria-busy sections, embedded frames and network quiet for 500 ms). The summary adds p50/p95/p99/max. See docs/browser-benchmark.md.\n--shard 1|2|3 runs a paired part of a hosted three-way comparison. Add --quick to smoke-test just one app per Mac (1 candidate, 2 baseline, 3 Chrome).\n--prepare verifies bundles, records environment, and compiles the native probes. It never launches a browser.\n--run performs measurements. Run only after builds and competing work have stopped. See docs/browser-benchmark.md.`;
   if (argv.includes('--help') || !argv.length) { console.log(help); return; }
   const options = benchmarkDefaults(argv);
@@ -961,10 +969,7 @@ export async function main(argv = process.argv.slice(2)) {
   assert.equal(new Set(Object.values(browsers).map(browser => browser.executableSha256)).size,
     Object.keys(browsers).length, 'Distinct browser executables required');
   await mkdir(options.output, { recursive: false });
-  const probeSource = join(options.output, 'native-window-probe.swift');
-  const probeExecutable = join(options.output, 'native-window-probe');
-  await writeFile(probeSource, windowProbeSource);
-  execFileSync('/usr/bin/xcrun', ['swiftc', probeSource, '-o', probeExecutable], { stdio: 'pipe', timeout: 120000 });
+  const probeExecutable = preparedProbe ?? await compileWindowProbe(options.output);
   const report = { protocol: options.newTabSamples ? `${plan.protocol}-newtab-full-load` : plan.protocol, status: options.mode === 'prepare' ? 'prepared' : 'running', options, browsers, roundOrders: plan.roundOrders, flags: commonFlags, environmentBefore: environment(), setups: [], trials: [] };
   if (options.physicalFootprint) {
     const source = await readFile(join(root, 'script/macos_process_usage.c'));

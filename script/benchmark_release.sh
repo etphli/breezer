@@ -21,6 +21,14 @@ fetch_app() (
   codesign --verify --deep --strict "$dir/Breezer.app"
   [[ "$(plutil -extract CFBundleShortVersionString raw "$dir/Breezer.app/Contents/Info.plist")" == "${tag#v}" ]]
 )
+# Build from this checkout while the DMGs download. Wait for both tasks
+# before measuring so compilation cannot compete with a browser.
+node --input-type=module - "$work" <<'JS' &
+import { compileWindowProbe } from './script/benchmark_browsers.mjs';
+await compileWindowProbe(process.argv[2]);
+JS
+compiler_pid=$!
+
 candidate=(--breezer "$work/candidate/Breezer.app")
 baseline=(--baseline-breezer "$work/baseline/Breezer.app")
 chrome=(--chrome '/Applications/Google Chrome.app')
@@ -44,6 +52,10 @@ case "$MODE" in
     args=(--full --new-tab-samples 40) ;;
   *) exit 2 ;;
 esac
+wait "$compiler_pid"
 unset GH_TOKEN
-node script/benchmark_browsers.mjs --run --initialized-profiles --shard "$SHARD" "${args[@]}" \
-  "${apps[@]}" --output "$RUNNER_TEMP/measurement"
+node --input-type=module - "$work/native-window-probe" --run --initialized-profiles --shard "$SHARD" "${args[@]}" \
+  "${apps[@]}" --output "$RUNNER_TEMP/measurement" <<'JS'
+import { main } from './script/benchmark_browsers.mjs';
+await main(process.argv.slice(3), process.argv[2]);
+JS
