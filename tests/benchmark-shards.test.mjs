@@ -57,7 +57,8 @@ test('combined reports count every open, keep separate hosts and reject incomple
       r => r[1].status = 'failed', r => r[1].trials[0].newTabFullLoads.pop(),
       r => r[0].trials[0].startupNativeForeground.active = false,
       r => r[1].browsers.chrome.executableSha256 = 'changed', r => r[2].options.memorySamples++,
-      r => r[1].environmentBefore.gitCommit = 'other',
+      r => r[1].environmentBefore.gitCommit = 'other', r => r[1].fixtureSha256 = 'other',
+      r => r[0].roundOrders[0].reverse(), r => r[1].trials[0].memoryMultiTab.samples.pop(),
     ]) {
       const copy = structuredClone(reports);
       corrupt(copy);
