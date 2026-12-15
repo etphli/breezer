@@ -73,35 +73,40 @@ jobs:
       overlays: ${{ steps.plan.outputs.overlays }}
       browsers: ${{ steps.plan.outputs.browsers }}
     steps:
-      - name: Find the latest successful full run on this branch
-        if: inputs.suite == 'incremental'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          echo "CI_INCREMENTAL=1" >> "$GITHUB_ENV"
-          if [[ "$GITHUB_REF_TYPE" != branch || "${{ inputs.capture_evidence }}" == true || "${{ inputs.translation_real_idle }}" == true ]]; then
-            exit 0
-          fi
-          base="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs" \
-            -f branch="$GITHUB_REF_NAME" -f event=workflow_dispatch -f status=success \
-            -f created=">=$(date -u -d '24 hours ago' +%FT%TZ)" \
-            --jq 'first(.workflow_runs[] | select(.head_repository.full_name == env.GITHUB_REPOSITORY
-              and .display_title == ("Breezer full · " + env.GITHUB_REF_NAME)) | [.id,.head_sha] | @tsv)')" || exit 0
-          if [[ "$base" =~ ^([0-9]+)[[:space:]]([0-9a-f]{40})$ ]]; then
-            echo "CI_BASE=${BASH_REMATCH[2]}" >> "$GITHUB_ENV"
-            echo "Comparing with [full CI]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/${BASH_REMATCH[1]})." >> "$GITHUB_STEP_SUMMARY"
-          fi
       - id: plan
         name: Check affected files in the public merge tree
+        env:
+          GH_TOKEN: ${{ inputs.suite == 'incremental' && github.token || '' }}
+          SUITE: ${{ inputs.suite }}
         shell: bash
         run: |
+          # Query Actions while fetching the two trees. No credentials are
+          # passed to git or to the checked-out planner and its tests.
+          if [[ "$SUITE" == incremental ]]; then
+            export CI_INCREMENTAL=1
+            if [[ "$GITHUB_REF_TYPE" == branch && "${{ inputs.capture_evidence }}" != true && "${{ inputs.translation_real_idle }}" != true ]]; then
+              gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs" \
+                -f branch="$GITHUB_REF_NAME" -f event=workflow_dispatch -f status=success \
+                -f created=">=$(date -u -d '24 hours ago' +%FT%TZ)" \
+                --jq 'first(.workflow_runs[] | select(.head_repository.full_name == env.GITHUB_REPOSITORY
+                  and .display_title == ("Breezer full · " + env.GITHUB_REF_NAME)) | [.id,.head_sha] | @tsv)' > "$RUNNER_TEMP/base" &
+              lookup=$!
+            fi
+          fi
+          unset GH_TOKEN
           git init -q
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
-          git fetch -q --no-tags --depth=32 --filter=blob:none origin "$GITHUB_SHA"
+          depth=2
+          if [[ "$SUITE" == incremental ]]; then depth=32; fi
+          git fetch -q --no-tags --depth="$depth" --filter=blob:none origin "$GITHUB_SHA"
           git reset --soft FETCH_HEAD
           git checkout HEAD -- script/ci_changes.py script/benchmark_browsers.mjs \
             script/summarize_browser_shards.mjs 'tests/benchmark-*.test.mjs'
+          if [[ -n "${lookup:-}" ]] && wait "$lookup" && read -r run sha < "$RUNNER_TEMP/base" &&
+             [[ "$run" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            export CI_BASE="$sha"
+            echo "Comparing with [full CI]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run)." >> "$GITHUB_STEP_SUMMARY"
+          fi
           python3 script/ci_changes.py
 
   unit:
@@ -415,10 +420,14 @@ jobs:
         env:
           BROWSER_INSTALL_OPTION: ${{ matrix.suite != 'translation' && '--only-shell' || '' }}
         run: |
-          if [[ "${{ steps.playwright.outputs.cache-hit }}" != true ]]; then
-            npm ci --ignore-scripts --no-audit --no-fund
-            node_modules/.bin/playwright install chromium ${BROWSER_INSTALL_OPTION:+"$BROWSER_INSTALL_OPTION"}
+          # Verify imports on every runner so missing packages cannot turn
+          # real tests into skips. A cache hit already passed the launch probe.
+          if [[ "${{ steps.playwright.outputs.cache-hit }}" == true ]]; then
+            node --input-type=module -e "import { chromium } from 'playwright'; import 'pngjs'"
+            exit 0
           fi
+          npm ci --ignore-scripts --no-audit --no-fund
+          node_modules/.bin/playwright install chromium ${BROWSER_INSTALL_OPTION:+"$BROWSER_INSTALL_OPTION"}
           if ! node --input-type=module <<'JS'
           import { chromium } from 'playwright';
           import 'pngjs';
