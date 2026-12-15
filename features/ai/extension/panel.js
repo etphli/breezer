@@ -449,7 +449,8 @@ function applyModelSelection(preferred) {
   state.preferredModel = preferred;
   if (!state.modelRefreshQueued) state.selection = selectModel(state.providers, preferred);
   else if (!state.running) state.selection = null;
-  if (!state.discoveryPending) {
+  // Another window may have selected a model newer than this catalog.
+  if (!state.discoveryPending && !state.modelRefreshQueued) {
     const match = connectedModel(state.providers, preferred);
     const label = match?.model.label || match?.model.id;
     const cached = state.cachedChoice;

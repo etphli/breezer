@@ -999,7 +999,8 @@ try {
       const port = connect();
       const post = port.postMessage;
       port.postMessage = message => message.type === 'init'
-        ? emit({ type: 'model-preview', labels: ['Previous model'] }) : post(message);
+        ? emit({ type: 'model-preview', labels: ['Previous model'] })
+        : message.type === 'refresh-models' ? sent.push(message) : post(message);
       return port;
     };
   ` });
@@ -1026,6 +1027,18 @@ try {
   assert.equal(await catalogPage.locator('#model-label').innerText(), 'GPT-6 Luna');
   await catalogPage.locator('#prompt').fill('Still checking');
   assert.equal(await catalogPage.locator('#send').isDisabled(), true);
+  await catalogPage.evaluate(() => emit({ type: 'status', providers: testProviders }));
+  // Settings can discover a model before the open sidebar refreshes its catalog.
+  await catalogPage.evaluate(async () => {
+    const choice = { provider: 'codex', model: 'gpt-6.2-terra' };
+    await chrome.storage.session.set({ breezerModelChoice: { ...choice, label: 'GPT-6.2 Terra' } });
+    await chrome.storage.local.set({ breezerModel: choice });
+    sessionStorage.setItem('breezer-fixture-session', JSON.stringify(testStorage.session));
+  });
+  assert.equal(await catalogPage.evaluate(() => sent.at(-1).type), 'refresh-models');
+  await catalogPage.reload();
+  await catalogPage.locator('.panel[data-account-state="connecting"]').waitFor();
+  assert.equal(await catalogPage.locator('#model-label').innerText(), 'GPT-6.2 Terra');
   await catalogPage.evaluate(() => emit({ type: 'status', providers: [] }));
   assert.equal(await catalogPage.locator('#model-label').innerText(), 'Accounts');
   assert.equal(await catalogPage.evaluate(() => testStorage.session.breezerModelChoice), null);
