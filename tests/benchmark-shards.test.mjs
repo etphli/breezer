@@ -13,6 +13,8 @@ test('full shards preserve every order, quick shards exercise each app once', ()
   const orders = quick => [1, 2, 3].flatMap(n => hostedPlan(options(n, quick)).roundOrders);
   assert.deepEqual(orders(false).sort(), comparisonPlan(options(1, false)).roundOrders.sort());
   assert.deepEqual(orders(true), [['breezer'], ['baselineBreezer'], ['chrome']]);
+  assert.throws(() => hostedPlan({ ...options(1, true), trials: 6 }));
+  assert.throws(() => hostedPlan({ ...options(1, true), physicalFootprint: true }));
   for (const n of [-1, 0, 1.5, 4]) assert.throws(() => hostedPlan(options(n, true)));
   assert.throws(() => hostedPlan({ ...options(1, false), trials: 12 }));
 });
@@ -56,6 +58,8 @@ test('combined reports count every open, keep separate hosts and reject incomple
       r => r.pop(), r => r[1] = r[0], r => r[1].trials.pop(), r => r[2].setups.pop(),
       r => r[1].status = 'failed', r => r[1].trials[0].newTabFullLoads.pop(),
       r => r[0].trials[0].startupNativeForeground.active = false,
+      r => r[2].setups[0].startupNativeForeground.frontmostPid = 99,
+      r => r[0].trials[0].newTabs[0].requestedUrl = 'chrome://newtab/',
       r => r[1].browsers.baselineBreezer.executableSha256 = 'breezer', r => r[2].options.memorySamples++,
       r => r[1].environmentBefore.gitCommit = 'other', r => r[1].fixtureSha256 = 'other',
       r => r[0].roundOrders[0][0] = 'chrome', r => r[1].trials[0].memoryMultiTab.samples.pop(),
