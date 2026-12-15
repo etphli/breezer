@@ -35,6 +35,20 @@ export function comparisonPlan({ trials, initializedProfiles, baselineBreezer, p
     roundOrders: Array.from({ length: trials }, (_, index) => [...orders[index % orders.length]]),
   };
 }
+// Keep comparisons paired on one Mac. Three cyclic orders balance position
+// for a quick check. Their reverses complete all six orders for a full run.
+export function hostedPlan(options) {
+  const { shard, baselineBreezer, initializedProfiles, trials, quick } = options;
+  assert.ok(Number.isInteger(shard) && shard >= 1 && shard <= 3, 'Expected --shard 1, 2 or 3');
+  assert.ok(baselineBreezer && initializedProfiles && trials === 6, 'Shards require six initialized three-way trials');
+  const plan = comparisonPlan(options);
+  const order = plan.roundOrders[[0, 3, 5][shard - 1]];
+  return {
+    protocol: plan.protocol + (quick ? '-hosted-smoke' : '-hosted'),
+    roundOrders: quick ? [order] : [order, [...order].reverse()],
+  };
+}
+
 export function nativeForegroundReady(snapshot, pid) {
   return snapshot.pid === pid && snapshot.active === true && snapshot.hidden === false
     && snapshot.terminated === false && snapshot.frontmostPid === pid
@@ -788,7 +802,7 @@ async function exercise(instance, fixtureUrl, options) {
     for (let index = 0; index < options.newTabSamples; index++) {
       instance.operation = { stage: 'new-tab-full-load', requestedUrl: 'chrome://newtab/', index };
       result.newTabFullLoads.push({ index, ...await openFullyLoadedTab(cdp, 'chrome://newtab/') });
-      await sleep(300);
+      if (!options.quick) await sleep(300);
     }
   }
   result.newTabs = [];
@@ -898,20 +912,21 @@ export function benchmarkDefaults(argv) {
 }
 
 export async function main(argv = process.argv.slice(2)) {
-  const help = `Usage: node script/benchmark_browsers.mjs --prepare|--run --breezer /absolute/Breezer.app --chrome '/Applications/Google Chrome.app' --output NEW_DIRECTORY [--full] [--trials 2 --repetitions 2 --tabs 10 --settle-seconds 2 --memory-samples 3] [--initialized-profiles] [--baseline-breezer /absolute/Previous/Breezer.app] [--physical-footprint] [--new-tab-samples 60]\n--full uses the original 6 trials, 3 repetitions, 5 seconds to settle and 5 memory samples. Explicit values override defaults. Three-way runs always default to 6 trials.\n--initialized-profiles uses an untimed onboarding pass for each app and verifies each launched PID is active and frontmost at startup readiness. This is credential-isolated protocol v9, not fresh-profile startup.\n--baseline-breezer adds a previous Breezer under protocol v9 three-way. Requires initialized profiles and a multiple of six rounds; every app occupies each order position equally.\n--physical-footprint adds identity-checked macOS footprint and CPU probes under protocol v10. Requires initialized profiles and rerunning every comparison participant.\n--new-tab-samples opens the product new tab that many times per initialized launch, before the other checks, and records when everything on it has loaded (document, fonts, visible images, aria-busy sections, embedded frames and network quiet for 500 ms). The summary adds p50/p95/p99/max. See docs/browser-benchmark.md.\n--prepare verifies bundles, records environment, and compiles the native probes. It never launches a browser.\n--run performs measurements. Run only after builds and competing work have stopped. See docs/browser-benchmark.md.`;
+  const help = `Usage: node script/benchmark_browsers.mjs --prepare|--run --breezer /absolute/Breezer.app --chrome '/Applications/Google Chrome.app' --output NEW_DIRECTORY [--full] [--trials 2 --repetitions 2 --tabs 10 --settle-seconds 2 --memory-samples 3] [--initialized-profiles] [--baseline-breezer /absolute/Previous/Breezer.app] [--physical-footprint] [--new-tab-samples 60]\n--full uses the original 6 trials, 3 repetitions, 5 seconds to settle and 5 memory samples. Explicit values override defaults. Three-way runs always default to 6 trials.\n--initialized-profiles uses an untimed onboarding pass for each app and verifies each launched PID is active and frontmost at startup readiness. This is credential-isolated protocol v9, not fresh-profile startup.\n--baseline-breezer adds a previous Breezer under protocol v9 three-way. Requires initialized profiles and a multiple of six rounds; every app occupies each order position equally.\n--physical-footprint adds identity-checked macOS footprint and CPU probes under protocol v10. Requires initialized profiles and rerunning every comparison participant.\n--new-tab-samples opens the product new tab that many times per initialized launch, before the other checks, and records when everything on it has loaded (document, fonts, visible images, aria-busy sections, embedded frames and network quiet for 500 ms). The summary adds p50/p95/p99/max. See docs/browser-benchmark.md.\n--shard 1|2|3 runs a paired part of a hosted three-way comparison. Add --quick for one cyclic order with shorter pauses.\n--prepare verifies bundles, records environment, and compiles the native probes. It never launches a browser.\n--run performs measurements. Run only after builds and competing work have stopped. See docs/browser-benchmark.md.`;
   if (argv.includes('--help') || !argv.length) { console.log(help); return; }
   const options = benchmarkDefaults(argv);
-  const valueKeys = { '--breezer': 'breezer', '--baseline-breezer': 'baselineBreezer', '--chrome': 'chrome', '--output': 'output', '--trials': 'trials', '--repetitions': 'repetitions', '--tabs': 'tabs', '--settle-seconds': 'settleSeconds', '--memory-samples': 'memorySamples', '--new-tab-samples': 'newTabSamples' };
+  const valueKeys = { '--shard': 'shard', '--breezer': 'breezer', '--baseline-breezer': 'baselineBreezer', '--chrome': 'chrome', '--output': 'output', '--trials': 'trials', '--repetitions': 'repetitions', '--tabs': 'tabs', '--settle-seconds': 'settleSeconds', '--memory-samples': 'memorySamples', '--new-tab-samples': 'newTabSamples' };
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
     if (arg === '--full') continue;
+    if (arg === '--quick') { options.quick = true; continue; }
     if (arg === '--initialized-profiles') options.initializedProfiles = true;
     else if (arg === '--physical-footprint') options.physicalFootprint = true;
     else if (arg === '--run' || arg === '--prepare') { assert.ok(!options.mode, 'Choose exactly one mode'); options.mode = arg.slice(2); }
     else {
       assert.ok(valueKeys[arg] && argv[index + 1], `Unknown or incomplete argument ${arg}`);
       const key = valueKeys[arg];
-      options[key] = typeof options[key] === 'number' ? Number(argv[++index]) : argv[++index];
+      options[key] = key === 'shard' || typeof options[key] === 'number' ? Number(argv[++index]) : argv[++index];
     }
   }
   assert.equal(process.platform, 'darwin', 'This benchmark requires macOS native windows');
@@ -919,7 +934,8 @@ export async function main(argv = process.argv.slice(2)) {
   for (const key of ['trials', 'repetitions', 'tabs', 'settleSeconds', 'memorySamples']) assert.ok(Number.isSafeInteger(options[key]) && options[key] >= 1, `Invalid ${key}`);
   assert.ok(Number.isSafeInteger(options.newTabSamples) && options.newTabSamples >= 0, 'Invalid newTabSamples');
   assert.ok(options.tabs >= 2);
-  const plan = comparisonPlan(options);
+  assert.ok(!options.quick || (options.shard && !argv.includes('--full')), '--quick requires --shard and excludes --full');
+  const plan = options.shard === undefined ? comparisonPlan(options) : hostedPlan(options);
   options.output = resolve(options.output);
   const browsers = { breezer: await metadata(resolve(options.breezer)), chrome: await metadata(resolve(options.chrome)) };
   if (options.baselineBreezer) {
@@ -974,7 +990,7 @@ export async function main(argv = process.argv.slice(2)) {
   process.once('SIGTERM', onSigterm);
   try {
     // Do not count window-probe compilation or binary hashing in a browser timing.
-    await sleep(10000);
+    await sleep(options.quick ? 1000 : 10000);
     for (let trial = 0; trial < plan.roundOrders.length; trial++) {
       const order = plan.roundOrders[trial];
       for (const name of order) {
@@ -984,7 +1000,7 @@ export async function main(argv = process.argv.slice(2)) {
           report.setups.push(active.result);
           await active.cleanup();
           active = undefined;
-          await sleep(2000);
+          if (!options.quick) await sleep(2000);
         }
         for (const state of options.initializedProfiles ? ['initialized', 'reused'] : ['fresh', 'reused']) {
           await rm(join(profile, 'DevToolsActivePort'), { force: true });
@@ -1000,7 +1016,7 @@ export async function main(argv = process.argv.slice(2)) {
           await save();
           await active.cleanup();
           active = undefined;
-          await sleep(2000);
+          if (!options.quick) await sleep(2000);
         }
         await rm(profile, { recursive: true, force: true });
         profile = undefined;

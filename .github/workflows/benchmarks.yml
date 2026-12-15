@@ -1,0 +1,55 @@
+name: Breezer benchmarks
+
+on:
+  push:
+    branches: [t3/speed-ci-benchmarks]
+    paths: ['script/benchmark_release.sh']
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        default: quick
+      candidate:
+        type: string
+        default: v1.4.0
+      baseline:
+        type: string
+        default: v1.3.7
+
+permissions:
+  contents: read
+
+jobs:
+  browsers:
+    name: Native browsers (Mac ${{ matrix.shard }})
+    runs-on: macos-26
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /script/benchmark_browsers.mjs
+            /script/benchmark_release.sh
+      - name: Verify releases and measure isolated foreground browsers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ inputs.mode || 'quick' }}
+          SHARD: ${{ matrix.shard }}
+          CANDIDATE: ${{ inputs.candidate || 'v1.4.0' }}
+          BASELINE: ${{ inputs.baseline || 'v1.3.7' }}
+        run: bash script/benchmark_release.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/measurement/*.json
+            ${{ runner.temp }}/measurement/*.log
+          if-no-files-found: warn
+          retention-days: 7
