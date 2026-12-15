@@ -701,12 +701,15 @@ async function launch(browser, profile, url, output, label, probeExecutable, { i
     if (cdp) await Promise.race([cdp.send('Browser.close').catch(() => {}), sleep(1500)]);
     await sleep(500);
     const current = new Map(ps().map(row => [row.pid, row]));
+    const remaining = [];
     for (const [pid, originalCommand] of owned) {
       if (current.get(pid)?.command !== originalCommand) continue;
+      remaining.push([pid, originalCommand]);
       try { process.kill(pid, 'SIGTERM'); } catch {}
     }
     await sleep(500);
-    for (const [pid, originalCommand] of owned) {
+    // Recheck only survivors. A process already gone can never be ours again.
+    for (const [pid, originalCommand] of remaining) {
       const row = ps().find(item => item.pid === pid);
       if (row?.command !== originalCommand) continue;
       try { process.kill(pid, 'SIGKILL'); } catch {}

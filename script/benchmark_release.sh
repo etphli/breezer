@@ -15,7 +15,7 @@ fetch_app() (
   digest="$(awk 'NR == 1 {print $1}' "$image.sha256")"
   [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
   printf '%s  %s\n' "$digest" "$image" | shasum -a 256 -c -
-  hdiutil attach -readonly -nobrowse -mountpoint "$dir/mount" "$image"
+  hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$dir/mount" "$image"
   trap 'hdiutil detach "$dir/mount"' EXIT
   ditto "$dir/mount/Breezer.app" "$dir/Breezer.app"
   codesign --verify --deep --strict "$dir/Breezer.app"

@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { commonFlags, comparisonPlan, hostedPlan } from '../script/benchmark_browsers.mjs';
+import { combine } from '../script/summarize_browser_shards.mjs';
+
+function options(shard, quick) {
+  return { initializedProfiles: true, baselineBreezer: 'previous', trials: 6, shard, quick,
+    tabs: 10, repetitions: quick ? 2 : 3, memorySamples: quick ? 3 : 5, settleSeconds: quick ? 2 : 5,
+    newTabSamples: quick ? 3 : 40 };
+}
+
+test('full shards preserve every order, quick shards balance each position', () => {
+  const orders = quick => [1, 2, 3].flatMap(n => hostedPlan(options(n, quick)).roundOrders);
+  assert.deepEqual(orders(false).sort(), comparisonPlan(options(1, false)).roundOrders.sort());
+  for (let i = 0; i < 3; i++) assert.equal(new Set(orders(true).map(row => row[i])).size, 3);
+  for (const n of [-1, 0, 1.5, 4]) assert.throws(() => hostedPlan(options(n, true)));
+  assert.throws(() => hostedPlan({ ...options(1, false), trials: 12 }));
+});
+
+function fixture(quick) {
+  return [1, 2, 3].map(shard => {
+    const o = options(shard, quick);
+    const { protocol, roundOrders } = hostedPlan(o);
+    const browsers = Object.fromEntries(roundOrders[0].map(name => [name, { bundleId: name, version: '1', executableSha256: name }]));
+    const report = { options: o, protocol: protocol + '-newtab-full-load', status: 'completed', browsers, roundOrders,
+      flags: commonFlags, fixtureSha256: 'fixture', environmentBefore: { architecture: 'arm64', os: 'macOS', node: '24', gitCommit: 'test' },
+      trials: [], setups: [] };
+    for (const [i, order] of roundOrders.entries()) for (const browser of order) {
+      const label = `trial-${i + 1}-${browser}-`;
+      const launch = { browser, trial: i + 1, startupUsableMs: 8, pid: 1, startupNativeForeground: {
+        pid: 1, active: true, hidden: false, terminated: false, frontmostPid: 1,
+        windows: [{ layer: 0, onScreen: true, bounds: { Width: 640, Height: 480 } }],
+      } };
+      const memory = { samples: Array(o.memorySamples).fill({}), rssMiB: { median: 5 } };
+      report.setups.push({ ...launch, launchLabel: label + 'setup' });
+      report.trials.push({ ...launch, launchLabel: label + 'initialized', profileState: 'initialized',
+        actualPageTabCount: 10, memoryOneTab: memory, memoryMultiTab: memory,
+        newTabFullLoads: Array(o.newTabSamples).fill({ usableMs: 2, fullyLoadedMs: 3 }),
+        newTabs: Array(o.repetitions).fill(['about:blank', 'chrome://newtab/'].map(requestedUrl => ({ requestedUrl, usableMs: 1 }))).flat(),
+        navigations: Array(o.repetitions).fill({ usableMs: 1, navigationTiming: { loadEventEnd: 2 } }) },
+      { ...launch, launchLabel: label + 'reused', profileState: 'reused' });
+    }
+    return report;
+  });
+}
+
+test('combined reports count every open, keep separate hosts and reject incomplete or mixed evidence', () => {
+  for (const mode of ['full', 'quick']) {
+    const reports = fixture(mode === 'quick');
+    const result = combine(reports, mode);
+    assert.equal(result.shards.length, 3);
+    for (const app of Object.values(result.summary)) {
+      assert.equal(app.productNewTabFullLoad.fullyLoadedMs.count, mode === 'quick' ? 9 : 240);
+    }
+    for (const corrupt of [
+      r => r.pop(), r => r[1] = r[0], r => r[1].trials.pop(), r => r[2].setups.pop(),
+      r => r[1].status = 'failed', r => r[1].trials[0].newTabFullLoads.pop(),
+      r => r[0].trials[0].startupNativeForeground.active = false,
+      r => r[1].browsers.chrome.executableSha256 = 'changed', r => r[2].options.memorySamples++,
+      r => r[1].environmentBefore.gitCommit = 'other',
+    ]) {
+      const copy = structuredClone(reports);
+      corrupt(copy);
+      assert.throws(() => combine(copy, mode));
+    }
+  }
+});

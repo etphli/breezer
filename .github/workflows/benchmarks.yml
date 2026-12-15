@@ -23,7 +23,7 @@ jobs:
   browsers:
     name: Native browsers (Mac ${{ matrix.shard }})
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -39,12 +39,12 @@ jobs:
       - name: Verify releases and measure isolated foreground browsers
         env:
           GH_TOKEN: ${{ github.token }}
-          MODE: ${{ inputs.mode || 'quick' }}
+          MODE: ${{ inputs.mode || 'full' }}
           SHARD: ${{ matrix.shard }}
           CANDIDATE: ${{ inputs.candidate || 'v1.4.0' }}
           BASELINE: ${{ inputs.baseline || 'v1.3.7' }}
         run: bash script/benchmark_release.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: mac-${{ matrix.shard }}
@@ -52,4 +52,71 @@ jobs:
             ${{ runner.temp }}/measurement/*.json
             ${{ runner.temp }}/measurement/*.log
           if-no-files-found: warn
+          retention-days: 7
+
+  report:
+    name: Check paired measurements
+    needs: browsers
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /script/benchmark_browsers.mjs
+            /script/summarize_browser_shards.mjs
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: mac-*
+          path: measurements
+      - name: Check coverage, identities and launch order
+        env:
+          MODE: ${{ inputs.mode || 'full' }}
+        run: node script/summarize_browser_shards.mjs measurements "$MODE" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: browser-summary
+          path: measurements/summary.json
+          retention-days: 7
+
+  source:
+    name: Workspace and native transport
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            features/ai
+            tests/ai
+            script
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '24.22.1'
+      - name: Compare the branch protocol with the baseline and measure its workspace
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASELINE: ${{ inputs.baseline || 'v1.3.7' }}
+          MODE: ${{ inputs.mode || 'full' }}
+        run: |
+          [[ "$BASELINE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/contents/features/ai/host/protocol.mjs?ref=$BASELINE" \
+            -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/baseline.mjs"
+          unset GH_TOKEN
+          mkdir measurements
+          node script/benchmark_native_transport.mjs --baseline-protocol "$RUNNER_TEMP/baseline.mjs" --output measurements/transport.json
+          node script/benchmark_workspace.mjs features/ai/extension/workspace-store.js > measurements/workspace.json
+          npm ci --prefix tests/ai --ignore-scripts --no-audit --no-fund
+          tests/ai/node_modules/.bin/playwright install --only-shell chromium
+          args=()
+          if [[ "$MODE" == full ]]; then args+=(--full); fi
+          node script/benchmark_workspace_browser.mjs measurements "${args[@]}"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: source-benchmarks
+          path: measurements/
           retention-days: 7
