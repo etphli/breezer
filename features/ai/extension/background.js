@@ -93,6 +93,7 @@ function createDashboardCache({ now = Date.now, maximumBytes = 1024 * 1024 } = {
 
 return createDashboardCache;
 })();
+import { modelProviders } from './model-catalog.js';
 import { prepareResearch, researchSelection } from './research-policy.js';
 import { publicSearchQuery, SEARCH_KEY, searchPublicWeb, sourceExcerpt, validGeneratedImage, validSearchKey } from './assistant-search.js';
 import { installReleaseNotes } from './release-notes.js';
@@ -731,6 +732,22 @@ export function installBackground(api) {
       post(panel.port, { type: 'context', context: { url: tab.url || '', title: tab.title || '', tabId: tab.id } });
     }
   };
+  // Display names only, local to this worker. Never replay auth or tool permissions.
+  let modelPreview = null;
+  const publishCatalog = (panel, native, message) => {
+    const labels = modelProviders(message.providers)
+      .filter(provider => provider.available && provider.authenticated)
+      .flatMap(provider => provider.models.map(model =>
+        (typeof model.label === 'string' && model.label || model.id).slice(0, 100)))
+      .slice(0, 24);
+    modelPreview = labels.length ? { labels, created: Date.now() } : null;
+    // Live status can auto-send a New Tab draft. Restore any existing turn first.
+    const deliver = () => {
+      if (!panel.closed && panel.native === native) post(panel.port, message);
+    };
+    if (panel.restoring) void panel.ready.then(deliver, () => {});
+    else deliver();
+  };
   const connectNative = (panel, warmed) => {
     if (panel.native) return panel.native;
     const release = dashboardCache.hold();
@@ -740,10 +757,11 @@ export function installBackground(api) {
     panel.native = native;
     native.onMessage.addListener(message => {
       if (panel.native !== native || !message || typeof message !== 'object') return;
-      if (message.type === 'status') { post(panel.port, message); return; }
+      if (message.type === 'status') { publishCatalog(panel, native, message); return; }
       const run = runFor(panel);
       const ownsRun = run?.panel === panel;
       if (message.type === 'error' && !message.id) {
+        modelPreview = null;
         if (ownsRun) void cancel(run, message.error);
         else if (run?.reader !== panel) post(panel.port, message);
         return;
@@ -837,6 +855,7 @@ export function installBackground(api) {
     native.onDisconnect.addListener(() => {
       if (panel.native !== native) return;
       panel.native = null;
+      modelPreview = null;
       panel.releaseCache?.(); panel.releaseCache = null;
       const detail = api.runtime.lastError?.message;
       const error = `Breezer AI could not connect to its local helper. Restart Breezer and reopen the sidebar. If it still cannot connect, reinstall Breezer.${detail ? ` ${detail}` : ''}`;
@@ -1000,7 +1019,7 @@ export function installBackground(api) {
     const native = connectNative(panel, warm?.native);
     if (warm) {
       // Its first catalog request is finished or still on its way.
-      if (warm.status) post(panel.port, warm.status);
+      if (warm.status) publishCatalog(panel, native, warm.status);
       return;
     }
     try { native.postMessage({ type: 'init' }); }
@@ -1024,6 +1043,7 @@ export function installBackground(api) {
             panel.conversation = message.conversation;
             panel.chatEpoch = typeof message.epoch === 'string' ? message.epoch : undefined;
           }
+          panel.restoring = true;
           panel.ready = (async () => {
             if (fullChat) {
               panel.windowId = sender.tab.windowId;
@@ -1037,8 +1057,15 @@ export function installBackground(api) {
             void contextMemory.observeGranted(tab);
             if (!panel.closed) await restoreTurn(panel);
           })();
-          await panel.ready;
-          requestModelCatalog(panel, fullChat && !panel.native && !panel.closed ? askWarmer.take(panel.tabId) : null);
+          const warm = fullChat && !panel.native && !panel.closed ? askWarmer.take(panel.tabId) : null;
+          if (!warm?.status && modelPreview) {
+            const age = Date.now() - modelPreview.created;
+            if (age >= 0 && age < WARM_LIFETIME_MS) post(port, { type: 'model-preview', labels: modelPreview.labels });
+            else modelPreview = null;
+          }
+          // Overlap provider discovery with page permission checks and history reads.
+          try { requestModelCatalog(panel, warm); }
+          finally { await panel.ready; panel.restoring = false; }
         } else if (message.type === 'refresh-models') {
           await panel.ready;
           if (Number.isInteger(panel.windowId)) requestModelCatalog(panel);

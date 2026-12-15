@@ -731,6 +731,20 @@ h1 {
   z-index: 3;
 }
 
+.work-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 6px 8px 10px;
+  border-bottom: 1px solid var(--hairline);
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+.work-links a, .work-links button { color: var(--accent-ink); font-weight: 550; text-decoration: none; }
+.work-links :is(a, button):hover { text-decoration: underline; }
+.work-links p { flex-basis: 100%; margin: 0; color: var(--muted); line-height: 1.5; }
+.work-links button { padding: 0; margin-right: 8px; }
+
 .model-menu-head {
   position: sticky;
   top: 0;

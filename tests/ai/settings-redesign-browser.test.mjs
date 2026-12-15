@@ -122,6 +122,8 @@ test('settings categories, search, Other and narrow layout work in a real browse
   assert.deepEqual(await defaultModel.locator('option').allTextContents(), ['Automatic', 'GPT-6.2 Sol', 'GPT-6 Luna']);
   await defaultModel.selectOption({ label: 'GPT-6 Luna' });
   await page.waitForFunction(() => fx.local.breezerModel?.model === 'gpt-6-luna');
+  const cachedModel = () => page.evaluate(async () => (await chrome.storage.session.get('breezerModelChoice')).breezerModelChoice);
+  assert.deepEqual(await cachedModel(), { provider: 'codex', model: 'gpt-6-luna', label: 'GPT-6 Luna' });
   await page.reload();
   await defaultModel.locator('option:checked').filter({ hasText: 'GPT-6 Luna' }).waitFor({ state: 'attached' });
   await captureScreenshot(page, { path: join(evidence, 'settings-ai-default-model.png') });
@@ -135,6 +137,7 @@ test('settings categories, search, Other and narrow layout work in a real browse
   await page.getByRole('button', { name: 'Refresh models' }).click();
   await defaultModel.selectOption({ label: 'Automatic' });
   await page.waitForFunction(() => fx.local.breezerModel === null);
+  assert.equal(await cachedModel(), null);
   await page.getByText('Local context is off. No browsing activity is being remembered.', { exact: true }).waitFor({ state: 'attached' });
   const contextError = page.locator('#context-settings [role="alert"]');
   assert.equal(await contextError.isHidden(), true, await contextError.textContent());
