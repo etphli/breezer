@@ -163,7 +163,7 @@ test('favourite tiles stay even, centred and usable across sidebar widths and th
   const base = await suite.base();
   const browser = await suite.browser();
   const cases = [
-    { name: '240-light', width: 240 },
+    { name: '240-light', width: 240, columns: 2 },
     { name: '260-light', width: 260, columns: 4 },
     { name: '300-light', width: 300, columns: 4 },
     { name: '300-dark-tide-one', width: 300, favorites: 1, appearance: { theme: 'tide', colorMode: 'dark' } },

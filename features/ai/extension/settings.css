@@ -117,7 +117,7 @@ body.route-settings {
   min-width: 0;
   min-height: 0;
 }
-.settings-head { flex: none; border-bottom: 1px solid var(--set-rule); }
+.settings-head { flex: none; }
 /* The heading and the settings share one centred column, so their left edges match. */
 .settings-head-inner, .settings-column {
   width: 100%;
@@ -133,7 +133,7 @@ body.route-settings {
 .settings-head .setup-link { margin-left: auto; border: 1px solid var(--set-edge); text-decoration: none; }
 
 .settings-scroll { flex: 1; min-height: 0; overflow-y: auto; scroll-padding: 24px; }
-.settings-column { padding-block: 28px 96px; }
+.settings-column { padding-block: 14px 96px; }
 .context-save { align-items: center; padding: 12px 16px; border-top: 1px solid var(--set-rule); margin: 0; }
 .context-save .field-note { margin: 0; }
 .context-settings .setting-group > .setting-details { padding: 12px 16px; margin: 0; border-top: 1px solid var(--set-rule); }
@@ -629,7 +629,7 @@ input[type="range"] { width: 220px; accent-color: var(--accent); }
 .link-list > li:hover { background: var(--hover); }
 .link-list li[data-error="true"] button { color: var(--danger); }
 
-/* Narrow windows: categories become a scrolling strip above the content. */
+/* Narrow windows: the category picker replaces the sidebar. */
 @media (max-width: 720px) {
   .settings { height: auto; min-height: 100dvh; display: block; }
   body.route-settings { overflow: auto; }
@@ -648,7 +648,7 @@ input[type="range"] { width: 220px; accent-color: var(--accent); }
   .settings-head-inner { min-height: 55px; }
   .settings-label { display: none; }
   .settings-scroll { overflow: visible; }
-  .settings-column { padding-block: 20px 64px; }
+  .settings-column { padding-block: 12px 64px; }
 }
 
 @media (max-width: 560px) {
@@ -667,9 +667,12 @@ input[type="range"] { width: 220px; accent-color: var(--accent); }
   .range-control { width: 100%; }
   .range-control input[type="range"] { flex: 1; width: auto; }
   .space-item { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 8px 10px; }
-  .space-item .space-name-input { grid-column: 2 / -1; margin-left: 0; padding-inline: 0; }
+  .space-item .space-name-input { grid-column: 2 / -1; }
   .space-item .tone-select { grid-column: 2; grid-row: 2; }
+  .tone-select select { width: 100%; min-width: 0; }
   .space-item .space-actions { grid-column: 3; grid-row: 2; }
+  :is([data-passwords], #sync-settings) .setting-row > .button,
+  [data-password-import-guide] .setting-actions > .button { width: 100%; min-height: 36px; }
   .onboarding { padding: 18px 14px 14px; }
   .key-row, .update-row { flex-wrap: wrap; }
   .key-row .text-input { flex-basis: 100%; }
@@ -678,7 +681,7 @@ input[type="range"] { width: 220px; accent-color: var(--accent); }
   .result-description { white-space: normal; }
   /* A segmented control on its own line spans the row, so options are easy to hit. */
   .settings .setting-row:has(> .segmented) > .segmented { display: flex; width: 100%; }
-  .settings .setting-row:has(> .segmented) > .segmented [role="radio"] { flex: 1 1 0; min-width: 0; height: 30px; padding-inline: 6px; }
+  .settings .setting-row > .segmented [role="radio"] { flex: 1 1 0; min-width: max-content; height: 30px; padding-inline: 6px; }
 }
 
 @media (forced-colors: active) {
@@ -740,6 +743,9 @@ input[type="range"] { width: 220px; accent-color: var(--accent); }
 @media (max-width: 640px) {
   .experiment-personality { flex-direction: column; align-items: stretch; }
   .experiment-group > .experiment-child { padding-left: 26px; }
+}
+@media (max-width: 360px) {
+  .settings .setting-row > .experiment-segmented [role="radio"] { flex-basis: 30%; }
 }
 
 /* Breezer looks in the theme picker: wider tiles after the six tones, each a

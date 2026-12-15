@@ -350,10 +350,10 @@ def check_top_chrome(tree):
     pinned = browser_view.split("bool BrowserView::IsZenModeTopChromePinned() const {", 1)[1].split("\n}", 1)[0]
     require("!UsesBreezerSidebarAddress()" in pinned and "GetBoolean(" in pinned,
             "The top bar pin must be suppressed only while the sidebar editor is active")
-    require("const bool in_top_trigger = !sidebar_address" in browser_view and
+    require("const bool in_top_trigger = IsPointInZenTopTrigger(cursor);" in browser_view and
             "GetTopChromeRevealRatio() > 0.0f" in browser_view and
             "workspace->FocusAddress(base::BindOnce(" in browser_view,
-            "Address mode must suppress top-edge reveal and aim the shortcut at the sidebar")
+            "Address mode must allow top-edge reveal for the AI button and aim the shortcut at the sidebar")
     focus = browser_view.split("void BrowserView::SetFocusToLocationBar(", 1)[1].split("\n}", 1)[0]
     fallback = browser_view.split("void BrowserView::FocusFallbackLocationBar(", 1)[1].split("\n}", 1)[0]
     require(focus.index("++breezer_address_focus_request_") < focus.index("if (!is_user_initiated)") and

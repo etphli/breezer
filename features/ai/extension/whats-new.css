@@ -420,7 +420,6 @@ body {
 .art .stroke-quiet { stroke: var(--muted); stroke-width: 1.5; }
 .art .stroke-ink { stroke: color-mix(in srgb, var(--ink) 75%, transparent); stroke-width: 1.5; }
 .art .swirl { stroke: var(--accent); stroke-width: 2.4; }
-.art .dash { stroke-dasharray: 4 4; }
 .art .s2 { fill: #e2c27a; }
 .art .s3 { fill: #7d93c9; }
 
@@ -431,7 +430,6 @@ body {
 .art .wind-stroke.thin { stroke-width: 1.6; }
 .art .wind-halo { fill: none; stroke: #2f52d6; stroke-width: 1.5; opacity: .35; }
 .art .split-icon { fill: none; stroke: var(--accent); stroke-width: 1.6; }
-.art .focus-ring { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 3 2; }
 .art .active-pane { fill: none; stroke: var(--accent); stroke-width: 2; }
 .art .divider { fill: color-mix(in srgb, var(--ink) 40%, var(--plate)); }
 .art .look-ring { fill: none; stroke: var(--accent); stroke-width: 2.4; }

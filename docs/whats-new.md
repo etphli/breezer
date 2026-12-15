@@ -40,7 +40,7 @@ A patch may add a second `.patch-pair` and end with a `.patch-limit` block that 
 
 ## 1.4 edition
 
-The 1.4.0 page introduces the sidebar wind button, Split View, six landscapes, chat, downloads, the new homes for settings and the optional clock. Patches share the 1.4.0 seen key. The [1.3 edition](https://github.com/etphli/breezer/blob/v1.3.7/features/ai/extension/whats-new.html) stays available with its release.
+The 1.4.0 page introduces the toolbar wind button, Split View, six landscapes, chat, downloads, the new homes for settings and the optional clock. Patches share the 1.4.0 seen key. The [1.3 edition](https://github.com/etphli/breezer/blob/v1.3.7/features/ai/extension/whats-new.html) stays available with its release.
 
 ## Page contract
 

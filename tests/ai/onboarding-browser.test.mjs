@@ -513,11 +513,22 @@ test('first-run setup walks through name, layout, theme, import, Organato and th
 
   {
     const { context, page } = await open({ platform: 'windows', width: 390, height: 844, reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 320, height: 720 });
+    const checkPreview = async () => {
+      const step = await page.locator('.wl-step:not([hidden])').boundingBox();
+      const preview = await page.locator('#wl-mini').boundingBox();
+      assert.ok(preview.y >= step.y + step.height, 'the preview stays below the active form');
+      const next = await page.locator('#wl-next').boundingBox();
+      assert.ok(next.y + next.height <= 720, 'Continue stays visible while the form scrolls');
+    };
     for (const step of ['welcome', 'you', 'layout', 'theme', 'browsing']) {
       await page.locator(`section[data-step="${step}"]`).waitFor();
+      if (step === 'browsing') await checkPreview();
       await page.locator('#wl-next').click();
     }
     assert.match(await page.locator('#wl-import-firefox').innerText(), /Choose Firefox and check Saved passwords/);
+    await checkPreview();
+    await page.setViewportSize({ width: 390, height: 844 });
     await shot(page, 'windows-import');
     await page.getByRole('button', { name: 'Import browser data' }).click();
     await page.getByRole('button', { name: 'Import password CSV' }).click();

@@ -302,7 +302,7 @@ function renderWelcomeStatus(selected) {
     showAccounts = !connected;
     text = connected ? 'Choose a model to start.' : 'Sign in to Codex or Claude to start.';
     action = connected ? 'Choose a model' : $('welcome-account-steps').open ? 'Refresh accounts' : 'Set up an account';
-  } else if (state.pageKnown && !state.page) {
+  } else if (!fullChat && state.pageKnown && !state.page) {
     text = 'Open a web page to summarize it or get help with it. You can still ask anything below.';
   }
   $('welcome-status').hidden = !text;

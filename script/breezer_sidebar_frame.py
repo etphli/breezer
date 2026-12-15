@@ -12,7 +12,7 @@ the vertical tab strip region after the workspace replacements have run.
 - A floating sidebar is inset and rounded. When the top bar is visible, the
   floating sidebar opens below it.
 - The sidebar address experiment hides the top bar and uses its own editor.
-  Toolbar-anchored menus and other native controls can reveal it temporarily.
+  Hovering at the top edge or opening a toolbar menu reveals it temporarily.
 - The document fills the region edge to edge, so no frame-colored bands show
   above or below it, and it takes the region's rounded floating shape.
 - The unpinned (zen mode) sidebar keeps its native resize edge, placed at the
@@ -148,12 +148,11 @@ void BrowserView::RevealTopChromeForExtensionsMenu() {
             "  if (!IsZenModeEnabled() || UsesBreezerSidebarAddress()) {",
         ),
         (
-            "  const bool in_top_trigger = IsPointInZenTopTrigger(cursor);\n"
             "  const bool in_top_chrome = IsPointInZenTopChromeBounds(cursor);",
-            """  const bool sidebar_address = UsesBreezerSidebarAddress();
-  const bool in_top_trigger = !sidebar_address && IsPointInZenTopTrigger(cursor);
+            """  // Keep the top edge available for Breezer AI. A hidden toolbar
+  // must not claim the whole toolbar-height band as a hover target.
   const bool in_top_chrome =
-      (!sidebar_address || GetTopChromeRevealRatio() > 0.0f) &&
+      (!UsesBreezerSidebarAddress() || GetTopChromeRevealRatio() > 0.0f) &&
       IsPointInZenTopChromeBounds(cursor);""",
         ),
         (
@@ -767,6 +766,38 @@ def _layout_replacements():
 def _toolbar_replacements():
     press = "void ToolbarView::VerticalTabsCollapseButtonPressed(const ui::Event& event) {\n"
     return [
+        (
+            '#include "ui/gfx/paint_vector_icon.h"\n',
+            '#include "ui/gfx/paint_vector_icon.h"\n'
+            '#include "ui/gfx/vector_icon_types.h"\n',
+        ),
+        (
+            "  if (extensions_container) {\n",
+            """  // Keep the assistant beside Extensions even with horizontal tabs.
+  if (!browser_->GetProfile()->IsOffTheRecord() &&
+      !browser_->GetProfile()->IsGuestSession()) {
+    static constexpr gfx::PathElement kWindPath[] = {
+        gfx::CANVAS_DIMENSIONS, 24, gfx::STROKE, 2,
+        gfx::MOVE_TO, 9.8f, 4.4f, gfx::ARC_TO, 2, 2, 0, 1, 1, 11, 8,
+        gfx::H_LINE_TO, 2,
+        gfx::MOVE_TO, 17.5f, 8, gfx::ARC_TO, 2.5f, 2.5f, 0, 1, 1, 19.5f, 12,
+        gfx::H_LINE_TO, 2,
+        gfx::MOVE_TO, 12.8f, 19.6f, gfx::ARC_TO, 2, 2, 0, 1, 0, 14, 16,
+        gfx::H_LINE_TO, 2};
+    static constexpr gfx::VectorIconRep kWindReps[] = {{kWindPath}};
+    static constexpr gfx::VectorIcon kWindIcon(kWindReps, 1, "BreezerAI");
+    auto* assistant = AddChildView(std::make_unique<ToolbarButton>(
+        base::BindRepeating(callback, browser_, IDC_TOGGLE_BREEZER_AI)));
+    assistant->SetVectorIcon(kWindIcon);
+    assistant->SetHorizontalAlignment(gfx::ALIGN_CENTER);
+    const auto label = l10n_util::GetStringUTF16(IDS_BREEZER_AI);
+    assistant->SetTooltipText(label);
+    assistant->GetViewAccessibility().SetName(label);
+  }
+
+  if (extensions_container) {
+""",
+        ),
         (
             press,
             press +

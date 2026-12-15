@@ -71,8 +71,8 @@ test('Continue browsing closes this tab, else the window', async () => {
 test('the new edition shows 1.4 features and their verification limits', () => {
   assert.doesNotMatch(text, /Update 1\.[123]\.\d|Slipstream|\d+(?:\.\d+)?\s*(?:%|ms|MiB|x faster)|faster than Chrome|times faster/);
   assert.match(html, /<h2 id="features-title" class="visually-hidden">New in Breezer 1\.4<\/h2>/);
-  assert.match(text, /blue wind button/i);
-  assert.match(text, /top-left corner of the sidebar/i);
+  assert.match(text, /wind button at the top right of the toolbar, beside Extensions/i);
+  assert.match(text, /Right-click a tab in the sidebar and choose Split View/i);
   assert.match(text, /Chromium's built-in side-by-side tabs/);
   assert.match(text, /keyboard access/i);
   assert.match(text, /downloads/i);
