@@ -52,7 +52,7 @@ jobs:
   changes:
     name: Select affected checks
     if: github.event_name == 'pull_request' || inputs.suite == 'last-commit'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     timeout-minutes: 2
     outputs:
       unit: ${{ steps.plan.outputs.unit }}
@@ -314,7 +314,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.browsers != '[]' }}
     name: Browser tests (${{ matrix.suite }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     strategy:
       fail-fast: false
@@ -337,6 +337,12 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: '24'
+      - name: Restore locked Playwright browsers
+        id: playwright
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ matrix.suite == 'translation' && 'full' || 'shell' }}-${{ hashFiles('tests/ai/package-lock.json') }}
       - name: Install and verify browser fixture dependencies
         working-directory: tests/ai
         env:
@@ -355,6 +361,12 @@ jobs:
           then
             npx playwright install-deps chromium
           fi
+      - name: Save the shared browser download once per variant
+        if: steps.playwright.outputs.cache-hit != 'true' && (matrix.suite == 'assistant' || matrix.suite == 'translation' || matrix.suite == 'site' && needs.changes.outputs.browsers == '["site"]')
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.playwright.outputs.cache-primary-key }}
       - name: Run browser fixtures
         if: matrix.suite != 'site'
         env:
