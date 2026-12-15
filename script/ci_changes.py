@@ -1,0 +1,62 @@
+"""Select CI for a PR merge tree. Unrecognised paths require the full suite."""
+import json
+import os
+import subprocess
+import sys
+
+BROWSERS = ('assistant', 'workspace', 'settings', 'pages-and-whats-new', 'translation', 'site')
+FULL = {'unit', 'upstream', 'tooling', 'overlays', 'native', 'windows', *BROWSERS}
+
+
+def affected(paths):
+    jobs = set()
+    for path in paths:
+        if path.startswith(('docs/upstream-originals/', 'docs/update-queue.md')):
+            return FULL
+        if path in ('README.md', 'AGENTS.md') or path.startswith('docs/'):
+            continue
+        if path.startswith(('site/', 'advertising/')):
+            jobs.add('site')
+        elif path.startswith(('script/windows/', 'tests/windows/', 'tests/windows_import_test.py')):
+            jobs.update(('windows', 'tooling'))
+        elif path.startswith(('features/ai/host/', 'features/ai/windows/')):
+            jobs.update(('unit', 'tooling', 'windows', 'overlays'))
+        elif path.startswith('features/ai/extension/'):
+            # Packaging and native overlays copy the whole extension. Browser
+            # fixtures also share pages, settings, background and theme code.
+            jobs.update(('unit', 'tooling', 'overlays', 'windows', *BROWSERS))
+        elif path.startswith('features/rust-performance/'):
+            jobs.update(('unit', 'tooling'))
+        elif path.startswith('tests/benchmark-') and path.endswith('.test.mjs'):
+            jobs.add('benchmark-tests')
+        elif path.startswith(('tests/ai/', 'tests/sync/')) and path.endswith('.test.mjs'):
+            jobs.update(('unit', *BROWSERS))
+        else:
+            return FULL
+    return jobs if paths else FULL
+
+
+def main():
+    # PR checkouts are merge commits. Compare the tested tree to its actual
+    # first parent. --no-renames includes both sides of cross-area moves.
+    diff = subprocess.run(['git', 'diff', '--no-renames', '--name-only', '-z', 'HEAD^1', 'HEAD'],
+                          stdout=subprocess.PIPE)
+    paths = [os.fsdecode(p) for p in diff.stdout.split(b'\0') if p]
+    jobs = FULL if diff.returncode else affected(paths)
+    if not jobs:
+        subprocess.run(['git', 'diff', '--check', 'HEAD^1', 'HEAD'], check=True)
+    if 'benchmark-tests' in jobs and 'unit' not in jobs:
+        # Keep the small dependency-free accounting tests on this runner.
+        subprocess.run(['node', '--test', *sorted(
+            'tests/' + name for name in os.listdir('tests')
+            if name.startswith('benchmark-') and name.endswith('.test.mjs'))], check=True)
+    browsers = [suite for suite in BROWSERS if suite in jobs]
+    print('Selected:', sorted(jobs) or ['documentation whitespace'])
+    with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+        for job in sorted(FULL.difference(BROWSERS)):
+            print(f'{job}={str(job in jobs).lower()}', file=output)
+        print('browsers=' + json.dumps(browsers, separators=(',', ':')), file=output)
+
+
+if __name__ == '__main__':
+    main()
