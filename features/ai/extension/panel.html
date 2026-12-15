@@ -87,6 +87,12 @@
           <button type="button" id="refresh-models" class="icon-button" aria-label="Refresh models" title="Refresh models"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12a7 7 0 1 1-2.05-4.95M19 4v4h-4"/></svg></button>
           <button type="button" id="close-model-menu" class="icon-button" aria-label="Close model picker" title="Close model picker"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         </div>
+        <div class="work-links" role="group" aria-label="Open a workspace">
+          <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer" title="Choose Work if ChatGPT shows separate tabs">ChatGPT Work ↗</a>
+          <a href="claude://cowork/new" title="Start a new session in Claude Desktop">Claude Cowork ↗</a>
+          <a href="https://claude.ai/" target="_blank" rel="noopener noreferrer" title="Choose Home in Claude" aria-label="Claude Cowork on the web">Web ↗</a>
+          <p><button type="button" id="copy-work-draft" hidden>Copy draft text</button><span id="work-note" role="status">Opens separately. Nothing is sent.</span></p>
+        </div>
         <div id="provider-filter" class="provider-filter" role="group" aria-label="Show models from" hidden></div>
         <div class="model-menu-body">
           <div id="model-options" class="model-options" role="group" aria-label="Models"></div>

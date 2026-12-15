@@ -2,6 +2,18 @@ const aliases = new Set(['latest', 'current', 'default', 'stable']);
 const HIDDEN_GPT_FAMILIES = new Set(['gpt:astra']);
 
 export const MODEL_KEY = 'breezerModel';
+export const MODEL_CHOICE_KEY = 'breezerModelChoice';
+
+// Session memory is only for display while live discovery checks access.
+export function rememberModel(api, match) {
+  const choice = match ? {
+    provider: match.provider.id,
+    model: match.model.id,
+    label: match.model.label || match.model.id,
+  } : null;
+  void api.storage.session.set({ [MODEL_CHOICE_KEY]: choice }).catch(() => {});
+  return choice;
+}
 
 export const providerLabel = id => id === 'codex' ? 'Codex' : id === 'claude' ? 'Claude' : id;
 

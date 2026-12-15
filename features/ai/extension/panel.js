@@ -3,7 +3,7 @@ import { ResearchSources, maskSecrets } from './research-sources.js';
 import { readableSourceURL, renderSearchSources, renderSourcePreviews } from './assistant-search.js';
 import { renderMessage, createMessageStream } from './render-message.js';
 import { appendGeneratedImage, appendImageGallery, appendSearchFallback, renderReplyWidget, validGeneratedImage } from './reply-widgets.js';
-import { MODEL_KEY, connectedModel, modelProviders, preferredModel, providerLabel, selectModel } from './model-catalog.js';
+import { MODEL_CHOICE_KEY, MODEL_KEY, rememberModel, connectedModel, modelProviders, preferredModel, providerLabel, selectModel } from './model-catalog.js';
 import { startPanelTheme } from './panel-theme.js';
 import { normalizeThemeProposal, readThemeState, renderThemeProposal, restorePreviousLook } from './browser-theme.js';
 import { detectBrowserTask } from './browser-task-intent.js';
@@ -74,6 +74,8 @@ const state = {
   recallOSRequest: null,
   providers: [],
   discoveryPending: true,
+  previewLabels: [],
+  cachedChoice: null,
   selection: null,
   preferredModel: null,
   modelRefreshQueued: false,
@@ -278,7 +280,10 @@ function updateControls() {
   if (!selected && !state.discoveryPending) $('prompt').placeholder = 'Draft a message…';
   renderWelcomeStatus(selected);
   document.querySelector('.panel').dataset.accountState = selected ? 'ready' : state.discoveryPending ? 'connecting' : 'signed-out';
-  $('model-label').textContent = selected ? selected.model.label || selected.model.id : state.discoveryPending ? 'Loading models…' : 'Accounts';
+  const choice = state.cachedChoice;
+  const pendingLabel = choice && choice.provider === state.preferredModel?.provider && choice.model === state.preferredModel.model
+    ? choice.label : 'Loading models…';
+  $('model-label').textContent = selected ? selected.model.label || selected.model.id : state.discoveryPending ? pendingLabel : 'Accounts';
   $('provider-dot').classList.toggle('connected', Boolean(selected));
   $('model-button').title = selected ? `${providerLabel(selected.provider.id)} · ${selected.model.label || selected.model.id}` : state.discoveryPending ? 'Checking connected accounts' : 'Choose a model';
   $('model-button').disabled = running;
@@ -345,7 +350,14 @@ function renderModels() {
   const query = state.modelQuery.trim().toLowerCase();
   const groups = [];
   let matches = 0;
-  if (!state.providers.length) groups.push(el('p', 'provider-error', 'Checking your local Codex and Claude accounts…'));
+  if (!state.providers.length && state.discoveryPending) {
+    groups.push(el('p', 'provider-error', 'Checking your local Codex and Claude accounts…'));
+    for (const label of state.previewLabels) {
+      if (!label.toLowerCase().includes(query)) continue;
+      matches++;
+      groups.push(el('span', 'provider-heading', label));
+    }
+  }
   for (const provider of state.providers) {
     if (state.modelProvider && provider.id !== state.modelProvider) continue;
     const connected = provider.available && provider.authenticated;
@@ -437,6 +449,15 @@ function applyModelSelection(preferred) {
   state.preferredModel = preferred;
   if (!state.modelRefreshQueued) state.selection = selectModel(state.providers, preferred);
   else if (!state.running) state.selection = null;
+  // Another window may have selected a model newer than this catalog.
+  if (!state.discoveryPending && !state.modelRefreshQueued) {
+    const match = connectedModel(state.providers, preferred);
+    const label = match?.model.label || match?.model.id;
+    const cached = state.cachedChoice;
+    if (cached?.provider !== match?.provider.id || cached?.model !== match?.model.id || cached?.label !== label) {
+      state.cachedChoice = rememberModel(chrome, match);
+    }
+  }
   renderModels();
   updateControls();
 }
@@ -454,6 +475,8 @@ function setModelMenu(open, focus = false) {
   $('model-menu').hidden = !open;
   $('model-button').setAttribute('aria-expanded', String(open));
   if (open && !wasOpen) {
+    $('copy-work-draft').hidden = !$('prompt').value.trim();
+    $('work-note').textContent = 'Opens separately. Nothing is sent.';
     // Each opening starts from the full list.
     state.modelQuery = '';
     state.modelProvider = '';
@@ -1169,7 +1192,13 @@ function receive(message) {
   if (message.type === 'recallos-preview-result') return acceptRecallOSPreview(message);
   if (message.type === 'turn-state') return restoreTurn(message);
   if (message.type === 'research-invalidated') { research.invalidate(message.tabId, message.reason, !state.running?.submitted); return; }
+  if (message.type === 'model-preview' && state.discoveryPending && !state.providers.length) {
+    state.previewLabels = message.labels;
+    if (!$('model-menu').hidden) renderModels();
+    return;
+  }
   if (message.type === 'status') {
+    state.previewLabels = [];
     acceptProviders(message.providers);
     sendNewTabDraft();
     return;
@@ -1185,6 +1214,7 @@ function receive(message) {
     state.discoveryPending = false;
     const reason = typeof message.error === 'string' ? message.error : 'The provider ended the reply without a reason.';
     if (discoveryFailed) {
+      state.previewLabels = [];
       keepNewTabDraft();
       state.modelRefreshQueued = false;
       applyModelSelection(state.preferredModel);
@@ -1460,6 +1490,16 @@ function clearedChats(epoch) {
 }
 $('model-button').addEventListener('click', (event) => setModelMenu($('model-menu').hidden, event.detail === 0));
 $('close-model-menu').addEventListener('click', dismissModelMenu);
+$('copy-work-draft').addEventListener('click', async () => {
+  const draft = $('prompt').value;
+  if (!draft.trim()) return;
+  try {
+    await navigator.clipboard.writeText(draft);
+    $('work-note').textContent = 'Text copied. Paste it in the workspace.';
+  } catch {
+    $('work-note').textContent = 'Couldn’t copy. Select and copy the draft manually.';
+  }
+});
 // Arrows move between search and the model list; typing on a model searches.
 $('model-menu').addEventListener('keydown', (event) => {
   const search = $('model-search');
@@ -1807,14 +1847,17 @@ async function initialize() {
       source = openChatEntry(currentTab.id);
       if (source === 'asked') restoreNewTabDraft(currentTab.id);
     }
-    const [saved, currentWindow, experiments, epoch] = await Promise.all([
+    const [saved, currentWindow, experiments, epoch, memory] = await Promise.all([
       chrome.storage.local.get(['breezerProfile', MODEL_KEY, 'breezerModelPreferences']),
       fullChat ? null : chrome.windows.getCurrent(),
       fullChat ? null : readExperiments(chrome),
       readChatEpoch(chrome).catch(() => ''),
+      chrome.storage.session.get(MODEL_CHOICE_KEY).catch(() => ({})),
     ]);
     if (saved.breezerProfile && typeof saved.breezerProfile.name === 'string' && typeof saved.breezerProfile.context === 'string') state.profile = saved.breezerProfile;
     if (!modelChangeObserved) state.preferredModel = preferredModel(saved[MODEL_KEY]);
+    const choice = memory[MODEL_CHOICE_KEY];
+    if (preferredModel(choice) && typeof choice.label === 'string') state.cachedChoice = choice;
     if (saved.breezerModelPreferences && typeof saved.breezerModelPreferences === 'object' && !Array.isArray(saved.breezerModelPreferences)) state.preferences = saved.breezerModelPreferences;
     state.windowId = fullChat ? currentTab.windowId : currentWindow.id;
     state.sessionKey = fullChat ? FULL_CHAT_PREFIX + currentTab.id : `breezer-conversation-${state.windowId}`;

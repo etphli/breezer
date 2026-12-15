@@ -7,7 +7,7 @@ import { installPanelFixture } from './panel-browser-fixture.mjs';
 import { installPanelAreaEvents } from './fixtures/host-main-port/panel-storage-fixture.mjs';
 import { detectBrowserTask } from '../../features/ai/extension/browser-task-intent.js';
 import { themeReferenceImages } from '../../features/ai/extension/theme-references.js';
-import { MODEL_KEY, preferredModel } from '../../features/ai/extension/model-catalog.js';
+import { MODEL_CHOICE_KEY, MODEL_KEY, preferredModel, rememberModel } from '../../features/ai/extension/model-catalog.js';
 import * as experiments from '../../features/ai/extension/experiments.js';
 
 const source = fs.readFileSync(new URL('../../features/ai/extension/panel.js', import.meta.url), 'utf8');
@@ -72,7 +72,7 @@ function harness(code, initial = [], ids = []) {
     ...experiments,
     detectBrowserTask,
     themeReferenceImages,
-    MODEL_KEY, preferredModel, listenForNewTabAsk() {},
+    MODEL_CHOICE_KEY, MODEL_KEY, preferredModel, rememberModel, listenForNewTabAsk() {},
     ResearchSources: class { size = 0; selected = new Map(); clear() {} },
     requestAnimationFrame(fn) { counts.frames++; frames.push(fn); },
     renderMessage(body, text) { renders.push(text); body.textContent = text; },

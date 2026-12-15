@@ -164,3 +164,43 @@ test('a warmed helper cannot run tools or chats and an error discards it', async
   await chat();
   assert.equal(natives.length, 2);
 });
+
+test('a cold chat previews only recent names and still checks its own helper', async t => {
+  const { chat, natives } = fixture(t);
+  const first = await chat();
+  natives[0].onMessage.emit({ type: 'status', providers: [
+    { ...PROVIDERS[0], setup: 'private setup', models: [{ id: 'test', label: 'Visible', private: 'secret' }] },
+    { id: 'claude', available: true, authenticated: false, models: [{ id: 'hidden' }] },
+  ] });
+  await flush();
+  first.onDisconnect.emit();
+  const next = await chat();
+  assert.deepEqual(next.sent.filter(m => m.type.startsWith('model') || m.type === 'status'),
+    [{ type: 'model-preview', labels: ['Visible'] }]);
+  assert.deepEqual(natives[1].sent, [{ type: 'init' }]);
+  natives[1].onMessage.emit({ type: 'status', providers: [] });
+  await flush();
+  assert.deepEqual(next.sent.at(-1), { type: 'status', providers: [] });
+  next.onDisconnect.emit();
+  const signedOut = await chat();
+  assert.ok(!signedOut.sent.some(m => m.type === 'model-preview'));
+  natives[2].onMessage.emit({ type: 'status', providers: PROVIDERS });
+  await flush();
+  signedOut.onDisconnect.emit();
+  t.mock.timers.tick(WARM_LIFETIME_MS);
+  assert.ok(!(await chat()).sent.some(m => m.type === 'model-preview'));
+});
+
+test('discovery overlaps restoration but cannot release a draft before the saved turn', async t => {
+  const { api, natives, chat } = fixture(t);
+  const saved = Promise.withResolvers();
+  api.storage.session = { get: key => saved.promise.then(turn => ({ [key]: turn })) };
+  const port = await chat();
+  assert.deepEqual(natives[0].sent, [{ type: 'init' }]);
+  natives[0].onMessage.emit({ type: 'status', providers: PROVIDERS });
+  await flush();
+  assert.equal(port.sent.length, 0);
+  saved.resolve({ type: 'turn-state', id: 'saved' });
+  await flush();
+  assert.deepEqual(port.sent.map(m => m.type), ['turn-state', 'status']);
+});

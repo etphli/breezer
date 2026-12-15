@@ -97,6 +97,20 @@ try {
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#control-tip').isVisible(), false, 'Escape dismisses the control explanation');
 
+  // Workspaces open outside Breezer. Only an explicit copy touches draft text.
+  await page.locator('#prompt').fill('Private draft & ? #');
+  await openModelOptions();
+  assert.deepEqual(await page.locator('.work-links a').evaluateAll(links => links.map(a => a.getAttribute('href'))),
+    ['https://chatgpt.com/', 'claude://cowork/new', 'https://claude.ai/']);
+  assert.equal(await page.evaluate(() => window.copiedCommand), undefined);
+  await page.locator('#copy-work-draft').click();
+  assert.equal(await page.evaluate(() => window.copiedCommand), 'Private draft & ? #');
+  assert.equal(await page.locator('#prompt').inputValue(), 'Private draft & ? #');
+  assert.equal(await page.evaluate(() => window.sent.some(m => m.type === 'chat')), false);
+  await page.keyboard.press('Escape');
+  await page.locator('#prompt').fill('');
+  await page.evaluate(() => { delete window.copiedCommand; });
+
   // Keyboard: the model menu opens onto the selected model, arrows move, Escape returns focus.
   await page.locator('#model-button').focus();
   await page.keyboard.press('Enter');
@@ -268,7 +282,7 @@ try {
   assert.equal(await checked('reasoning'), 'medium');
   assert.equal(await checked('speed'), 'fast');
   await page.reload();
-  await page.getByRole('button', { name: /GPT-6.1 Sol/ }).waitFor();
+  await page.locator('.panel[data-account-state="ready"]').waitFor();
   assert.equal(await checked('reasoning'), 'medium');
   assert.equal(await checked('speed'), 'fast');
   assert.deepEqual(await page.evaluate(() => window.testStorage.local.breezerModelPreferences['codex:gpt-6.1-sol']), { reasoning: 'medium', speed: 'fast' });
@@ -976,6 +990,60 @@ try {
   assert.equal(pdfRequest.control, false);
   assert.equal(pdfRequest.includeContext, true);
   await pdf.close();
+  const catalogPage = await browser.newPage({ viewport: { width: 320, height: 640 } });
+  await catalogPage.addInitScript({ content: `
+    (${installPanelFixture})();
+    (${installPanelAreaEvents})();
+    const connect = chrome.runtime.connect;
+    chrome.runtime.connect = () => {
+      const port = connect();
+      const post = port.postMessage;
+      port.postMessage = message => message.type === 'init'
+        ? emit({ type: 'model-preview', labels: ['Previous model'] })
+        : message.type === 'refresh-models' ? sent.push(message) : post(message);
+      return port;
+    };
+  ` });
+  await catalogPage.goto(new URL('/panel.html', page.url()).href);
+  await catalogPage.locator('#prompt').fill('Wait for live discovery');
+  await catalogPage.locator('#model-button').click();
+  await catalogPage.locator('#model-search').fill('previous');
+  await catalogPage.getByText('Previous model').waitFor();
+  assert.equal(await catalogPage.locator('#model-results').textContent(), '1 model');
+  await catalogPage.locator('#model-search').fill('');
+  assert.equal(await catalogPage.locator('#model-options button').count(), 0);
+  assert.equal(await catalogPage.locator('#send').isDisabled(), true);
+  await catalogPage.evaluate(() => emit({ type: 'status', providers: testProviders }));
+  assert.equal(await catalogPage.getByText('Previous model').count(), 0);
+  assert.equal(await catalogPage.locator('#send').isEnabled(), true);
+  assert.equal(await catalogPage.evaluate(() => sent.some(m => m.type === 'chat')), false);
+  await catalogPage.getByRole('button', { name: 'GPT-6 Luna', exact: true }).click();
+  const remembered = await catalogPage.evaluate(() => testStorage.session.breezerModelChoice);
+  assert.deepEqual(remembered, { provider: 'codex', model: 'gpt-6-luna', label: 'GPT-6 Luna' });
+  // Carry the fixture's in-memory session across destruction of the panel.
+  await catalogPage.evaluate(() => sessionStorage.setItem('breezer-fixture-session', JSON.stringify(testStorage.session)));
+  await catalogPage.reload();
+  await catalogPage.locator('.panel[data-account-state="connecting"]').waitFor();
+  assert.equal(await catalogPage.locator('#model-label').innerText(), 'GPT-6 Luna');
+  await catalogPage.locator('#prompt').fill('Still checking');
+  assert.equal(await catalogPage.locator('#send').isDisabled(), true);
+  await catalogPage.evaluate(() => emit({ type: 'status', providers: testProviders }));
+  // Settings can discover a model before the open sidebar refreshes its catalog.
+  await catalogPage.evaluate(async () => {
+    const choice = { provider: 'codex', model: 'gpt-6.2-terra' };
+    await chrome.storage.session.set({ breezerModelChoice: { ...choice, label: 'GPT-6.2 Terra' } });
+    await chrome.storage.local.set({ breezerModel: choice });
+    sessionStorage.setItem('breezer-fixture-session', JSON.stringify(testStorage.session));
+  });
+  assert.equal(await catalogPage.evaluate(() => sent.at(-1).type), 'refresh-models');
+  await catalogPage.reload();
+  await catalogPage.locator('.panel[data-account-state="connecting"]').waitFor();
+  assert.equal(await catalogPage.locator('#model-label').innerText(), 'GPT-6.2 Terra');
+  await catalogPage.evaluate(() => emit({ type: 'status', providers: [] }));
+  assert.equal(await catalogPage.locator('#model-label').innerText(), 'Accounts');
+  assert.equal(await catalogPage.evaluate(() => testStorage.session.breezerModelChoice), null);
+  await catalogPage.close();
+
   const opening = await browser.newPage();
   await opening.addInitScript({ content: `
     (${installPanelFixture})();

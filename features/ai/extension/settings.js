@@ -16,7 +16,7 @@ import { mountSettingsNav } from './settings-nav.js';
 import { mountBrowserControls } from './browser-settings.js';
 import { mountSearchSettings } from './assistant-search.js';
 import { HAS_APP_UPDATER, HAS_NATIVE_HELPER, NATIVE_HOST, PLATFORM } from './platform.js';
-import { MODEL_KEY, connectedModel, modelProviders, preferredModel, providerLabel, selectModel } from './model-catalog.js';
+import { MODEL_KEY, rememberModel, connectedModel, modelProviders, preferredModel, providerLabel, selectModel } from './model-catalog.js';
 import { DASHBOARD_ENABLED_KEY } from './dashboard-preference.js';
 import { THEME_LOOKS } from './panel-theme.js';
 import { ARTWORK_KEY, LOOK_UNDO_KEY, applyThemeColor, applyThemeLook, cancelThemeLook, readThemeLook } from './browser-theme.js';
@@ -174,6 +174,7 @@ function mountModelSettings(api) {
     try {
       await api.storage.local.set({ [MODEL_KEY]: value });
       if (saved === previous) saved = value;
+      if (key(saved) === key(value)) rememberModel(api, connectedModel(providers, value));
     } catch {
       if (!disposed) error.textContent = 'Couldn’t save your model choice. Try again.';
     } finally {
