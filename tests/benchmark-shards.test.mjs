@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { commonFlags, comparisonPlan, hostedPlan } from '../script/benchmark_browsers.mjs';
-import { combine } from '../script/summarize_browser_shards.mjs';
+import { combine, verifyReuse } from '../script/summarize_browser_shards.mjs';
 
 function options(shard, quick) {
   return { initializedProfiles: true, baselineBreezer: 'previous', trials: quick ? 1 : 6, shard, quick,
@@ -84,4 +84,39 @@ test('a timed-out tab on a single Mac stays in the combined tail and its own rep
   assert.equal(tabs.fullyLoadedMs.max, 20000);
   assert.equal(tabs.timedOut, 1);
   assert.deepEqual(result.shards.map(s => s.summary.chrome.productNewTabFullLoad.timedOut), [0, 1, 0]);
+});
+
+test('repeat runs require the same release images, versions and source commit on all Macs', () => {
+  const env = { CANDIDATE: 'v1.4.0', BASELINE: 'v1.3.7', NATIVE_SHA: 'a'.repeat(40) };
+  const images = [1, 2, 3].map(() => ({ candidate: '1'.repeat(64), baseline: '2'.repeat(64) }));
+  const releases = {};
+  for (const [tag, digest] of [[env.CANDIDATE, images[0].candidate], [env.BASELINE, images[0].baseline]]) {
+    releases[tag] = { tag_name: tag, assets: [{ name: 'Breezer-' + tag + '-arm64.dmg', digest: 'sha256:' + digest }] };
+  }
+  const reports = fixture(false);
+  for (const report of reports) {
+    report.environmentBefore.gitCommit = env.NATIVE_SHA;
+    report.browsers.breezer.version = '1.4.0';
+    report.browsers.baselineBreezer.version = '1.3.7';
+  }
+  verifyReuse(reports, images, releases, env);
+  for (const corrupt of [
+    r => r.images.pop(),
+    r => r.images[2].baseline = '0'.repeat(64),
+    r => r.releases[env.CANDIDATE].assets[0].digest = null,
+    r => r.releases[env.BASELINE].assets[0].name = 'wrong.dmg',
+    r => r.reports[0].browsers.breezer.version = '1.3.7',
+    r => r.reports[1].environmentBefore.gitCommit = 'b'.repeat(40),
+  ]) {
+    const copy = structuredClone({ reports, images, releases });
+    corrupt(copy);
+    assert.throws(() => verifyReuse(copy.reports, copy.images, copy.releases, env));
+  }
+});
+
+test('reports with different pacing cannot be pooled', () => {
+  const reports = fixture(false);
+  reports[1].options.continuous = true;
+  reports[1].protocol = hostedPlan(reports[1].options).protocol + '-newtab-full-load';
+  assert.throws(() => combine(reports, 'full'));
 });
