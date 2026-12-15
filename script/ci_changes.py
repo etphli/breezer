@@ -2,7 +2,6 @@
 import json
 import os
 import subprocess
-import sys
 
 BROWSERS = ('assistant', 'workspace', 'settings', 'pages-and-whats-new', 'translation', 'site')
 FULL = {'unit', 'upstream', 'tooling', 'overlays', 'native', 'windows', *BROWSERS}
@@ -47,9 +46,11 @@ def main():
         subprocess.run(['git', 'diff', '--check', 'HEAD^1', 'HEAD'], check=True)
     if 'benchmark-tests' in jobs and 'unit' not in jobs:
         # Keep the small dependency-free accounting tests on this runner.
-        subprocess.run(['node', '--test', *sorted(
-            'tests/' + name for name in os.listdir('tests')
-            if name.startswith('benchmark-') and name.endswith('.test.mjs'))], check=True)
+        files = sorted('tests/' + name for name in os.listdir('tests')
+                       if name.startswith('benchmark-') and name.endswith('.test.mjs'))
+        if not files:
+            raise RuntimeError('Missing benchmark tests')
+        subprocess.run(['node', '--test', *files], check=True)
     browsers = [suite for suite in BROWSERS if suite in jobs]
     print('Selected:', sorted(jobs) or ['documentation whitespace'])
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:

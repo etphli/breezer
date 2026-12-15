@@ -1,4 +1,5 @@
 name: Breezer source and tests
+run-name: ${{ inputs.suite && format('Breezer {0} · {1}', inputs.suite, github.ref_name) || github.event.pull_request.title || github.event.head_commit.message }}
 
 on:
   push:
@@ -62,18 +63,20 @@ jobs:
       overlays: ${{ steps.plan.outputs.overlays }}
       browsers: ${{ steps.plan.outputs.browsers }}
     steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /script/ci_changes.py
-            /script/benchmark_browsers.mjs
-            /script/summarize_browser_shards.mjs
-            /tests/benchmark-*.test.mjs
+      # The repository is public. Fetch only two trees and the small set of
+      # files the selector runs, without credentials or a checkout post-step.
       - id: plan
-        run: python3 script/ci_changes.py
+        run: |
+          git init -q
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          if ! git fetch -q --no-tags --filter=blob:none --depth=2 origin "$GITHUB_SHA" ||
+             ! git update-ref HEAD FETCH_HEAD ||
+             ! git checkout -q HEAD -- script/ci_changes.py script/benchmark_browsers.mjs \
+               script/summarize_browser_shards.mjs 'tests/benchmark-*.test.mjs'; then
+            echo "::warning::Could not inspect the diff. Running the full suite."
+            exit 0
+          fi
+          python3 script/ci_changes.py
 
   unit:
     needs: changes
@@ -120,10 +123,10 @@ jobs:
           persist-credentials: false
           sparse-checkout-cone-mode: false
           sparse-checkout: |
-            /*
-            !/advertising/
-            !/site/videos/
-            !/docs/evidence/*
+            /upstream/
+            /upstream.lock.json
+            /script/
+            /docs/upstream-originals/
       - uses: actions/setup-python@v6
         with:
           python-version-file: upstream/helium-macos/helium-chromium/.python-version
@@ -151,12 +154,12 @@ jobs:
             !/docs/evidence/*
       - uses: actions/setup-python@v6
         with:
-          python-version-file: upstream/helium-macos/helium-chromium/.python-version
+          python-version: '3.12'
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
-      - name: Install pinned build dependencies
-        run: python -m pip install -r upstream/helium-macos/helium-chromium/.requirements.txt
+          node-version: '24'
+      - name: Install pinned branding dependency
+        run: python -m pip install "$(sed -n '/^pillow==/p' upstream/helium-macos/helium-chromium/.requirements.txt)"
       - name: Check build script syntax
         run: |
           bash -n script/build_and_run.sh
@@ -267,12 +270,17 @@ jobs:
             !/advertising/
             !/site/videos/
             !/docs/evidence/
-      - name: Verify saved-frame build preparation
-        run: python3 script/check_breezer_frame_budget.py --fixture-source tests/fixtures/frame-budget/base --work-dir build/frame-budget-fixture-check
-      - name: Verify native scrollbar scheduling and failure controls
+      - name: Verify saved-frame preparation, scrollbars and failure controls
         run: |
-          python3 script/check_breezer_hidden_scrollbar.py --failure-controls
-          python3 script/check_breezer_hidden_scrollbar_prestart.py
+          python3 script/check_breezer_frame_budget.py --fixture-source tests/fixtures/frame-budget/base --work-dir build/frame-budget-fixture-check &
+          frame=$!
+          python3 script/check_breezer_hidden_scrollbar_prestart.py &
+          prestart=$!
+          status=0
+          python3 script/check_breezer_hidden_scrollbar.py --failure-controls || status=1
+          wait "$frame" || status=1
+          wait "$prestart" || status=1
+          exit "$status"
 
   windows-tooling:
     needs: changes
@@ -297,10 +305,7 @@ jobs:
         run: |
           command -v ninja
           python -m pip install "$(sed -n '/^pillow==/p' upstream/helium-macos/helium-chromium/.requirements.txt)"
-          for test in tests/windows/*_test.py; do
-            python "$test" -v
-          done
-          python tests/windows_import_test.py
+          printf '%s\n' tests/windows/*_test.py tests/windows_import_test.py | xargs -P 4 -n 1 python
       - name: Verify the PowerShell build counter
         shell: pwsh
         run: ./tests/windows/build-progress.test.ps1 -OutputDirectory $env:RUNNER_TEMP
@@ -322,6 +327,8 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /tests/
+            !/tests/fixtures/
+            !/tests/filter-source-overlays/fixtures/
             /features/
             /script/
             /assets/
@@ -329,7 +336,7 @@ jobs:
             ${{ matrix.suite == 'site' && '/advertising/' || '' }}
       - uses: actions/setup-node@v7.1.0
         with:
-          node-version: ${{ env.NODE_VERSION }}
+          node-version: '24'
       - name: Install and verify browser fixture dependencies
         working-directory: tests/ai
         env:
