@@ -44,6 +44,7 @@ export function combine(reports, mode) {
     assert.equal(options.settleSeconds, quick ? 2 : 5);
     const expected = plan.roundOrders.flatMap((order, i) => order.map(name => 'trial-' + (i + 1) + '-' + name));
     assert.deepEqual(report.setups.map(s => s.launchLabel), expected.map(label => label + '-setup'));
+    for (const setup of report.setups) assert.ok(nativeForegroundReady(setup.startupNativeForeground, setup.pid));
     assert.deepEqual(report.trials.map(t => t.launchLabel), expected.flatMap(label => [label + '-initialized', label + '-reused']));
     for (const trial of report.trials) {
       assert.equal(trial.launchLabel, 'trial-' + trial.trial + '-' + trial.browser + '-' + trial.profileState);
@@ -53,7 +54,8 @@ export function combine(reports, mode) {
         assert.equal(trial.actualPageTabCount, options.tabs);
         assert.equal(trial.memoryOneTab.samples.length, options.memorySamples);
         assert.equal(trial.memoryMultiTab.samples.length, options.memorySamples);
-        assert.equal(trial.newTabs.length, 2 * options.repetitions);
+        assert.deepEqual(trial.newTabs.map(tab => tab.requestedUrl),
+          ['about:blank', 'chrome://newtab/'].flatMap(url => Array(options.repetitions).fill(url)));
         assert.equal(trial.navigations.length, options.repetitions);
       }
       trials.push(trial);

@@ -42,7 +42,8 @@ export function hostedPlan(options) {
   const { shard, baselineBreezer, initializedProfiles, trials, quick } = options;
   assert.ok(Number.isInteger(shard) && shard >= 1 && shard <= 3, 'Expected --shard 1, 2 or 3');
   if (quick) {
-    assert.ok(initializedProfiles && !options.physicalFootprint, 'Smoke checks use initialized profiles and RSS');
+    assert.ok(initializedProfiles && trials === 1 && !options.physicalFootprint,
+      'Smoke checks use one initialized round and RSS');
     return { protocol: 'installed-browser-v9-hosted-smoke', roundOrders: [[smokeBrowsers[shard - 1]]] };
   }
   assert.ok(baselineBreezer && initializedProfiles && trials === 6, 'Shards require six initialized three-way trials');

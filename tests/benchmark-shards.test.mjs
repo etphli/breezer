@@ -4,7 +4,7 @@ import { commonFlags, comparisonPlan, hostedPlan } from '../script/benchmark_bro
 import { combine } from '../script/summarize_browser_shards.mjs';
 
 function options(shard, quick) {
-  return { initializedProfiles: true, baselineBreezer: 'previous', trials: 6, shard, quick,
+  return { initializedProfiles: true, baselineBreezer: 'previous', trials: quick ? 1 : 6, shard, quick,
     tabs: 10, repetitions: quick ? 2 : 3, memorySamples: quick ? 3 : 5, settleSeconds: quick ? 2 : 5,
     newTabSamples: quick ? 3 : 40 };
 }
@@ -36,7 +36,7 @@ function fixture(quick) {
       report.trials.push({ ...launch, launchLabel: label + 'initialized', profileState: 'initialized',
         actualPageTabCount: 10, memoryOneTab: memory, memoryMultiTab: memory,
         newTabFullLoads: Array(o.newTabSamples).fill({ usableMs: 2, fullyLoadedMs: 3 }),
-        newTabs: Array(o.repetitions).fill(['about:blank', 'chrome://newtab/'].map(requestedUrl => ({ requestedUrl, usableMs: 1 }))).flat(),
+        newTabs: ['about:blank', 'chrome://newtab/'].flatMap(requestedUrl => Array(o.repetitions).fill({ requestedUrl, usableMs: 1 })),
         navigations: Array(o.repetitions).fill({ usableMs: 1, navigationTiming: { loadEventEnd: 2 } }) },
       { ...launch, launchLabel: label + 'reused', profileState: 'reused' });
     }
