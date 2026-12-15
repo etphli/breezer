@@ -24,7 +24,7 @@ class Selection(unittest.TestCase):
         self.assertEqual(affected(['tests/benchmark-shards.test.mjs']), {'benchmark-tests'})
         self.assertEqual(affected(['tests/windows/build_breezer_test.py', 'site/lib/metrics.js']),
                          {'site', 'windows', 'tooling'})
-        self.assertTrue({'unit', 'overlays', 'tooling', 'windows', 'site', 'settings', 'assistant-panel', 'assistant-chat'}
+        self.assertTrue({'unit', 'overlays', 'tooling', 'windows', 'site', 'settings-core', 'onboarding', 'workspace-interactions', 'assistant-panel', 'assistant-chat'}
                         <= affected(['features/ai/extension/workspace.js']))
         self.assertTrue({'unit', 'windows', 'tooling'} <= affected(['features/ai/host/main.mjs']))
 

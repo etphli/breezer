@@ -16,17 +16,19 @@ const suites = {
     'workspace-browser.test.mjs', 'workspace-chrome.test.mjs', 'workspace-folder-colors-browser.test.mjs',
     'workspace-frame.test.mjs', 'workspace-peek.test.mjs',
   ]),
-  settings: [
+  onboarding: under('tests/ai', ['onboarding-browser.test.mjs', 'settings-onboarding-browser.test.mjs']),
+  'settings-core': [
     ...under('tests/ai', [
-      'browser-theme-browser.test.mjs', 'onboarding-browser.test.mjs', 'settings-onboarding-browser.test.mjs',
+      'browser-theme-browser.test.mjs',
       'settings-redesign-browser.test.mjs', 'ui-polish-browser.test.mjs', 'windows-component.test.mjs',
     ]),
     'tests/sync/setup-browser.test.mjs',
     'tests/passkeys/component.mjs',
     'tests/passkeys/virtual.mjs',
   ],
-  pages: under('tests/ai', [
-    'experiments-browser.test.mjs', 'newtab-address-browser.test.mjs', 'newtab-browser.test.mjs',
+  'new-tab': under('tests/ai', ['newtab-browser.test.mjs']),
+  'page-layout': under('tests/ai', [
+    'experiments-browser.test.mjs', 'newtab-address-browser.test.mjs',
     'visual-polish-browser.test.mjs',
   ]),
   'whats-new': under('tests/ai', ['whats-new-browser.test.mjs']),
@@ -49,7 +51,20 @@ for (const file of suites.unit) {
 // the runner that builds its executable and splits the long browser suite.
 suites['unit-js'] = suites.unit.filter(file => file !== 'tests/ai/rust-native-handoff.test.mjs');
 suites.assistant = [...suites['assistant-panel'], ...suites['assistant-chat']];
+suites.settings = [...suites['settings-core'], ...suites.onboarding];
+suites.pages = [...suites['page-layout'], ...suites['new-tab']];
+suites['layout-and-whats-new'] = [...suites['page-layout'], ...suites['whats-new']];
 suites['pages-and-whats-new'] = [...suites.pages, ...suites['whats-new']];
+
+// Node shards by file. The three slow sidebar scenarios live in one file.
+// Complementary filters keep every other test, including new ones, in core.
+const interactions = '^(the media player shows|sidebar menus,|Arc-style sidebar and settings)';
+suites['workspace-interactions'] = ['tests/ai/workspace-browser.test.mjs'];
+suites['workspace-core'] = suites.workspace;
+const filters = {
+  'workspace-interactions': ['--test-name-pattern=' + interactions],
+  'workspace-core': ['--test-skip-pattern=' + interactions],
+};
 
 const [suite, option] = process.argv.slice(2);
 if (!Object.hasOwn(suites, suite) || (option !== undefined && option !== '--list')) {
@@ -66,7 +81,7 @@ if (option === '--list') {
     '--test-reporter=./tests/file-timing-reporter.mjs',
     `--test-reporter-destination=${process.env.BREEZER_TEST_TIMINGS}`,
   ] : [];
-  const result = spawnSync(process.execPath, ['--test', `--test-concurrency=${concurrency}`, ...reporters, ...suites[suite]], {
+  const result = spawnSync(process.execPath, ['--test', `--test-concurrency=${concurrency}`, ...reporters, ...(filters[suite] ?? []), ...suites[suite]], {
     cwd: root,
     stdio: 'inherit',
   });

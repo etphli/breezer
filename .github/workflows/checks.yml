@@ -63,18 +63,17 @@ jobs:
       overlays: ${{ steps.plan.outputs.overlays }}
       browsers: ${{ steps.plan.outputs.browsers }}
     steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /script/ci_changes.py
-            /script/benchmark_browsers.mjs
-            /script/summarize_browser_shards.mjs
-            /tests/benchmark-*.test.mjs
       - id: plan
-        run: python3 script/ci_changes.py
+        name: Check affected files in the public merge tree
+        shell: bash
+        run: |
+          git init -q
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git fetch -q --no-tags --depth=2 --filter=blob:none origin "$GITHUB_SHA"
+          git reset --soft FETCH_HEAD
+          git checkout HEAD -- script/ci_changes.py script/benchmark_browsers.mjs \
+            script/summarize_browser_shards.mjs 'tests/benchmark-*.test.mjs'
+          python3 script/ci_changes.py
 
   unit:
     needs: changes
@@ -319,13 +318,25 @@ jobs:
         with:
           python-version: '3.12'
       - name: Verify Windows packaging, cleanup, and recovery
+        shell: bash
         run: |
           command -v ninja
+          # The process lifetime tests and PowerShell counter do not use Pillow.
+          python tests/windows/unattended_build_test.py &
+          build=$!
+          python tests/windows/unattended_cleanup_test.py &
+          cleanup=$!
+          pwsh -NoProfile -File tests/windows/build-progress.test.ps1 -OutputDirectory "$RUNNER_TEMP" &
+          counter=$!
           python -m pip install "$(sed -n '/^pillow==/p' upstream/helium-macos/helium-chromium/.requirements.txt)"
-          printf '%s\n' tests/windows/*_test.py tests/windows_import_test.py | xargs -P 4 -n 1 python
-      - name: Verify the PowerShell build counter
-        shell: pwsh
-        run: ./tests/windows/build-progress.test.ps1 -OutputDirectory $env:RUNNER_TEMP
+          status=0
+          printf '%s\n' tests/windows/*_test.py tests/windows_import_test.py |
+            grep -vE '/unattended_(build|cleanup)_test.py$' |
+            xargs -P 4 -n 1 python || status=1
+          wait "$build" || status=1
+          wait "$cleanup" || status=1
+          wait "$counter" || status=1
+          exit "$status"
 
   browser-tests:
     needs: changes
@@ -336,37 +347,41 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(needs.changes.outputs.browsers || '["assistant-panel","assistant-chat","workspace","settings","pages-and-whats-new","translation","site"]') }}
+        suite: ${{ fromJSON(needs.changes.outputs.browsers || '["assistant-panel","assistant-chat","workspace-core","workspace-interactions","settings-core","onboarding","new-tab","layout-and-whats-new","translation","site"]') }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /tests/
-            !/tests/fixtures/
-            !/tests/filter-source-overlays/fixtures/
-            /features/
-            /script/
-            /assets/
-            ${{ matrix.suite == 'site' && '/site/' || '' }}
-            ${{ matrix.suite == 'site' && '/advertising/' || '' }}
+      - name: Select preinstalled Node 24
+        id: runtime
+        run: |
+          for node in "$RUNNER_TOOL_CACHE"/node/24.*/x64/bin/node; do
+            if [[ -x "$node" ]]; then
+              dirname "$node" >> "$GITHUB_PATH"
+              echo 'ready=true' >> "$GITHUB_OUTPUT"
+            fi
+          done
       - uses: actions/setup-node@v7.1.0
+        if: steps.runtime.outputs.ready != 'true'
         with:
           node-version: '24'
       - name: Restore locked Playwright browsers
         id: playwright
         uses: actions/cache/restore@v5
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ matrix.suite == 'translation' && 'full' || 'shell' }}-${{ hashFiles('tests/ai/package-lock.json') }}
+          path: |
+            ~/.cache/ms-playwright
+            tests/ai/node_modules
+          key: playwright-node24-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.suite == 'translation' && 'full' || 'shell' }}-${{ hashFiles('tests/ai/package*.json') }}
       - name: Install and verify browser fixture dependencies
         working-directory: tests/ai
         env:
           BROWSER_INSTALL_OPTION: ${{ matrix.suite != 'translation' && '--only-shell' || '' }}
         run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          node_modules/.bin/playwright install chromium ${BROWSER_INSTALL_OPTION:+"$BROWSER_INSTALL_OPTION"}
+          if [[ "${{ steps.playwright.outputs.cache-hit }}" != true ]]; then
+            npm ci --ignore-scripts --no-audit --no-fund
+            node_modules/.bin/playwright install chromium ${BROWSER_INSTALL_OPTION:+"$BROWSER_INSTALL_OPTION"}
+          fi
           if ! node --input-type=module <<'JS'
           import { chromium } from 'playwright';
           import 'pngjs';
@@ -376,13 +391,16 @@ jobs:
           }
           JS
           then
-            npx playwright install-deps chromium
+            node_modules/.bin/playwright install --with-deps chromium ${BROWSER_INSTALL_OPTION:+"$BROWSER_INSTALL_OPTION"}
+            node --input-type=module -e "import { chromium } from 'playwright'; import 'pngjs'; await (await chromium.launch()).close()"
           fi
       - name: Save the shared browser download once per variant
         if: steps.playwright.outputs.cache-hit != 'true' && (matrix.suite == 'assistant-panel' || matrix.suite == 'translation' || matrix.suite == 'site' && needs.changes.outputs.browsers == '["site"]')
         uses: actions/cache/save@v5
         with:
-          path: ~/.cache/ms-playwright
+          path: |
+            ~/.cache/ms-playwright
+            tests/ai/node_modules
           key: ${{ steps.playwright.outputs.cache-primary-key }}
       - name: Run browser fixtures
         if: matrix.suite != 'site'
@@ -394,7 +412,7 @@ jobs:
           BREEZER_PASSKEY_EVIDENCE: ${{ runner.temp }}/breezer-passkey-evidence
         run: node tests/run-node-tests.mjs "$BREEZER_TEST_SUITE"
       - name: Verify Login Enter in stock Chromium
-        if: matrix.suite == 'settings'
+        if: matrix.suite == 'settings-core'
         run: node tests/passwords/enter-browser.mjs --baseline
       - name: Verify website and dashboard
         if: matrix.suite == 'site'
@@ -404,7 +422,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund --prefix site
           npm test --prefix site
       - name: Upload verification screenshots
-        if: ${{ !cancelled() && (inputs.capture_evidence || failure() || matrix.suite == 'site' || matrix.suite == 'settings') }}
+        if: ${{ !cancelled() && (inputs.capture_evidence || failure() || matrix.suite == 'site' || matrix.suite == 'settings-core') }}
         uses: actions/upload-artifact@v7
         with:
           name: browser-verification-${{ matrix.suite }}
