@@ -71,11 +71,44 @@ export function combine(reports, mode) {
   };
 }
 
+// Repeat runs rerun all branch benchmarks. The native numbers refer to the
+// original run, including its exact Chrome build and runner environments.
+export function verifyReuse(reports, images, releases, { CANDIDATE, BASELINE, NATIVE_SHA }) {
+  assert.match(NATIVE_SHA, /^[a-f0-9]{40}$/);
+  assert.equal(images.length, 3);
+  for (const [key, app, tag] of [['candidate', 'breezer', CANDIDATE], ['baseline', 'baselineBreezer', BASELINE]]) {
+    assert.match(tag, /^v\d+\.\d+\.\d+$/);
+    const release = releases[tag];
+    assert.equal(release.tag_name, tag);
+    const digest = release.assets.find(asset => asset.name === 'Breezer-' + tag + '-arm64.dmg')?.digest;
+    assert.match(digest, /^sha256:[0-9a-f]{64}$/);
+    for (const [index, report] of reports.entries()) {
+      assert.equal(report.environmentBefore.gitCommit, NATIVE_SHA);
+      assert.equal(report.browsers[app].version, tag.slice(1));
+      assert.equal('sha256:' + images[index][key], digest, 'Release image changed. Run benchmark-full.');
+    }
+  }
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [dir, mode] = process.argv.slice(2);
   const reports = await Promise.all([1, 2, 3].map(async n =>
     JSON.parse(await readFile(join(dir, 'mac-' + n, 'results.json'), 'utf8'))));
-  const result = combine(reports, mode);
+  const repeat = mode === 'repeat';
+  const result = combine(reports, repeat ? 'full' : mode);
+  if (repeat) {
+    const { CANDIDATE, BASELINE, GITHUB_SERVER_URL, GITHUB_REPOSITORY, ORIGINAL } = process.env;
+    const images = await Promise.all([1, 2, 3].map(async n =>
+      JSON.parse(await readFile(join(dir, 'mac-' + n, 'images.json'), 'utf8'))));
+    const releases = {};
+    for (const tag of [CANDIDATE, BASELINE]) {
+      assert.match(tag, /^v\d+\.\d+\.\d+$/);
+      releases[tag] = JSON.parse(await readFile(join(dir, tag + '.json'), 'utf8'));
+    }
+    verifyReuse(reports, images, releases, process.env);
+    result.reusedFrom = GITHUB_SERVER_URL + '/' + GITHUB_REPOSITORY + '/actions/runs/' + ORIGINAL;
+    console.log('**Native measurements reused from [run ' + ORIGINAL + '](' + result.reusedFrom + '). Only source benchmarks ran fresh.**\n');
+  }
   await writeFile(join(dir, 'summary.json'), JSON.stringify(result, null, 2) + '\n');
   console.log(mode === 'quick' ? '## Browser smoke check (too few samples for tail latency)' : '## Full browser comparison');
   console.log((mode === 'quick' ? 'Separate Macs. Do not rank browsers from these single observations.' : 'Each Mac measured all three browsers.') + ' Times in ms, memory in MiB.\n');

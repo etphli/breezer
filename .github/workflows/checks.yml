@@ -10,8 +10,11 @@ on:
       suite:
         description: 'Full CI, the last commit only, or hosted benchmarks'
         type: choice
-        options: [full, last-commit, benchmark-source, benchmark-quick, benchmark-full]
+        options: [full, last-commit, benchmark-source, benchmark-quick, benchmark-full, benchmark-repeat]
         default: full
+      native_run:
+        description: 'For benchmark-repeat only, the successful benchmark-full run ID to reuse'
+        type: string
       candidate:
         description: 'Native benchmark candidate release tag'
         type: string
@@ -43,9 +46,13 @@ env:
 jobs:
   benchmarks:
     if: startsWith(inputs.suite, 'benchmark-')
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/benchmarks.yml
     with:
-      mode: ${{ inputs.suite == 'benchmark-full' && 'full' || inputs.suite == 'benchmark-quick' && 'quick' || 'source' }}
+      mode: ${{ inputs.suite == 'benchmark-repeat' && 'repeat' || inputs.suite == 'benchmark-full' && 'full' || inputs.suite == 'benchmark-quick' && 'quick' || 'source' }}
+      native_run: ${{ inputs.native_run }}
       candidate: ${{ inputs.candidate }}
       baseline: ${{ inputs.baseline }}
 

@@ -6,6 +6,8 @@ on:
       mode:
         type: string
         default: quick
+      native_run:
+        type: string
       candidate:
         type: string
         default: v1.4.0
@@ -18,7 +20,7 @@ permissions:
 
 jobs:
   browsers:
-    if: inputs.mode != 'source'
+    if: inputs.mode == 'full' || inputs.mode == 'quick'
     name: Native browsers (Mac ${{ matrix.shard }})
     runs-on: macos-26
     timeout-minutes: 30
@@ -55,6 +57,10 @@ jobs:
   report:
     name: Check browser measurements
     needs: browsers
+    if: ${{ !cancelled() && (needs.browsers.result == 'success' || inputs.mode == 'repeat') }}
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
@@ -65,14 +71,54 @@ jobs:
           sparse-checkout: |
             /script/benchmark_browsers.mjs
             /script/summarize_browser_shards.mjs
+            /script/benchmark_release.sh
+      - name: Verify the original native run before reuse
+        if: inputs.mode == 'repeat'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORIGINAL: ${{ inputs.native_run }}
+        run: |
+          [[ "$ORIGINAL" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ORIGINAL" > "$RUNNER_TEMP/native-run.json"
+          sha="$(jq -er '
+            select(.event == "workflow_dispatch" and .conclusion == "success"
+              and .path == ".github/workflows/checks.yml"
+              and .head_repository.full_name == env.GITHUB_REPOSITORY
+              and .head_branch == env.GITHUB_REF_NAME
+              and .display_title == ("Breezer benchmark-full · " + env.GITHUB_REF_NAME))
+            | .head_sha' "$RUNNER_TEMP/native-run.json")"
+          for file in script/benchmark_browsers.mjs script/benchmark_release.sh; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/$file?ref=$sha" | cmp - "$file"
+          done
+          echo "NATIVE_SHA=$sha" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v8
+        if: inputs.mode == 'repeat'
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.native_run }}
+          pattern: mac-*
+          path: measurements
+      - uses: actions/download-artifact@v8
+        if: inputs.mode != 'repeat'
         with:
           pattern: mac-*
           path: measurements
       - name: Check coverage, identities and launch order
         env:
           MODE: ${{ inputs.mode }}
-        run: node script/summarize_browser_shards.mjs measurements "$MODE" >> "$GITHUB_STEP_SUMMARY"
+          ORIGINAL: ${{ inputs.native_run }}
+          CANDIDATE: ${{ inputs.candidate }}
+          BASELINE: ${{ inputs.baseline }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if [[ "$MODE" == repeat ]]; then
+            for tag in "$CANDIDATE" "$BASELINE"; do
+              [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+              gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" > "measurements/$tag.json"
+            done
+          fi
+          node script/summarize_browser_shards.mjs measurements "$MODE" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         with:
           name: browser-summary
@@ -122,7 +168,7 @@ jobs:
           node script/benchmark_native_transport.mjs --baseline-protocol baseline/features/ai/host/protocol.mjs --output measurements/transport.json
           node script/benchmark_workspace.mjs features/ai/extension/workspace-store.js > measurements/workspace.json
           args=()
-          if [[ "$MODE" == full ]]; then args+=(--full); fi
+          if [[ "$MODE" == full || "$MODE" == repeat ]]; then args+=(--full); fi
           node script/benchmark_workspace_browser.mjs measurements "${args[@]}"
       - name: Alternate branch and release for New Tab and 500-tab sidebar
         if: matrix.suite == 'new-tab-and-sidebar'
