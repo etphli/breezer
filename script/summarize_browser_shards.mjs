@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { aggregateTrials, commonFlags, hostedPlan, nativeForegroundReady } from './benchmark_browsers.mjs';
+import { aggregateTrials, commonFlags, hostedPlan, nativeForegroundReady, smokeBrowsers } from './benchmark_browsers.mjs';
 
-const names = ['breezer', 'baselineBreezer', 'chrome'];
+const names = smokeBrowsers;
 
 export function combine(reports, mode) {
   assert.ok(['quick', 'full'].includes(mode));
@@ -13,6 +13,7 @@ export function combine(reports, mode) {
   const quick = mode === 'quick';
   const first = reports[0];
   const trials = [];
+  const participants = {};
   for (const [index, report] of reports.entries()) {
     const { options, browsers, environmentBefore: host } = report;
     assert.equal(report.status, 'completed');
@@ -27,9 +28,11 @@ export function combine(reports, mode) {
       assert.equal(typeof host[key], 'string');
       assert.equal(host[key], first.environmentBefore[key], 'Different runner ' + key);
     }
-    for (const name of names) {
+    assert.deepEqual(Object.keys(browsers).sort(), [...plan.roundOrders[0]].sort());
+    for (const name of plan.roundOrders[0]) {
+      participants[name] ??= browsers[name];
       for (const key of ['bundleId', 'version', 'executableSha256']) {
-        assert.ok(browsers[name][key] && browsers[name][key] === first.browsers[name][key],
+        assert.ok(browsers[name][key] && browsers[name][key] === participants[name][key],
           'Different browser ' + name + ' ' + key);
       }
     }
@@ -56,11 +59,12 @@ export function combine(reports, mode) {
       trials.push(trial);
     }
   }
+  assert.equal(new Set(names.map(n => participants[n].executableSha256)).size, names.length, 'Duplicate browsers');
   return {
     protocol: first.protocol, mode, fixtureSha256: first.fixtureSha256,
-    browsers: first.browsers, summary: aggregateTrials(trials, names),
+    browsers: participants, summary: aggregateTrials(trials, names),
     shards: reports.map(r => ({ shard: r.options.shard, environment: r.environmentBefore,
-      roundOrders: r.roundOrders, summary: aggregateTrials(r.trials, names) })),
+      roundOrders: r.roundOrders, summary: aggregateTrials(r.trials, Object.keys(r.browsers)) })),
   };
 }
 
@@ -71,8 +75,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const result = combine(reports, mode);
   await writeFile(join(dir, 'summary.json'), JSON.stringify(result, null, 2) + '\n');
   console.log(mode === 'quick' ? '## Browser smoke check (too few samples for tail latency)' : '## Full browser comparison');
-  console.log('Three hosted Macs. Each Mac measured all three browsers. Times in ms, memory in MiB.\n');
-  console.log('| Browser | Startup median | Reused median | Tab load median | Opens | Timeouts | One tab RSS | Ten tabs RSS |');
+  console.log((mode === 'quick' ? 'Separate Macs. Do not rank browsers from these single observations.' : 'Each Mac measured all three browsers.') + ' Times in ms, memory in MiB.\n');
+  console.log('| Browser | Startup | Reused | Tab load median | Opens | Timeouts | One tab RSS | Ten tabs RSS |');
   console.log('|---|---:|---:|---:|---:|---:|---:|---:|');
   for (const name of names) {
     const s = result.summary[name], tab = s.productNewTabFullLoad;

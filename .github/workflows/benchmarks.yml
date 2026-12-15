@@ -53,7 +53,7 @@ jobs:
           retention-days: 7
 
   report:
-    name: Check paired measurements
+    name: Check browser measurements
     needs: browsers
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -80,7 +80,11 @@ jobs:
           retention-days: 7
 
   source:
-    name: Workspace and native transport
+    name: Source (${{ matrix.suite }})
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [workspace-and-transport, new-tab-and-sidebar]
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -94,27 +98,42 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: '24.22.1'
-      - name: Compare the branch protocol with the baseline and measure its workspace
+      - name: Check baseline tag
         env:
-          GH_TOKEN: ${{ github.token }}
-          BASELINE: ${{ inputs.baseline || 'v1.3.7' }}
-          MODE: ${{ inputs.mode }}
-        run: |
-          [[ "$BASELINE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/contents/features/ai/host/protocol.mjs?ref=$BASELINE" \
-            -H 'Accept: application/vnd.github.raw+json' > "$RUNNER_TEMP/baseline.mjs"
-          unset GH_TOKEN
+          BASELINE: ${{ inputs.baseline }}
+        run: '[[ "$BASELINE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ inputs.baseline }}
+          path: baseline
+          persist-credentials: false
+          sparse-checkout: |
+            features/ai/extension
+            features/ai/host
+      - run: |
           mkdir measurements
-          node script/benchmark_native_transport.mjs --baseline-protocol "$RUNNER_TEMP/baseline.mjs" --output measurements/transport.json
-          node script/benchmark_workspace.mjs features/ai/extension/workspace-store.js > measurements/workspace.json
           npm ci --prefix tests/ai --ignore-scripts --no-audit --no-fund
           tests/ai/node_modules/.bin/playwright install --only-shell chromium
+      - name: Measure the native host, workspace and settings
+        if: matrix.suite == 'workspace-and-transport'
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          node script/benchmark_native_transport.mjs --baseline-protocol baseline/features/ai/host/protocol.mjs --output measurements/transport.json
+          node script/benchmark_workspace.mjs features/ai/extension/workspace-store.js > measurements/workspace.json
           args=()
           if [[ "$MODE" == full ]]; then args+=(--full); fi
           node script/benchmark_workspace_browser.mjs measurements "${args[@]}"
+      - name: Alternate branch and release for New Tab and 500-tab sidebar
+        if: matrix.suite == 'new-tab-and-sidebar'
+        run: |
+          node tests/ai/newtab-benchmark.mjs measurements/new-tab baseline/features/ai/extension
+          node tests/ai/workspace-benchmark.mjs baseline 500 | tee measurements/sidebar.jsonl
+          node tests/ai/workspace-benchmark.mjs baseline 500 pins | tee measurements/pins.jsonl
+        shell: bash
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: source-benchmarks
+          name: source-${{ matrix.suite }}
           path: measurements/
           retention-days: 7

@@ -21,18 +21,29 @@ fetch_app() (
   codesign --verify --deep --strict "$dir/Breezer.app"
   [[ "$(plutil -extract CFBundleShortVersionString raw "$dir/Breezer.app/Contents/Info.plist")" == "${tag#v}" ]]
 )
-fetch_app "$CANDIDATE" candidate &
-candidate_pid=$!
-fetch_app "$BASELINE" baseline &
-baseline_pid=$!
-wait "$candidate_pid"
-wait "$baseline_pid"
+candidate=(--breezer "$work/candidate/Breezer.app")
+baseline=(--baseline-breezer "$work/baseline/Breezer.app")
+chrome=(--chrome '/Applications/Google Chrome.app')
 case "$MODE" in
-  quick) args=(--quick --new-tab-samples 3) ;;
-  full) args=(--full --new-tab-samples 40) ;;
+  quick)
+    case "$SHARD" in
+      1) fetch_app "$CANDIDATE" candidate; apps=("${candidate[@]}") ;;
+      2) fetch_app "$BASELINE" baseline; apps=("${baseline[@]}") ;;
+      3) apps=("${chrome[@]}") ;;
+      *) exit 2 ;;
+    esac
+    args=(--quick --new-tab-samples 3) ;;
+  full)
+    fetch_app "$CANDIDATE" candidate &
+    candidate_pid=$!
+    fetch_app "$BASELINE" baseline &
+    baseline_pid=$!
+    wait "$candidate_pid"
+    wait "$baseline_pid"
+    apps=("${candidate[@]}" "${baseline[@]}" "${chrome[@]}")
+    args=(--full --new-tab-samples 40) ;;
   *) exit 2 ;;
 esac
 unset GH_TOKEN
 node script/benchmark_browsers.mjs --run --initialized-profiles --shard "$SHARD" "${args[@]}" \
-  --breezer "$work/candidate/Breezer.app" --baseline-breezer "$work/baseline/Breezer.app" \
-  --chrome '/Applications/Google Chrome.app' --output "$RUNNER_TEMP/measurement"
+  "${apps[@]}" --output "$RUNNER_TEMP/measurement"

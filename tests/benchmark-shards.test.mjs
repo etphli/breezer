@@ -9,10 +9,10 @@ function options(shard, quick) {
     newTabSamples: quick ? 3 : 40 };
 }
 
-test('full shards preserve every order, quick shards balance each position', () => {
+test('full shards preserve every order, quick shards exercise each app once', () => {
   const orders = quick => [1, 2, 3].flatMap(n => hostedPlan(options(n, quick)).roundOrders);
   assert.deepEqual(orders(false).sort(), comparisonPlan(options(1, false)).roundOrders.sort());
-  for (let i = 0; i < 3; i++) assert.equal(new Set(orders(true).map(row => row[i])).size, 3);
+  assert.deepEqual(orders(true), [['breezer'], ['baselineBreezer'], ['chrome']]);
   for (const n of [-1, 0, 1.5, 4]) assert.throws(() => hostedPlan(options(n, true)));
   assert.throws(() => hostedPlan({ ...options(1, false), trials: 12 }));
 });
@@ -50,15 +50,15 @@ test('combined reports count every open, keep separate hosts and reject incomple
     const result = combine(reports, mode);
     assert.equal(result.shards.length, 3);
     for (const app of Object.values(result.summary)) {
-      assert.equal(app.productNewTabFullLoad.fullyLoadedMs.count, mode === 'quick' ? 9 : 240);
+      assert.equal(app.productNewTabFullLoad.fullyLoadedMs.count, mode === 'quick' ? 3 : 240);
     }
     for (const corrupt of [
       r => r.pop(), r => r[1] = r[0], r => r[1].trials.pop(), r => r[2].setups.pop(),
       r => r[1].status = 'failed', r => r[1].trials[0].newTabFullLoads.pop(),
       r => r[0].trials[0].startupNativeForeground.active = false,
-      r => r[1].browsers.chrome.executableSha256 = 'changed', r => r[2].options.memorySamples++,
+      r => r[1].browsers.baselineBreezer.executableSha256 = 'breezer', r => r[2].options.memorySamples++,
       r => r[1].environmentBefore.gitCommit = 'other', r => r[1].fixtureSha256 = 'other',
-      r => r[0].roundOrders[0].reverse(), r => r[1].trials[0].memoryMultiTab.samples.pop(),
+      r => r[0].roundOrders[0][0] = 'chrome', r => r[1].trials[0].memoryMultiTab.samples.pop(),
     ]) {
       const copy = structuredClone(reports);
       corrupt(copy);
