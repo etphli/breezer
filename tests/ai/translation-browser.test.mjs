@@ -165,6 +165,15 @@ test('real disposable Chromium extension: provider path, DOM identity, restore, 
   assert.equal(await ui.locator('#translate').isDisabled(), true, 'consent is required');
   assert.equal(await ui.locator('#restore').isDisabled(), true, 'nothing can be restored before translation');
   await captureState('before-sharing');
+  const originalViewport = ui.viewportSize();
+  await ui.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await ui.locator('#target').evaluate(select => {
+    const style = getComputedStyle(select);
+    const context = document.createElement('canvas').getContext('2d');
+    context.font = style.font;
+    return context.measureText('Portuguese (Brazil)').width <= select.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  }), 'a regional language name fits beside the dropdown arrow in a narrow window');
+  await ui.setViewportSize(originalViewport);
   await ui.locator('#source').selectOption('es'); await ui.locator('#target').selectOption('en');
   assert.equal(await ui.getByRole('switch', { name: 'Translate new text while this window is open' }).isChecked(), false);
   await ui.getByRole('switch', { name: 'Translate new text while this window is open' }).check();

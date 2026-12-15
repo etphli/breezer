@@ -51,6 +51,11 @@ def check_overlay(tree, originals):
     require(file_hashes(tree) == applied, "Idempotent apply changed source files")
     require(workspace.apply(tree, check=True) == 0, "Applied overlay failed check mode")
     check_tab_groups(tree, originals)
+    toolbar = (tree / workspace.sidebar_frame.TOOLBAR).read_text()
+    require(toolbar.count("IDC_TOGGLE_BREEZER_AI") == 1 and
+            toolbar.index("IDC_TOGGLE_BREEZER_AI") < toolbar.index("extensions_container_ = AddChildView") and
+            "assistant->GetViewAccessibility().SetName(label)" in toolbar,
+            "The named assistant action must precede Extensions in the toolbar")
     window_features = (tree / workspace.WINDOW_FEATURES).read_text()
     controller_creation = 'CreateInstance<HeliumLayoutStateController>'
     require(window_features.count(controller_creation) == 1,

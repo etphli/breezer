@@ -397,7 +397,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   align-items: center;
   gap: 8px;
   min-height: 26px;
-  margin: 10px 0 2px;
+  margin: 2px 0;
   padding: 0 4px 0 10px;
 }
 .section-label { color: var(--muted); font-size: var(--fs-small); line-height: 1.3; font-weight: 600; }
@@ -941,7 +941,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 @container sidebar (max-width: 56px) {
   .folder-row .chevron { left: calc(50% - var(--favicon) / 2 - 10px); width: 8px; height: 8px; }
   .folder-row .chevron svg { width: 8px; height: 8px; }
-  .divider-row .section-label, #collapse { display: none; }
+  .divider-row { display: none; }
   .space-icon-palette { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .space-editor { padding: 1px; }
   .space-editor .menu-apply { width: 100%; padding: 0; }

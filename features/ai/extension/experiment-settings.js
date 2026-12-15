@@ -29,7 +29,7 @@ const GROUPS = [
     terms: 'sidebar address search spaces dock',
     rows: [
       { flag: 'sidebarSearch', label: 'Address search in the sidebar', terms: 'address bar url search omnibox sidebar location',
-        description: () => 'Moves address search and editing into the sidebar and hides the top bar.' },
+        description: () => 'Moves address search into the sidebar. Hover at the top edge to show the toolbar.' },
       { flag: 'spaceDock', label: 'Space dock', terms: 'spaces dock switcher bottom sidebar icons',
         description: () => 'Shows your spaces as a row of icons at the foot of the sidebar.' },
     ],

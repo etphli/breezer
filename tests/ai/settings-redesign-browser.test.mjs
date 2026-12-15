@@ -93,6 +93,7 @@ test('settings categories, search, Other and narrow layout work in a real browse
   const heading = await page.locator('.crumbs').boundingBox();
   const group = await page.locator('[data-page="general"] .setting-group').first().boundingBox();
   assert.ok(Math.abs(column.x + column.width / 2 - (pane.x + pane.width / 2)) < 1, 'settings column is centered in the main pane');
+  assert.equal(await page.locator('.settings-head').evaluate(head => getComputedStyle(head).borderBottomWidth), '0px');
   assert.ok(Math.abs(heading.x - group.x) < 1, 'heading and content share the same left edge');
   await captureScreenshot(page, { path: join(evidence, 'settings-redesign-general-light.png'), settle: 700 });
 
@@ -289,6 +290,20 @@ test('settings categories, search, Other and narrow layout work in a real browse
   assert.equal(await current(narrow), 'Appearance');
   assert.equal(await narrow.evaluate(() => document.activeElement.id), 'sidebar-font-size');
   assert.equal(await narrow.locator('.search-hit').evaluate((node) => getComputedStyle(node).animationName), 'none', 'no highlight animation under reduced motion');
+
+  const compact = await open({ hash: '#/settings/layout', colorMode: 'dark', width: 320, height: 850 });
+  const picker = compact.getByRole('combobox', { name: 'Settings category' });
+  for (const category of ['layout', 'assistant']) {
+    await picker.selectOption(category);
+    const choices = compact.locator(`[data-page="${category}"] .segmented [role="radio"]:visible`);
+    await choices.first().waitFor();
+    assert.deepEqual(await choices.evaluateAll(nodes => nodes.filter(node => node.scrollWidth > node.clientWidth)
+      .map(node => node.innerText)), [], 'each label fits inside its segment');
+  }
+  await picker.selectOption('spaces');
+  const tone = await compact.locator('.tone-select select').first().boundingBox();
+  const actions = await compact.locator('.space-actions').first().boundingBox();
+  assert.ok(tone.x + tone.width < actions.x, 'the color menu leaves space for the reorder buttons');
 
   assert.deepEqual(errors, []);
 });

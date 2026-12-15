@@ -754,7 +754,7 @@ test('sidebar menus, one-line dock, icon palette and space gestures work in Chro
       assert.equal(dock.fullyVisible, 4, `All space targets fit at ${width}px (visible widths: ${dock.visibleWidths.join(', ')})`);
       assert.ok(Math.abs(dock.centerOffset) < 1, 'Four spaces are centered in the full sidebar');
       assert.equal(dock.history.left, width - dock.settings.right, 'Fixed actions use equal outer margins');
-      if (width >= 260) assert.equal(await columnCount(), 4);
+      assert.equal(await columnCount(), width === 200 ? 2 : 4);
     }
     if (width === 200 || width === 260) {
       await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-${width}-light.png` });

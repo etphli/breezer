@@ -178,7 +178,7 @@ test('Organato leaves room for the New Tab background beside the AI sidebar', { 
   }, async (page) => {
     await page.waitForSelector('#organato[data-state="ready"]');
     await captureScreenshot(page, { path: `${evidence}/newtab-organato-sidebar-width.png` });
-    for (const width of [1056, 420, 1440]) {
+    for (const width of [1056, 950, 420, 1440]) {
       await page.setViewportSize({ width, height: 824 });
       const { left, right, overflow } = await page.locator('.sheet').evaluate(sheet => {
         const rect = sheet.getBoundingClientRect();
@@ -408,6 +408,27 @@ test('new tab renders sites and Organato lanes across states', { skip }, async (
   });
 });
 
+
+test('the shortcut picker keeps its input and actions visible when neither side of Add fits', { skip }, async () => {
+  const base = await suite.base();
+  await withPage(await suite.browser(), base, {
+    view: CONNECTED, experiments: { newTabShortcuts: true }, viewport: { width: 700, height: 535 },
+  }, async page => {
+    await page.evaluate(sites => { chrome.tabs.query = async () => sites; }, SITES);
+    await page.locator('.composer-add').click();
+    await page.locator('.shortcut-add-tab').last().waitFor();
+    for (const height of [535, 340]) {
+      await page.setViewportSize({ width: 700, height });
+      const dialog = await page.locator('#shortcut-add').boundingBox();
+      assert.ok(dialog.y >= 0 && dialog.y + dialog.height <= height, `Dialog fits at ${height}px`);
+      const list = page.locator('#shortcut-add-tabs');
+      assert.ok(await list.evaluate(el => el.clientHeight > 0 && el.clientHeight < el.scrollHeight));
+      await page.getByRole('combobox').press('ArrowUp');
+      await page.locator('.shortcut-add-tab[aria-selected=true]').waitFor();
+      assert.ok(await page.locator('#shortcut-add').evaluate(el => el.scrollHeight === el.clientHeight));
+    }
+  });
+});
 
 test('add shortcuts by URL and open tab, persist across reload and keep Add visible on narrow screens', { skip }, async () => {
   const base = await suite.base();

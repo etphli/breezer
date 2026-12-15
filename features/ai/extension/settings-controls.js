@@ -189,7 +189,7 @@ export function mountUpdates(api, { sidebar = false } = {}) {
     showCheck();
     install.disabled = true;
     install.hidden = true;
-    if (needsCheck) showError('The update check disconnected. Choose Check for updates to retry.');
+    if (needsCheck) showError(sidebar ? 'Update check disconnected.' : 'The update check disconnected. Choose Check for updates to retry.');
   };
   const failed = (reason) => {
     // A lost port is handled once by disconnected(); disposal shows nothing.
@@ -198,7 +198,7 @@ export function mountUpdates(api, { sidebar = false } = {}) {
     check.disabled = false;
     showCheck();
     install.hidden = true;
-    showError('The update check did not respond. Choose Check for updates to retry.');
+    showError(sidebar ? 'Update check timed out.' : 'The update check did not respond. Choose Check for updates to retry.');
   };
   const replied = (message) => {
     pending = null;

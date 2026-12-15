@@ -87,6 +87,11 @@ try {
     await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/sidebar-control-tooltip${width === 320 ? '-narrow' : ''}.png` });
     await page.mouse.move(1, 1);
   }
+  for (const width of [280, 290, 320]) {
+    await page.setViewportSize({ width, height: 640 });
+    assert.ok(await page.locator('#context-toggle').evaluate(button => button.scrollWidth <= button.clientWidth),
+      `the sharing label fits inside its button at ${width}px`);
+  }
   await page.setViewportSize({ width: 400, height: 850 });
   await page.locator('#control-toggle').focus();
   await page.keyboard.press('Escape');
@@ -1085,6 +1090,12 @@ try {
   await full.goto(fixtureOrigin + '/panel.html?view=chat');
   await full.locator('#model-button').getByText('Claude Opus 5.5', { exact: true }).waitFor();
   assert.equal(await full.locator('#research-open').isVisible(), false);
+  assert.equal(await full.locator('#welcome-status').isVisible(), false, 'full chat has no page-sharing prompt');
+  await full.locator('#model-button').click();
+  const picker = await full.locator('#model-menu').boundingBox();
+  const trigger = await full.locator('#model-button').boundingBox();
+  assert.ok(picker.y + picker.height < trigger.y, 'the picker leaves its trigger uncovered in full chat');
+  await full.keyboard.press('Escape');
   await full.getByLabel('Message Breezer').fill('Compare the options');
   await full.getByRole('button', { name: 'Send message', exact: true }).click();
   await full.locator('#activity-label').getByText('Finding a tailwind…').waitFor();
