@@ -34,11 +34,11 @@ class Selection(unittest.TestCase):
                 subprocess.run(['git', '-c', 'user.name=CI', '-c', 'user.email=ci@example.org',
                                 '-c', 'commit.gpgsign=false', *args], cwd=folder, check=True)
 
-            def plan():
+            def plan(**env):
                 output = Path(folder) / 'output'
                 output.write_text('')
                 subprocess.run([sys.executable, ROOT / 'script/ci_changes.py'], cwd=folder,
-                               env={**os.environ, 'GITHUB_OUTPUT': str(output)}, capture_output=True, check=True)
+                               env={**os.environ, **env, 'GITHUB_OUTPUT': str(output)}, capture_output=True, check=True)
                 return output.read_text()
 
             git('init', '-q')
@@ -46,12 +46,18 @@ class Selection(unittest.TestCase):
             git('add', 'source')
             git('commit', '-qm', 'base')
             self.assertIn('upstream=true', plan())
+            base = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=folder, text=True).strip()
+            self.assertIn('upstream=true', plan(CI_INCREMENTAL='1', CI_BASE=''))
+            self.assertIn('upstream=true', plan(CI_INCREMENTAL='1', CI_BASE='0' * 40))
+            self.assertIn('upstream=false', plan(CI_INCREMENTAL='1', CI_BASE=base))
             git('mv', 'source', 'README.md')
             git('commit', '-qm', 'rename')
             self.assertIn('upstream=true', plan())
             (Path(folder) / 'README.md').write_text('updated\n')
             git('commit', '-qam', 'docs')
             self.assertIn('browsers=[]', plan())
+            # The documentation commit must not hide an earlier source change.
+            self.assertIn('upstream=true', plan(CI_INCREMENTAL='1', CI_BASE=base))
 
 
 if __name__ == '__main__':

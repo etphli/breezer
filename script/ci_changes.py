@@ -36,15 +36,29 @@ def affected(paths):
     return jobs if paths else FULL
 
 
-def main():
+def selection():
+    base = 'HEAD^1'
+    if os.getenv('CI_INCREMENTAL'):
+        base = os.getenv('CI_BASE')
+        if not base or subprocess.run(['git', 'merge-base', '--is-ancestor', base, 'HEAD']).returncode:
+            return FULL
+        if subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip() == base:
+            print('This commit already passed full CI. Select full for a fresh run.')
+            return set()
+
     # PR checkouts are merge commits. Compare the tested tree to its actual
     # first parent. --no-renames includes both sides of cross-area moves.
-    diff = subprocess.run(['git', 'diff', '--no-renames', '--name-only', '-z', 'HEAD^1', 'HEAD'],
+    diff = subprocess.run(['git', 'diff', '--no-renames', '--name-only', '-z', base, 'HEAD'],
                           stdout=subprocess.PIPE)
     paths = [os.fsdecode(p) for p in diff.stdout.split(b'\0') if p]
     jobs = FULL if diff.returncode else affected(paths)
     if not jobs:
-        subprocess.run(['git', 'diff', '--check', 'HEAD^1', 'HEAD'], check=True)
+        subprocess.run(['git', 'diff', '--check', base, 'HEAD'], check=True)
+    return jobs
+
+
+def main():
+    jobs = selection()
     if 'benchmark-tests' in jobs and 'unit' not in jobs:
         # Keep the small dependency-free accounting tests on this runner.
         files = sorted('tests/' + name for name in os.listdir('tests')
@@ -53,7 +67,7 @@ def main():
             raise RuntimeError('Missing benchmark tests')
         subprocess.run(['node', '--test', *files], check=True)
     browsers = [suite for suite in BROWSERS if suite in jobs]
-    print('Selected:', sorted(jobs) or ['documentation whitespace'])
+    print('Selected:', sorted(jobs) or ['no additional suites'])
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
         for job in sorted(FULL.difference(BROWSERS)):
             print(f'{job}={str(job in jobs).lower()}', file=output)

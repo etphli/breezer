@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       suite:
-        description: 'Full CI, the last commit only, or hosted benchmarks'
+        description: 'Full CI, changes since full CI, the last commit, or hosted benchmarks'
         type: choice
-        options: [full, last-commit, benchmark-source, benchmark-quick, benchmark-full, benchmark-repeat]
+        options: [full, incremental, last-commit, benchmark-source, benchmark-quick, benchmark-full, benchmark-repeat]
         default: full
       native_run:
         description: 'For benchmark-repeat only, the successful benchmark-full run ID to reuse'
@@ -58,7 +58,10 @@ jobs:
 
   changes:
     name: Select affected checks
-    if: github.event_name == 'pull_request' || inputs.suite == 'last-commit'
+    if: github.event_name == 'pull_request' || inputs.suite == 'last-commit' || inputs.suite == 'incremental'
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 2
     outputs:
@@ -70,13 +73,32 @@ jobs:
       overlays: ${{ steps.plan.outputs.overlays }}
       browsers: ${{ steps.plan.outputs.browsers }}
     steps:
+      - name: Find the latest successful full run on this branch
+        if: inputs.suite == 'incremental'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          echo "CI_INCREMENTAL=1" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF_TYPE" != branch || "${{ inputs.capture_evidence }}" == true || "${{ inputs.translation_real_idle }}" == true ]]; then
+            exit 0
+          fi
+          base="$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/runs" \
+            -f branch="$GITHUB_REF_NAME" -f event=workflow_dispatch -f status=success \
+            -f created=">=$(date -u -d '24 hours ago' +%FT%TZ)" \
+            --jq 'first(.workflow_runs[] | select(.head_repository.full_name == env.GITHUB_REPOSITORY
+              and .display_title == ("Breezer full · " + env.GITHUB_REF_NAME)) | [.id,.head_sha] | @tsv)')" || exit 0
+          if [[ "$base" =~ ^([0-9]+)[[:space:]]([0-9a-f]{40})$ ]]; then
+            echo "CI_BASE=${BASH_REMATCH[2]}" >> "$GITHUB_ENV"
+            echo "Comparing with [full CI]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/${BASH_REMATCH[1]})." >> "$GITHUB_STEP_SUMMARY"
+          fi
       - id: plan
         name: Check affected files in the public merge tree
         shell: bash
         run: |
           git init -q
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
-          git fetch -q --no-tags --depth=2 --filter=blob:none origin "$GITHUB_SHA"
+          git fetch -q --no-tags --depth=32 --filter=blob:none origin "$GITHUB_SHA"
           git reset --soft FETCH_HEAD
           git checkout HEAD -- script/ci_changes.py script/benchmark_browsers.mjs \
             script/summarize_browser_shards.mjs 'tests/benchmark-*.test.mjs'
@@ -262,10 +284,16 @@ jobs:
             test -f "$download/grit.py"
             mv "$download" "$grit"
           fi
-          python script/check_branding.py "$grit" --native
-          python script/check_ai_overlay.py
-          python script/check_breezer_omnibox.py
+          # The shared Chromium download cache uses atomic file replacement.
+          # Each check applies its changes in a separate temporary tree.
+          python script/check_branding.py "$grit" --native &
+          branding=$!
+          python script/check_breezer_omnibox.py &
+          omnibox=$!
+          python script/check_ai_overlay.py &
+          overlay=$!
           python script/check_breezer_workspace.py
+          wait "$overlay"
           BREEZER_WORKSPACE_PRISTINE="$(PYTHONPATH=script python -c 'import check_ai_overlay; print(check_ai_overlay.CACHE)')" \
             python tests/workspace_native_test.py
           python script/check_breezer_sync.py --reuse-cache
@@ -276,6 +304,8 @@ jobs:
           python tests/passwords_overlay_regressions_test.py
           python tests/mac_hover_card_default_test.py
           python tests/code_sign_clones_test.py
+          wait "$branding"
+          wait "$omnibox"
 
   native-fixtures:
     needs: changes
