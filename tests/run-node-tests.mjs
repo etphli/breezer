@@ -6,9 +6,11 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const under = (directory, files) => files.map(file => `${directory}/${file}`);
 const suites = {
-  assistant: under('tests/ai', [
-    'panel-browser.mjs', 'research-browser.mjs', 'browser-page.mjs', 'docs-editor-browser.mjs',
-    'chat-archive-browser.test.mjs', 'clipboard-image-browser.test.mjs', 'reply-widgets-browser.test.mjs',
+  'assistant-panel': under('tests/ai', [
+    'panel-browser.mjs', 'research-browser.mjs', 'reply-widgets-browser.test.mjs',
+  ]),
+  'assistant-chat': under('tests/ai', [
+    'browser-page.mjs', 'docs-editor-browser.mjs', 'chat-archive-browser.test.mjs', 'clipboard-image-browser.test.mjs',
   ]),
   workspace: under('tests/ai', [
     'workspace-browser.test.mjs', 'workspace-chrome.test.mjs', 'workspace-folder-colors-browser.test.mjs',
@@ -43,7 +45,10 @@ for (const file of suites.unit) {
   }
 }
 
-// Keep the focused local commands and share one CI setup for these small suites.
+// Local commands include both halves. CI runs the native handoff test on
+// the runner that builds its executable and splits the long browser suite.
+suites['unit-js'] = suites.unit.filter(file => file !== 'tests/ai/rust-native-handoff.test.mjs');
+suites.assistant = [...suites['assistant-panel'], ...suites['assistant-chat']];
 suites['pages-and-whats-new'] = [...suites.pages, ...suites['whats-new']];
 
 const [suite, option] = process.argv.slice(2);
@@ -55,7 +60,7 @@ if (option === '--list') {
   console.log(suites[suite].join('\n'));
 } else {
   // Browser fixtures each launch Chromium. Limit simultaneous launches.
-  const concurrency = suite === 'unit' ? 4 : 2;
+  const concurrency = suite === 'unit' || suite === 'unit-js' ? 4 : 2;
   const reporters = process.env.BREEZER_TEST_TIMINGS ? [
     '--test-reporter=tap', '--test-reporter-destination=stdout',
     '--test-reporter=./tests/file-timing-reporter.mjs',

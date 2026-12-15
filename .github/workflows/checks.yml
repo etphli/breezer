@@ -52,7 +52,7 @@ jobs:
   changes:
     name: Select affected checks
     if: github.event_name == 'pull_request' || inputs.suite == 'last-commit'
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-latest
     timeout-minutes: 2
     outputs:
       unit: ${{ steps.plan.outputs.unit }}
@@ -63,20 +63,18 @@ jobs:
       overlays: ${{ steps.plan.outputs.overlays }}
       browsers: ${{ steps.plan.outputs.browsers }}
     steps:
-      # The repository is public. Fetch only two trees and the small set of
-      # files the selector runs, without credentials or a checkout post-step.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /script/ci_changes.py
+            /script/benchmark_browsers.mjs
+            /script/summarize_browser_shards.mjs
+            /tests/benchmark-*.test.mjs
       - id: plan
-        run: |
-          git init -q
-          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
-          if ! git fetch -q --no-tags --filter=blob:none --depth=2 origin "$GITHUB_SHA" ||
-             ! git update-ref HEAD FETCH_HEAD ||
-             ! git checkout -q HEAD -- script/ci_changes.py script/benchmark_browsers.mjs \
-               script/summarize_browser_shards.mjs 'tests/benchmark-*.test.mjs'; then
-            echo "::warning::Could not inspect the diff. Running the full suite."
-            exit 0
-          fi
-          python3 script/ci_changes.py
+        run: python3 script/ci_changes.py
 
   unit:
     needs: changes
@@ -99,6 +97,25 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
+      - run: node tests/run-node-tests.mjs unit-js
+
+  rust:
+    needs: changes
+    if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.unit != 'false' }}
+    name: Rust compiler and native host handoff
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            features/ai/host
+            features/rust-performance
+            tests/ai
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
       - name: Check Rust host handoff and raw compiler
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/breezer-rust
@@ -108,7 +125,7 @@ jobs:
           cargo +1.97.0 test --locked --manifest-path features/rust-performance/raw-compiler/Cargo.toml
           cargo +1.97.0 build --locked --manifest-path features/rust-performance/Cargo.toml --features local-host
           printf 'BREEZER_RUST_HOST_TEST_BINARY=%s/debug/breezer-local-host\n' "$CARGO_TARGET_DIR" >> "$GITHUB_ENV"
-      - run: node tests/run-node-tests.mjs unit
+      - run: node --test tests/ai/rust-native-handoff.test.mjs
 
   upstream:
     needs: changes
@@ -319,7 +336,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(needs.changes.outputs.browsers || '["assistant","workspace","settings","pages-and-whats-new","translation","site"]') }}
+        suite: ${{ fromJSON(needs.changes.outputs.browsers || '["assistant-panel","assistant-chat","workspace","settings","pages-and-whats-new","translation","site"]') }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -362,7 +379,7 @@ jobs:
             npx playwright install-deps chromium
           fi
       - name: Save the shared browser download once per variant
-        if: steps.playwright.outputs.cache-hit != 'true' && (matrix.suite == 'assistant' || matrix.suite == 'translation' || matrix.suite == 'site' && needs.changes.outputs.browsers == '["site"]')
+        if: steps.playwright.outputs.cache-hit != 'true' && (matrix.suite == 'assistant-panel' || matrix.suite == 'translation' || matrix.suite == 'site' && needs.changes.outputs.browsers == '["site"]')
         uses: actions/cache/save@v5
         with:
           path: ~/.cache/ms-playwright
