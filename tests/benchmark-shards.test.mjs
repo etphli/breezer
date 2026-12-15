@@ -70,3 +70,15 @@ test('combined reports count every open, keep separate hosts and reject incomple
     }
   }
 });
+
+test('a timed-out tab on a single Mac stays in the combined tail and its own report', () => {
+  const reports = fixture(false);
+  const first = reports[1].trials.find(t => t.browser === 'chrome' && t.profileState === 'initialized');
+  first.newTabFullLoads[0] = { timedOut: true, fullyLoadedMs: 20000 };
+  const result = combine(reports, 'full');
+  const tabs = result.summary.chrome.productNewTabFullLoad;
+  assert.equal(tabs.fullyLoadedMs.count, 240);
+  assert.equal(tabs.fullyLoadedMs.max, 20000);
+  assert.equal(tabs.timedOut, 1);
+  assert.deepEqual(result.shards.map(s => s.summary.chrome.productNewTabFullLoad.timedOut), [0, 1, 0]);
+});
