@@ -42,7 +42,11 @@ python3.10 -m venv .venv
 .venv/bin/python script/check_helium.py
 ```
 
-GitHub Actions runs the complete suite on Linux. One inherited test assumes Linux's `/bin/false` path, which is `/usr/bin/false` on this Mac. The test is preserved without skips or edits.
+GitHub Actions runs the full Linux suite on pushes to main and on a manual `full` run. Pull requests compare the merge tree to its first parent and run affected checks. Shared inputs, unknown paths and missing diffs run everything. Select `last-commit` in **Breezer source and tests** to check just the most recent commit on a branch.
+
+Run [hosted benchmarks](docs/browser-benchmark.md#run-on-github-actions) to keep working while GitHub measures the branch and released browsers.
+
+The inherited tests run on Linux. One inherited test assumes Linux's `/bin/false` path, which is `/usr/bin/false` on this Mac. The test is preserved without skips or edits.
 
 Run Breezer's JavaScript unit and browser fixture suites separately:
 
