@@ -15,6 +15,7 @@ Choose the scope with `-f suite=…` in the command above. Each mode includes th
 | `benchmark-source` | Two Linux jobs compare the branch with the baseline tag for New Tab, regular and pinned 500-tab sidebars and the native messaging protocol. They also measure the branch’s workspace model, sidebar events and settings. |
 | `benchmark-quick` | Also runs one initialized and one reused launch per app on separate hosted Macs, with three full-load tab opens per app, two repetitions, two seconds to settle and three memory samples. Use it to catch breakage. Machine differences and low sample counts rule out browser rankings or tail claims. |
 | `benchmark-full` | Also runs all six browser orders across three Macs. Each Mac runs one order and its reverse serially. Each app gets six pairs of launches, 240 full-load tab opens, three repetitions, five-second settling and five memory samples. |
+| `benchmark-repeat` | Reruns the complete source workload and revalidates a previous full run’s native observations. The summary links the original run. It does not relaunch the native browsers. |
 
 For example, to compare two published Apple Silicon builds with the runner’s Chrome, run the following command.
 
@@ -25,7 +26,16 @@ gh workflow run checks.yml --ref "$(git branch --show-current)" \
 
 The tags above are the defaults. The native jobs verify the DMG checksum, signature, bundle identity and version before running disposable copies. Only the Linux jobs exercise branch source. A native change needs a built app. Use the local instructions below for an unpublished candidate or a physical-footprint run.
 
-Open the run summary for native results and download the artifacts within seven days. The two `source-*` artifacts contain JSON measurements and screenshots. The `mac-1`, `mac-2` and `mac-3` artifacts retain raw observations and logs, including partial results on failure. A complete run produces `browser-summary/summary.json`. It includes each host’s measurements so you can inspect variation. Compare within a hosted run and keep local results separate. The hosted smoke protocol shortens pauses between launches and tab opens. Both modes preserve foreground checks and the 500 ms network quiet window.
+For later source changes, pass the numeric run ID from a successful `benchmark-full` URL on the same branch. Use it while the original artifacts are available. Replace `RUN_ID` with that number.
+
+```sh
+gh workflow run checks.yml --ref "$(git branch --show-current)" \
+  -f suite=benchmark-repeat -f native_run=RUN_ID
+```
+
+Use the same candidate and baseline tags. The workflow checks the original run, native harness code, release DMG hashes, browser versions, launch order and coverage. A mismatch or missing artifact fails the repeat. Run `benchmark-full` for new native observations, including a newer runner Chrome, or after changing the native harness.
+
+Open the run summary for native results and download the artifacts within seven days. The two `source-*` artifacts contain JSON measurements and screenshots. The `mac-1`, `mac-2` and `mac-3` artifacts retain raw observations and logs, including partial results on failure. A complete run produces `browser-summary/summary.json`. It includes each host’s measurements so you can inspect variation. Compare within a hosted run and keep local results separate. Hosted full runs marked `hosted-v2` and smoke runs start the next sample after teardown without extra pauses between launches or tab opens. Both preserve foreground checks and the 500 ms network quiet window. Keep older paced observations separate.
 
 To validate the reports again, download into a new directory and select the same mode (`quick` or `full`).
 
