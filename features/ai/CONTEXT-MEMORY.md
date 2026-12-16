@@ -56,7 +56,7 @@ Keep the original authorization code. Immediately after `tools.authorize(tab)` i
 void contextMemory.observeGranted(tab);
 ```
 
-Immediately after each existing `await tools.verifyGrant(tab)` in `currentPage` and the panel `init` branch, add the same line. `observeGranted` does not grant access: it rechecks the grant and current tab, local opt-in and the site allowlist. These hooks capture the first sample after an explicit grant; tab activation/navigation events handle later samples. Native Cmd+K grants therefore work too. With context off, these calls collect nothing. Never call `tools.authorize` merely to feed memory.
+Panel initialization and reconnection never grant access. Native Cmd+K can supply activeTab without a command event. For a Send that explicitly includes the page, probe access, recheck the request and selected page, and only then authorize the tab and call `contextMemory.observeGranted(tab)`. Other features may already hold a site permission, so a successful probe alone cannot authorize memory. Local opt-in, permitted sites and current tab checks apply to every observation.
 
 Optionally expose `contextMemory` in the background's existing returned test/disposal object. If that object gains a disposal method, call `contextMemory.dispose()` there. Install only once in the extension service worker, never from each settings page.
 

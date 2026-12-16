@@ -56,15 +56,13 @@ export class BrowserTools {
     if (tab?.id !== undefined && isWebURL(tab.url)) this.grants.set(tab.id, new URL(tab.url).origin);
   }
 
-  async verifyGrant(tab) {
+  async probeGrant(tab) {
     if (!tab || !isWebURL(tab.url)) return false;
     try {
       // Native Cmd+K grants activeTab without dispatching an extension command.
       const result = await this.api.scripting.executeScript({ target: { tabId: tab.id }, world: 'ISOLATED', func: () => location.origin });
-      if (result[0]?.result !== new URL(tab.url).origin) { this.grants.delete(tab.id); return false; }
-      this.authorize(tab);
-      return true;
-    } catch { this.grants.delete(tab.id); return false; }
+      return result[0]?.result === new URL(tab.url).origin;
+    } catch { return false; }
   }
 
   async current(windowId) {

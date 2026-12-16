@@ -51,13 +51,14 @@ test('download page offers Windows only when a verified Windows build is publish
 
   try {
     browser = await chromium.launch({ executablePath, headless: true });
-    const open = async ({ userAgent, release, list = [release], path = '/download', status = 200, viewport = { width: 1440, height: 1050 } }) => {
+    const open = async ({ userAgent, release, list = [release], path = '/download', status = 200, viewport = { width: 1440, height: 1050 }, waitForList }) => {
       const context = await browser.newContext({ userAgent, viewport, reducedMotion: 'reduce' });
       const page = await context.newPage();
       const errors = []; page.on('pageerror', error => errors.push(error.message));
       let calls = 0;
-      await page.route('https://api.github.com/**', route => {
+      await page.route('https://api.github.com/**', async route => {
         calls++;
+        if (route.request().url().includes('/releases?')) await waitForList;
         const body = route.request().url().includes('/releases?') ? list : release;
         route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status === 200 ? body : { message: 'API rate limit exceeded' }) });
       });
@@ -89,6 +90,15 @@ test('download page offers Windows only when a verified Windows build is publish
     const linuxUA = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/156.0.0.0 Safari/537.36';
     const deb = 'Breezer-v1.4.0-linux-amd64.deb';
     const linuxRelease = { ...macOnly, assets: [...macOnly.assets, asset(deb), asset(deb + '.sha256')] };
+    let resume;
+    const waitForList = new Promise(resolve => { resume = resolve; });
+    const fast = await open({ userAgent: WINDOWS_UA, release: withWindows, list: [linuxRelease], waitForList });
+    try {
+      assert.equal(await visible(fast.page, '#windows'), true, 'Windows is usable before fallback returns');
+    } finally { resume(); }
+    await fast.page.locator('#linux').waitFor();
+    assert.equal(await fast.page.locator('#platform-support').innerText(), "Intel Macs aren't supported yet.");
+    await fast.context.close();
     const held = { tag_name: 'v1.4.1', assets: [asset(candidate), asset(candidate + '.sha256')] };
     const olderLinux = { tag_name: 'v1.3.9', assets: [asset('Breezer-v1.3.9-linux-amd64.deb'), asset('Breezer-v1.3.9-linux-amd64.deb.sha256')] };
     for (const release of [held, macOnly]) {

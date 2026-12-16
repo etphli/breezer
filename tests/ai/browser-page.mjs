@@ -117,7 +117,8 @@ try {
     });
   }
   cdp.on('Page.frameNavigated', params => { if (!params.frame.parentId) liveURL = params.frame.url; });
-  assert.equal(await tools.verifyGrant(tab), true);
+  assert.equal(await tools.probeGrant(tab), true);
+  tools.authorize(tab);
   let session = await tools.start('test-control', tab);
   assert.equal(await page.locator('[data-breezer-ai="control"]').count(), 1);
   // The wave animates compositor-only properties and never takes page input.
@@ -175,7 +176,7 @@ try {
   assert.equal(new URL(snapshot.url).origin, secondOrigin);
   assert.notEqual(session.world.executionContextId, firstWorld);
   assert.equal(await page.locator('[data-breezer-ai="control"]').count(), 1);
-  assert.equal(await tools.verifyGrant({ ...tab, url: liveURL }), false, 'read-only page access is not granted by control navigation');
+  assert.equal(await tools.probeGrant({ ...tab, url: liveURL }), false, 'read-only page access is not granted by control navigation');
   await assert.rejects(tools.current(1), /Cmd\+K/);
   const secondField = snapshot.elements.find(element => element.label === 'Destination');
   snapshot = await tools.execute(session, 'browser_type', { elementId: secondField.id, text: 'Across origins' });

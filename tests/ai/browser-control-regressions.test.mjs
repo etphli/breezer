@@ -48,6 +48,21 @@ test('R1: Send refuses to share a tab that redirected away from the page the pan
   assert.equal(fake.calls.filter(call => call[0] === 'capture').length, 0);
 });
 
+test('same-origin navigation during the Send probe cannot leave an assistant grant', async () => {
+  const fake = fakeChrome();
+  const { worker, port } = await openPanel(fake);
+  const execute = fake.api.scripting.executeScript;
+  fake.api.scripting.executeScript = async options => {
+    const result = await execute(options);
+    fake.setTab({ url: 'https://example.test/another-page' });
+    return result;
+  };
+  port.onMessage.emit({ type: 'chat', id: 'redirect', provider: 'codex', model: 'auto', message: 'Read', includeContext: true, tabId: fake.tab.id, pageUrl: fake.tab.url });
+  await settle();
+  assert.match(port.sent.find(m => m.type === 'error' && m.id === 'redirect')?.error || '', /page changed/i);
+  assert.equal(worker.tools.grants.has(fake.tab.id), false);
+});
+
 test('R1: Send still shares the page the panel showed, ignoring only its fragment', async () => {
   const fake = fakeChrome();
   const { port } = await openPanel(fake);

@@ -974,20 +974,26 @@ export function installBackground(api) {
         if (!sameDocument(message.pageUrl, active.url)) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
         context = { kind: 'pdf-view', screenshot: pdfView };
       } else if (run.includeContext) {
-        const shownPage = Number.isInteger(message.tabId) ? pageIdentity(message.pageUrl) : undefined;
+        const query = { active: true, ...(panel.windowId === undefined ? { currentWindow: true } : { windowId: panel.windowId }) };
+        const [selected] = await api.tabs.query(query);
+        const hasChip = Number.isInteger(message.tabId);
+        const expectedId = hasChip ? message.tabId : selected?.id;
+        const shownPage = pageIdentity(hasChip ? message.pageUrl : selected?.url);
         const checkSelection = tab => {
-          if (!Number.isInteger(message.tabId)) return;
-          if (tab?.id !== message.tabId) throw new Error('The active page changed before it could be shared. Send again from the page you want to share.');
-          if (!shownPage || shownPage !== pageIdentity(tab.url)) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
+          ensureActive(run);
+          if (tab?.id !== expectedId) throw new Error('The active page changed before it could be shared. Send again from the page you want to share.');
+          if (!shownPage || shownPage !== pageIdentity(tab?.url)) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
         };
-        // Check the selection before granting access, then again after the async probe.
-        const [selected] = await api.tabs.query({ active: true, ...(panel.windowId === undefined ? { currentWindow: true } : { windowId: panel.windowId }) });
-        ensureActive(run);
+        // A successful probe can come from another feature's site permission.
+        // Commit the grant only for a still-active Send on the selected page.
         checkSelection(selected);
-        await tools.verifyGrant(selected);
-        const tab = await tools.current(panel.windowId);
-        ensureActive(run);
+        if (!await tools.probeGrant(selected)) {
+          tools.grants.delete(selected.id);
+          throw new Error('Open Breezer AI with Cmd+K or its toolbar button on this web page to allow page access.');
+        }
+        const [tab] = await api.tabs.query(query);
         checkSelection(tab);
+        tools.authorize(tab);
         void contextMemory.observeGranted(tab);
         run.tab = tab;
         run.origin = new URL(tab.url).origin;
