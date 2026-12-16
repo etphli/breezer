@@ -56,7 +56,7 @@ Keep the original authorization code. Immediately after `tools.authorize(tab)` i
 void contextMemory.observeGranted(tab);
 ```
 
-Panel initialization and reconnection never grant access. Native Cmd+K can supply activeTab without a command event. For a Send that explicitly includes the page, probe access, recheck the request and selected page, and only then authorize the tab and call `contextMemory.observeGranted(tab)`. Other features may already hold a site permission, so a successful probe alone cannot authorize memory. Local opt-in, permitted sites and current tab checks apply to every observation.
+Panel initialization and reconnection never grant access. Native Cmd+K can supply activeTab without a command event. For a Send that explicitly includes the page, probe access, capture with request-scoped access, recheck the request and selected page, and only then authorize the tab and call `contextMemory.observeGranted(tab)`. Other features may already hold a site permission, so a successful probe alone cannot authorize memory. Local opt-in, permitted sites and current tab checks apply to every observation.
 
 Optionally expose `contextMemory` in the background's existing returned test/disposal object. If that object gains a disposal method, call `contextMemory.dispose()` there. Install only once in the extension service worker, never from each settings page.
 

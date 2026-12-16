@@ -65,8 +65,14 @@ export class BrowserTools {
     } catch { return false; }
   }
 
-  async current(windowId) {
+  async current(windowId, selection) {
     const [tab] = await this.api.tabs.query({ active: true, ...(windowId === undefined ? { currentWindow: true } : { windowId }) });
+    // The first capture uses only the page selected for this Send. It must
+    // neither publish a grant nor fall back to a grant for another page.
+    if (selection) {
+      if (tab?.id !== selection.id || tab.url !== selection.url) throw new Error('The page changed during capture. Send again from the page you want to share.');
+      return tab;
+    }
     if (!tab || !isWebURL(tab.url) || this.grants.get(tab.id) !== new URL(tab.url).origin) throw new Error('Open Breezer AI with Cmd+K or its toolbar button on this web page to allow page access.');
     return tab;
   }
@@ -164,11 +170,11 @@ export class BrowserTools {
     return results[0].result;
   }
 
-  async snapshot(tab, session = null, screenshot = true, isActive = () => true, origin) {
+  async snapshot(tab, session = null, screenshot = true, isActive = () => true, origin, selection) {
     if (session) await this.requireControl(session);
     const assertActive = () => { if (!isActive()) throw new Error('Request stopped.'); };
     const active = async () => {
-      const latest = await (session ? this.check(session) : this.current(tab.windowId));
+      const latest = await (session ? this.check(session) : this.current(tab.windowId, selection));
       // A shared page stays bound to the origin the user chose to share.
       if (origin !== undefined && latest.id === tab.id && (!isWebURL(latest.url) || new URL(latest.url).origin !== origin)) throw new Error('The page changed. Send again from the page you want to share.');
       return latest;
@@ -219,11 +225,11 @@ export class BrowserTools {
     return context;
   }
 
-  async start(id, tab, isActive = () => true, onCreated = () => {}) {
+  async start(id, tab, isActive = () => true, onCreated = () => {}, selection) {
     await this.stop();
     await this.lastCleanup;
     if (this.pendingAttachment || this.pendingDetachment) throw new Error('The previous browser control connection is still stopping. Try again.');
-    const initialTab = await this.current(tab.windowId);
+    const initialTab = await this.current(tab.windowId, selection);
     await this.requireControl();
     if (!isActive() || initialTab.id !== tab.id) throw new Error('Browser control stopped.');
     const session = { id, tab: { ...initialTab }, stopped: false, attached: false, queue: Promise.resolve(), pending: new Set(), contextIds: new Set(), keys: new Map(), buttons: new Map(), inputAbort: new AbortController() };

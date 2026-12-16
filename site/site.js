@@ -494,16 +494,17 @@ if (windowsPanel || homeDownload) {
     note.querySelector('[data-reason]').hidden = !known;
     note.hidden = false;
   };
-  const available = new Set();
-  function showSupport(platform) {
-    available.add(platform);
-    const windows = available.has('Windows');
-    const linux = available.has('Linux');
+  const support = {};
+  function showSupport(platform, available) {
+    support[platform] = available;
+    const { Windows: windows, Linux: linux } = support;
     if (windowsPanel) {
-      document.getElementById('platform-support').textContent = windows && linux
-        ? "Intel Macs aren't supported yet."
-        : windows ? "Intel Macs and Linux aren't supported yet." : "Intel Macs and Windows aren't supported yet.";
+      const missing = ['Windows', 'Linux'].filter(name => support[name] === false);
+      const systems = ['Intel Macs', ...missing];
+      document.getElementById('platform-support').textContent =
+        new Intl.ListFormat('en-GB').format(systems) + " aren't supported yet.";
     }
+    if (!windows && !linux) return;
     if (homeDownload) {
       const systems = windows && linux ? 'Apple Silicon Macs, Windows x64 and Linux x86-64'
         : windows ? 'Apple Silicon Macs and Windows x64' : 'Apple Silicon Macs and Linux x86-64';
@@ -512,6 +513,8 @@ if (windowsPanel || homeDownload) {
     }
   }
 
+  // A slow or failed lookup cannot establish that a platform is unsupported.
+  if (windowsPanel) document.getElementById('platform-support').textContent = "Intel Macs aren't supported yet.";
   latestRelease().then(release => {
     if (!release) { showUnavailable(true); return; }
     const version = release.tag_name.slice(1);
@@ -531,8 +534,8 @@ if (windowsPanel || homeDownload) {
   }).catch(() => showUnavailable(false));
 
   function showLinux(linuxRelease) {
+    showSupport('Linux', Boolean(linuxRelease));
     if (!linuxRelease) return;
-    showSupport('Linux');
     const linux = linuxDownload(linuxRelease);
     const linuxVersion = linuxRelease.tag_name.slice(1);
     if (windowsPanel) {
@@ -556,8 +559,8 @@ if (windowsPanel || homeDownload) {
   }
 
   function showWindows(release) {
+    showSupport('Windows', Boolean(release));
     if (!release) { showUnavailable(true); return; }
-    showSupport('Windows');
     const version = release.tag_name.slice(1);
     const notesURL = `${RELEASES_URL}/tag/${release.tag_name}`;
     const files = windowsDownloads(release);

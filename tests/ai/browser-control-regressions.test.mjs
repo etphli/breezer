@@ -63,6 +63,22 @@ test('same-origin navigation during the Send probe cannot leave an assistant gra
   assert.equal(worker.tools.grants.has(fake.tab.id), false);
 });
 
+test('a redirect during capture does not authorize Context Memory on a failed Send', async () => {
+  const fake = fakeChrome();
+  const { worker, port } = await openPanel(fake);
+  let grantedDuringCapture;
+  fake.api.tabs.captureVisibleTab = async () => {
+    grantedDuringCapture = worker.tools.grants.has(fake.tab.id);
+    fake.setTab({ url: 'https://example.test/redirect' });
+    return 'data:image/jpeg;base64,redirect';
+  };
+  port.onMessage.emit({ type: 'chat', id: 'capture', provider: 'codex', model: 'auto', message: 'Read', includeContext: true, tabId: fake.tab.id, pageUrl: fake.tab.url });
+  await settle();
+  assert.match(port.sent.find(m => m.type === 'error' && m.id === 'capture')?.error || '', /page changed/i);
+  assert.equal(grantedDuringCapture, false);
+  assert.equal(worker.tools.grants.has(fake.tab.id), false);
+});
+
 test('R1: Send still shares the page the panel showed, ignoring only its fragment', async () => {
   const fake = fakeChrome();
   const { port } = await openPanel(fake);

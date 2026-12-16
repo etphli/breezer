@@ -95,6 +95,7 @@ test('download page offers Windows only when a verified Windows build is publish
     const fast = await open({ userAgent: WINDOWS_UA, release: withWindows, list: [linuxRelease], waitForList });
     try {
       assert.equal(await visible(fast.page, '#windows'), true, 'Windows is usable before fallback returns');
+      assert.doesNotMatch(await fast.page.locator('#platform-support').innerText(), /Linux/);
     } finally { resume(); }
     await fast.page.locator('#linux').waitFor();
     assert.equal(await fast.page.locator('#platform-support').innerText(), "Intel Macs aren't supported yet.");

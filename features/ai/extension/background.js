@@ -993,19 +993,20 @@ export function installBackground(api) {
         }
         const [tab] = await api.tabs.query(query);
         checkSelection(tab);
-        tools.authorize(tab);
-        void contextMemory.observeGranted(tab);
         run.tab = tab;
         run.origin = new URL(tab.url).origin;
         ensureActive(run);
         if (run.control) {
-          run.session = await tools.start(run.id, tab, () => current(run) && !panel.closed, session => { run.session = session; });
+          run.session = await tools.start(run.id, tab, () => current(run) && !panel.closed, session => { run.session = session; }, tab);
           ensureActive(run);
           post(panel.port, { type: 'activity', id: run.id, active: true, label: 'Taking action' });
         }
-        context = await tools.snapshot(tab, run.session, true, () => current(run), run.control ? undefined : run.origin);
-        ensureActive(run);
-        if (shownPage && pageIdentity(context.url) !== shownPage) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
+        context = await tools.snapshot(tab, run.session, true, () => current(run), run.control ? undefined : run.origin, tab);
+        if (pageIdentity(context.url) !== shownPage) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
+        const [captured] = await api.tabs.query(query);
+        checkSelection(captured);
+        tools.authorize(captured);
+        void contextMemory.observeGranted(captured);
       }
       const personal = await readExperiments(api);
       // Sidebar chats are kept only where Recent conversations can reopen them.

@@ -70,6 +70,7 @@ try {
     }
   };
   const api = {
+    storage: { local: { async get() { return {}; } } },
     tabs: {
       query: async () => [{ ...tab, url: liveURL, status: loading ? 'loading' : 'complete' }],
       update: async (id, args) => { assert.equal(id, 1); await page.goto(args.url, { waitUntil: 'commit' }); },
