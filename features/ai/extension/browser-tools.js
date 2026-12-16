@@ -100,7 +100,8 @@ export class BrowserTools {
     this.assertSession(session);
     const [tab] = await this.api.tabs.query({ active: true, windowId: session.tab.windowId });
     this.assertSession(session);
-    if (!tab || tab.id !== session.tab.id || !isWebURL(tab.url)) {
+    if (!tab || tab.id !== session.tab.id || !isWebURL(tab.url) ||
+        (session.initialUrl && tab.url !== session.initialUrl)) {
       const error = new Error('The active page changed or is not a web page. Browser control stopped.');
       void this.stop(session, error.message);
       throw error;
@@ -136,6 +137,14 @@ export class BrowserTools {
   async world(session) {
     const { frameTree } = await this.protocol(session, 'Page.getFrameTree');
     const frame = frameTree.frame;
+    // The frame tree can reflect a navigation before tabs.query does.
+    if (session.initialUrl && (frame.url?.split('#')[0] !== session.initialUrl.split('#')[0] ||
+        (session.initialLoader && session.initialLoader !== frame.loaderId))) {
+      const error = new Error('The page changed before capture. Browser control stopped.');
+      void this.stop(session, error.message);
+      throw error;
+    }
+    if (session.initialUrl) session.initialLoader = frame.loaderId;
     if (!isWebURL(frame.url)) {
       const error = new Error('Browser control only works on http or https pages.');
       void this.stop(session, error.message);
@@ -233,6 +242,9 @@ export class BrowserTools {
     await this.requireControl();
     if (!isActive() || initialTab.id !== tab.id) throw new Error('Browser control stopped.');
     const session = { id, tab: { ...initialTab }, stopped: false, attached: false, queue: Promise.resolve(), pending: new Set(), contextIds: new Set(), keys: new Map(), buttons: new Map(), inputAbort: new AbortController() };
+    // Control may navigate only after the selected document has been captured
+    // and validated by the request that opened this session.
+    session.initialUrl = selection?.url;
     this.session = session;
     onCreated(session);
     try {

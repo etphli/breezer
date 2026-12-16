@@ -514,7 +514,6 @@ if (windowsPanel || homeDownload) {
   }
 
   // A slow or failed lookup cannot establish that a platform is unsupported.
-  if (windowsPanel) document.getElementById('platform-support').textContent = "Intel Macs aren't supported yet.";
   latestRelease().then(release => {
     if (!release) { showUnavailable(true); return; }
     const version = release.tag_name.slice(1);

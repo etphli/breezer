@@ -1005,6 +1005,11 @@ export function installBackground(api) {
         if (pageIdentity(context.url) !== shownPage) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
         const [captured] = await api.tabs.query(query);
         checkSelection(captured);
+        if (run.session) {
+          tools.assertSession(run.session);
+          delete run.session.initialUrl;
+          delete run.session.initialLoader;
+        }
         tools.authorize(captured);
         void contextMemory.observeGranted(captured);
       }

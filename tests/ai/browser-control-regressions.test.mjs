@@ -79,6 +79,26 @@ test('a redirect during capture does not authorize Context Memory on a failed Se
   assert.equal(worker.tools.grants.has(fake.tab.id), false);
 });
 
+test('a redirect during debugger attachment blocks initial injection and capture', async () => {
+  const fake = fakeChrome();
+  const tools = new BrowserTools(fake.api);
+  const selected = { ...fake.tab };
+  const attach = fake.api.debugger.attach;
+  fake.api.debugger.attach = async target => {
+    await attach(target);
+    fake.setTab({ url: 'https://example.test/replacement' });
+  };
+  try {
+    await assert.rejects(async () => {
+      const session = await tools.start('redirect', selected, undefined, undefined, selected);
+      await tools.snapshot(selected, session, true, undefined, undefined, selected);
+    }, /page changed/i);
+    assert.equal(fake.calls.some(([type,, operation]) => type === 'script' && operation === 'snapshot'), false);
+    assert.equal(tools.grants.size, 0);
+    assert.equal(tools.session, null);
+  } finally { await tools.stop(); }
+});
+
 test('R1: Send still shares the page the panel showed, ignoring only its fragment', async () => {
   const fake = fakeChrome();
   const { port } = await openPanel(fake);

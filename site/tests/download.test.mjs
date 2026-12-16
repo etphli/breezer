@@ -71,6 +71,7 @@ test('download page offers Windows only when a verified Windows build is publish
     const staticPage = await browser.newPage({ javaScriptEnabled: false });
     await staticPage.goto(`${origin}/download`);
     const originalMacHref = await macHref(staticPage);
+    assert.equal(await staticPage.locator('#platform-support').innerText(), "Intel Macs aren't supported yet.");
     assert.match(originalMacHref, /^https:\/\/github\.com\/etphli\/breezer\/releases\/download\/(v\d+\.\d+\.\d+)\/Breezer-\1-arm64\.dmg$/);
     await staticPage.close();
 
