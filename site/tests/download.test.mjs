@@ -73,6 +73,36 @@ test('download page offers Windows only when a verified Windows build is publish
     assert.match(originalMacHref, /^https:\/\/github\.com\/etphli\/breezer\/releases\/download\/(v\d+\.\d+\.\d+)\/Breezer-\1-arm64\.dmg$/);
     await staticPage.close();
 
+    // A candidate can have complete uploads before release verification.
+    const candidate = 'Breezer-v1.4.1-arm64.dmg';
+    for (const release of [
+      { ...macOnly, draft: true },
+      { ...macOnly, prerelease: true },
+      { tag_name: 'v1.4.1', assets: [asset(candidate), asset(candidate + '.sha256')] },
+    ]) {
+      const preview = await open({ userAgent: MAC_UA, release });
+      assert.equal(await macHref(preview.page), originalMacHref);
+      assert.equal(await preview.page.locator('#sha').innerText(), '853430a3185e6863c8b85eab5b9adb974d349db8438245984785f93879c7fffc');
+      await preview.context.close();
+    }
+
+    const linuxUA = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/156.0.0.0 Safari/537.36';
+    const deb = 'Breezer-v1.4.0-linux-amd64.deb';
+    const linuxRelease = { ...macOnly, assets: [...macOnly.assets, asset(deb), asset(deb + '.sha256')] };
+    const linux = await open({ userAgent: linuxUA, release: linuxRelease });
+    await linux.page.locator('#linux').waitFor();
+    assert.equal(await linux.page.locator('#linux-primary').getAttribute('href'),
+      'https://github.com/etphli/breezer/releases/download/v1.4.0/' + deb);
+    assert.equal(await linux.page.locator('#linux-sha').innerText(), 'a'.repeat(64));
+    assert.equal(await linux.page.locator('#get-platform').innerText(), 'for Linux');
+    await linux.page.goto(origin);
+    await linux.page.getByRole('link', { name: 'Download for Linux', exact: true }).waitFor();
+    assert.equal(await linux.page.locator('#home-version').innerText(), 'Breezer 1.4.0 for Linux');
+    await linux.context.close();
+    const incomplete = await open({ userAgent: linuxUA, release: { ...macOnly, assets: [...macOnly.assets, asset(deb)] } });
+    assert.equal(await visible(incomplete.page, '#linux'), false);
+    await incomplete.context.close();
+
     // Today's releases: Mac visitors see the unchanged Mac page.
     let s = await open({ userAgent: MAC_UA, release: macOnly });
     // The latest release has no Windows files, so the page also checks older releases.

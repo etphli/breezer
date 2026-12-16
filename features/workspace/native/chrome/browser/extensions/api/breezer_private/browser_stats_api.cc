@@ -19,11 +19,22 @@
 #include "base/system/sys_info.h"
 #include "base/task/thread_pool.h"
 #include "base/time/time.h"
+#include "base/types/expected.h"
+#include "base/unguessable_token.h"
+#include "build/build_config.h"
 #include "chrome/browser/extensions/browser_extension_window_controller.h"
 #include "chrome/browser/extensions/extension_tab_util.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+#include "components/performance_manager/public/graph/frame_node.h"
+#include "components/performance_manager/public/graph/graph.h"
+#include "components/performance_manager/public/graph/graph_registered.h"
+#include "components/performance_manager/public/graph/page_node.h"
+#include "components/performance_manager/public/graph/process_node.h"
+#include "components/performance_manager/public/graph/worker_node.h"
+#include "components/performance_manager/public/performance_manager.h"
+#include "content/public/browser/browser_child_process_host.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_entry.h"
 #include "content/public/browser/render_frame_host.h"
@@ -68,7 +79,264 @@ void ForEachLiveRenderer(
       });
 }
 
+namespace pm = performance_manager;
+constexpr size_t kMaxCpuTabs = 32;
+constexpr auto kCpuExpiry = base::Seconds(95);
+
+// Keep a baseline only while a single hidden document owns the renderer.
+// Endpoint checks alone would miss a shared frame or worker that came and
+// went between alarms. Graph callbacks run on the same sequence as Run().
+class CpuIntervals final : public pm::GraphOwnedAndRegistered<CpuIntervals>,
+                           public pm::FrameNodeObserver,
+                           public pm::WorkerNodeObserver {
+ public:
+  struct Interval {
+    base::UnguessableToken profile;
+    content::WeakDocumentPtr document;
+    base::TimeTicks last_active;
+    base::ProcessId pid;
+    std::string id;
+    base::TimeTicks requested;
+    double sampled_ms = 0;
+    double cpu_ms = 0;
+  };
+
+  void OnPassedToGraph(pm::Graph* graph) override {
+    graph->AddFrameNodeObserver(this);
+    graph->AddWorkerNodeObserver(this);
+    expiry_.Start(FROM_HERE, kCpuExpiry, this, &CpuIntervals::Expire);
+  }
+  void OnTakenFromGraph(pm::Graph* graph) override {
+    graph->RemoveFrameNodeObserver(this);
+    graph->RemoveWorkerNodeObserver(this);
+  }
+  void OnFrameNodeAdded(const pm::FrameNode* frame) override {
+    intervals_.erase(frame->GetProcessNode()->GetRenderProcessHostId().value());
+  }
+  void OnWorkerNodeAdded(const pm::WorkerNode* worker) override {
+    intervals_.erase(worker->GetProcessNode()->GetRenderProcessHostId().value());
+  }
+
+  void Stop(Profile* profile) {
+    std::erase_if(intervals_, [&](const auto& item) {
+      return item.second.profile == profile->UniqueToken();
+    });
+    Expire();
+  }
+
+  Interval* Lookup(content::WebContents* contents, bool start) {
+    auto* frame = contents->GetPrimaryMainFrame();
+    auto* host = frame->GetProcess();
+    const auto key = host->GetID();
+    const auto now = base::TimeTicks::Now();
+    auto node = pm::PerformanceManager::GetFrameNodeForRenderFrameHost(frame);
+    const auto* page = node ? node->GetPageNode() : nullptr;
+    if (!page || page->HadUserEdits() || page->UsesWebRTC() ||
+        page->HasPictureInPicture() || page->IsHoldingWebLock() ||
+        page->IsHoldingBlockingIndexedDBLock() ||
+        node->GetProcessNode()->GetFrameNodes().size() != 1 ||
+        !node->GetProcessNode()->GetWorkerNodes().empty() ||
+        !frame->IsRenderFrameLive() || !host->IsReady() ||
+        !host->GetProcess().IsValid() ||
+        host->GetProcess().Pid() == base::GetCurrentProcId() ||
+        host->GetBrowserContext() != contents->GetBrowserContext() ||
+        contents->GetVisibility() != content::Visibility::HIDDEN ||
+        contents->IsLoading() || contents->IsCurrentlyAudible() ||
+        contents->IsBeingCaptured() ||
+        !contents->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
+      intervals_.erase(key);
+      return nullptr;
+    }
+    // Some WebContents may not be tracked by the performance graph.
+    bool other_frame = false;
+    host->ForEachRenderFrameHost([&](content::RenderFrameHost* other) {
+      other_frame |= other != frame;
+    });
+    if (other_frame) {
+      intervals_.erase(key);
+      return nullptr;
+    }
+    auto it = intervals_.find(key);
+    if (it != intervals_.end()) {
+      auto& interval = it->second;
+      if (interval.document.AsRenderFrameHostIfValid() == frame &&
+          interval.pid == host->GetProcess().Pid() &&
+          interval.last_active == contents->GetLastActiveTimeTicks() &&
+          now - interval.requested < kCpuExpiry) {
+        if (start) {
+          interval.requested = now;
+        }
+        return &interval;
+      }
+      intervals_.erase(it);
+    }
+    if (!start || intervals_.size() >= kMaxRendererRows) {
+      return nullptr;
+    }
+    return &intervals_.emplace(
+        key, Interval{contents->GetBrowserContext()->UniqueToken(),
+                      frame->GetWeakDocumentPtr(),
+                      contents->GetLastActiveTimeTicks(),
+                      host->GetProcess().Pid(),
+                      base::UnguessableToken::Create().ToString(), now})
+                .first->second;
+  }
+
+ private:
+  void Expire() {
+    const auto now = base::TimeTicks::Now();
+    std::erase_if(intervals_, [&](const auto& item) {
+      return now - item.second.requested >= kCpuExpiry;
+    });
+    if (intervals_.empty()) {
+      GetOwningGraph()->TakeFromGraph(this);
+      return;
+    }
+    expiry_.Start(FROM_HERE, kCpuExpiry, this, &CpuIntervals::Expire);
+  }
+
+  std::map<content::ChildProcessId, Interval> intervals_;
+  base::OneShotTimer expiry_;
+};
+
+content::WebContents* CpuTab(Profile* profile, int id) {
+  WindowController* window = nullptr;
+  content::WebContents* contents = nullptr;
+  if (!ExtensionTabUtil::GetTabById(id, profile, false, &window, &contents,
+                                    nullptr) ||
+      !window || !contents || contents->GetBrowserContext() != profile) {
+    return nullptr;
+  }
+  return contents;
+}
+
+struct CpuRequest {
+  int tab_id;
+  std::string interval_id;
+  base::Process process;
+};
+
+base::ListValue ReadCpu(std::vector<CpuRequest> requests) {
+  base::ListValue samples;
+  for (auto& request : requests) {
+    if (!request.process.IsValid()) {
+      continue;
+    }
+#if BUILDFLAG(IS_MAC)
+    auto metrics = base::ProcessMetrics::CreateProcessMetrics(
+        request.process.Handle(),
+        content::BrowserChildProcessHost::GetPortProvider());
+#else
+    auto metrics =
+        base::ProcessMetrics::CreateProcessMetrics(request.process.Handle());
+#endif
+    if (!metrics) {
+      continue;
+    }
+    const auto cpu = metrics->GetCumulativeCPUUsage();
+    if (cpu.has_value()) {
+      base::DictValue sample;
+      sample.Set("tabId", request.tab_id);
+      sample.Set("intervalId", request.interval_id);
+      sample.Set("cpu", cpu->InMillisecondsF());
+      sample.Set("at", base::TimeTicks::Now().since_origin().InMillisecondsF());
+      samples.Append(std::move(sample));
+    }
+  }
+  return samples;
+}
+
 }  // namespace
+
+ExtensionFunction::ResponseAction
+BreezerPrivateGetTabCpuFunction::RunFunction() {
+  EXTENSION_FUNCTION_VALIDATE(args().size() == 2 && args()[0].is_list() &&
+                              args()[1].is_bool());
+  const auto& ids = args()[0].GetList();
+  if (!GetProfile()->IsRegularProfile() || ids.size() > kMaxCpuTabs ||
+      !pm::PerformanceManager::IsAvailable()) {
+    return RespondNow(Error("Background CPU sampling unavailable."));
+  }
+  const bool validate_only = args()[1].GetBool();
+  auto* intervals = CpuIntervals::GetFromGraph();
+  if (ids.empty()) {
+    if (intervals && !validate_only) {
+      intervals->Stop(GetProfile());
+    }
+    return RespondNow(WithArguments(base::ListValue()));
+  }
+  base::ListValue valid;
+  std::vector<CpuRequest> requests;
+  std::set<int> seen;
+  for (const auto& id : ids) {
+    EXTENSION_FUNCTION_VALIDATE(id.is_int());
+    if (!seen.insert(id.GetInt()).second) {
+      continue;
+    }
+    auto* contents = CpuTab(GetProfile(), id.GetInt());
+    if (!contents || (!intervals && validate_only)) {
+      continue;
+    }
+    if (!intervals) {
+      intervals = pm::PerformanceManager::GetGraph()->PassToGraph(
+          std::make_unique<CpuIntervals>());
+    }
+    auto* interval = intervals->Lookup(contents, !validate_only);
+    if (!interval) {
+      continue;
+    }
+    if (validate_only) {
+      base::DictValue row;
+      row.Set("tabId", id.GetInt());
+      row.Set("intervalId", interval->id);
+      valid.Append(std::move(row));
+    } else {
+      requests.push_back({id.GetInt(), interval->id,
+                          contents->GetPrimaryMainFrame()
+                              ->GetProcess()->GetProcess().Duplicate()});
+    }
+  }
+  if (requests.empty()) {
+    return RespondNow(WithArguments(std::move(valid)));
+  }
+  if (!base::ThreadPool::PostTaskAndReplyWithResult(
+          FROM_HERE, {base::MayBlock(), base::TaskPriority::BEST_EFFORT},
+          base::BindOnce(&ReadCpu, std::move(requests)),
+          base::BindOnce(&BreezerPrivateGetTabCpuFunction::OnSample, this))) {
+    return RespondNow(Error("CPU sample unavailable."));
+  }
+  return RespondLater();
+}
+
+void BreezerPrivateGetTabCpuFunction::OnSample(base::ListValue samples) {
+  base::ListValue result;
+  auto* intervals = CpuIntervals::GetFromGraph();
+  if (intervals && GetProfile()) {
+    for (const auto& value : samples) {
+      const auto& sample = value.GetDict();
+      const int id = sample.FindInt("tabId").value();
+      auto* contents = CpuTab(GetProfile(), id);
+      auto* interval = contents ? intervals->Lookup(contents, false) : nullptr;
+      if (!interval || interval->id != *sample.FindString("intervalId")) {
+        continue;
+      }
+      const double cpu = sample.FindDouble("cpu").value();
+      const double at = sample.FindDouble("at").value();
+      const double elapsed = at - interval->sampled_ms;
+      if (interval->sampled_ms && elapsed >= 45000 && elapsed <= 90000 &&
+          cpu >= interval->cpu_ms) {
+        base::DictValue row;
+        row.Set("tabId", id);
+        row.Set("intervalId", interval->id);
+        row.Set("cpuPercent", 100 * (cpu - interval->cpu_ms) / elapsed);
+        result.Append(std::move(row));
+      }
+      interval->sampled_ms = at;
+      interval->cpu_ms = cpu;
+    }
+  }
+  Respond(WithArguments(std::move(result)));
+}
 
 ExtensionFunction::ResponseAction
 BreezerPrivateGetBrowserStatsFunction::RunFunction() {

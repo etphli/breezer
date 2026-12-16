@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mouse gestures · Breezer</title>
+  <link rel="stylesheet" href="link-routing.css">
+  <link rel="stylesheet" href="mouse-gestures.css">
+  <script type="module" src="mouse-gestures-page.js"></script>
+</head>
+<body>
+<main>
+  <a href="workspace.html#/settings">‹ Settings</a>
+  <h1>Mouse gestures</h1>
+  <p>Hold Option (Alt) and drag the right mouse button at least 48 pixels in one direction. Release to act. Right-click normally to open the context menu.</p>
+  <form>
+    <label for="url">Allow gestures on a site</label>
+    <div class="test">
+      <input id="url" type="url" required placeholder="https://example.org" autocomplete="off">
+      <button class="primary">Enable site</button>
+    </div>
+    <p>Access covers the address shown below, including every path and port. Subdomains and other sites stay separate.</p>
+    <output for="url"></output>
+  </form>
+  <p role="status"></p>
+  <section hidden>
+    <header>
+      <h2>Enabled sites</h2>
+      <select id="sites" aria-label="Enabled sites"></select>
+      <button id="disable">Disable site</button>
+    </header>
+    <p>Changes save automatically for this site. Disabling gestures keeps browser access available to other Breezer tools.</p>
+    <div class="sheet" id="bindings"></div>
+  </section>
+</main>
+</body>
+</html>

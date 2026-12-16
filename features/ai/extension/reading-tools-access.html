@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reading tools – Breezer</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --sea: light-dark(#05685f, #82dfce);
+    --paper: light-dark(#fafdfc, #14252b);
+    background: var(--paper);
+    color: light-dark(#19353d, #e3efed);
+    font: 16px/1.55 system-ui, sans-serif;
+  }
+  body { margin: 0; padding: 12vh 6vw; }
+  main { max-width: 52ch; margin: auto; overflow-wrap: anywhere; }
+  h1 { font: 2rem/1.2 Georgia, serif; text-wrap: balance; }
+  footer { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 2em; }
+  button { font: 550 15px system-ui; padding: 10px 16px; border: 0; border-radius: 7px; cursor: pointer;
+    color: var(--sea); background: light-dark(#e5f2ef, #284147); }
+  #allow { color: var(--paper); background: var(--sea); }
+  button:focus-visible { outline: 2px solid var(--sea); outline-offset: 3px; }
+  button:hover { text-decoration: underline; }
+</style>
+<main>
+  <h1>Reading tools</h1>
+  <p id="detail"></p>
+  <p role="status">You can keep using reading tools on the current page without granting access.</p>
+  <footer>
+    <button id="allow" hidden>Allow access</button>
+    <button id="back">Back to page</button>
+  </footer>
+</main>
+<script type="module" src="reading-tools-access.js"></script>
+</html>

@@ -13,13 +13,8 @@ namespace extensions {
 
 ExtensionFunction::ResponseAction
 BreezerPrivateShowExtensionsMenuFunction::RunFunction() {
-  if (!args().empty() || !user_gesture() ||
-      source_url().GetPath() != "/workspace.html") {
-    return RespondNow(Error("Open extensions from the Breezer sidebar."));
-  }
-  BrowserWindowInterface* const browser = GetCallerBrowser();
-  if (!browser || browser->IsDeleteScheduled() ||
-      browser->GetType() != BrowserWindowInterface::TYPE_NORMAL) {
+  BrowserWindowInterface* const browser = GetCommandBrowser();
+  if (!args().empty() || !browser) {
     return RespondNow(Error("The calling browser window is unavailable."));
   }
   // Without its toolbar button the menu has nothing to anchor to. The sidebar

@@ -1,0 +1,33 @@
+.space-pane { anchor-name: --tab-pane; }
+
+.active-tab-marker {
+  position: absolute;
+  position-anchor: --tab-pane;
+  left: anchor(center);
+  translate: -50% 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line), 0 2px 6px var(--shade-far);
+}
+.active-tab-marker[data-direction="above"] { top: calc(anchor(top) + 4px); }
+.active-tab-marker[data-direction="below"] { bottom: calc(anchor(bottom) + 4px); }
+.active-tab-marker::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 2px 2px 0 0;
+  transform: translateY(2px) rotate(-45deg);
+}
+.active-tab-marker[data-direction="below"]::before { transform: translateY(-2px) rotate(135deg); }
+.active-tab-marker:hover { background: var(--card); }
+.sidebar.dragging .active-tab-marker, .space-pane.swiping + .active-tab-marker {
+  visibility: hidden;
+  pointer-events: none;
+}

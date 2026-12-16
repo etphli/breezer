@@ -2,6 +2,8 @@ import { pageContext } from './page-context.js';
 
 export const isWebURL = value => { try { return ['http:', 'https:'].includes(new URL(value).protocol); } catch { return false; } };
 export const CONTROL_WORLD = 'breezer-ai';
+export const CONTROL_ENABLED_KEY = 'breezerBrowserControlEnabled';
+export const CONTROL_DISABLED = 'Browser control is disabled for this profile.';
 export const STOP_BINDING = '__breezerAIStop';
 const pageOperations = new Set(['snapshot', 'bind-editor', 'editor-focus', 'resolve', 'resolve-point', 'pointer', 'check-focus', 'select-content', 'control-check', 'overlay-start', 'overlay-stop', 'screenshot-mask', 'screenshot-mask-stop', 'screenshot-mask-check', 'scroll-point']);
 const keyCodes = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, PageUp: 33, PageDown: 34 };
@@ -73,6 +75,21 @@ export class BrowserTools {
 
   assertSession(session) {
     if (session.stopped || this.session !== session) throw new Error('Browser control stopped.');
+  }
+
+  async requireControl(session) {
+    let reason;
+    try {
+      const settings = await this.api.storage.local.get(CONTROL_ENABLED_KEY);
+      if (settings[CONTROL_ENABLED_KEY] === false) reason = CONTROL_DISABLED;
+    } catch {
+      reason = 'Could not verify browser control settings. Try again.';
+    }
+    if (reason) {
+      if (session) await this.stop(session, reason);
+      throw Object.assign(new Error(reason), { source: 'browser-control' });
+    }
+    if (session) this.assertSession(session);
   }
 
   async activeTab(session) {
@@ -150,6 +167,7 @@ export class BrowserTools {
   }
 
   async snapshot(tab, session = null, screenshot = true, isActive = () => true, origin) {
+    if (session) await this.requireControl(session);
     const assertActive = () => { if (!isActive()) throw new Error('Request stopped.'); };
     const active = async () => {
       const latest = await (session ? this.check(session) : this.current(tab.windowId));
@@ -208,6 +226,7 @@ export class BrowserTools {
     await this.lastCleanup;
     if (this.pendingAttachment || this.pendingDetachment) throw new Error('The previous browser control connection is still stopping. Try again.');
     const initialTab = await this.current(tab.windowId);
+    await this.requireControl();
     if (!isActive() || initialTab.id !== tab.id) throw new Error('Browser control stopped.');
     const session = { id, tab: { ...initialTab }, stopped: false, attached: false, queue: Promise.resolve(), pending: new Set(), contextIds: new Set(), keys: new Map(), buttons: new Map(), inputAbort: new AbortController() };
     this.session = session;
@@ -442,6 +461,8 @@ export class BrowserTools {
 
   async perform(session, name, args) {
     await this.check(session);
+    // Read after queue and navigation waits, even if onChanged has not arrived.
+    await this.requireControl(session);
     if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Invalid browser tool arguments.');
     if (name === 'browser_snapshot') return this.snapshot(session.tab, session);
     if (name === 'browser_click' || name === 'browser_type') {

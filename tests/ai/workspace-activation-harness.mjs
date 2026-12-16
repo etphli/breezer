@@ -1,9 +1,21 @@
 import { localStorageChanges } from '../../features/ai/extension/storage-events.js';
+import { mountMeetingCalendar } from '../../features/ai/extension/meeting-calendar.js';
+import { livePinActions } from '../../features/ai/extension/live-pins.js';
+import { pinnedActions } from '../../features/ai/extension/pinned-actions.js';
+import { splitPairActions } from '../../features/ai/extension/split-pairs.js';
+import { createTabIndicators, localOrigin } from '../../features/ai/extension/tab-indicators.js';
+import { mountTabCost } from '../../features/ai/extension/tab-cost.js';
+import { canOpenProfileChooser, canSwitchProfile, openProfileChooser, profileShortcutTarget, switchProfile } from '../../features/ai/extension/profile-chooser.js';
+import { createPeekOptions } from '../../features/ai/extension/peek-options.js';
+import { createTabPlacement } from '../../features/ai/extension/tab-placement.js';
+import { createSidebarHistory } from '../../features/ai/extension/sidebar-history.js';
 import { PLATFORM } from '../../features/ai/extension/platform.js';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import * as store from '../../features/ai/extension/workspace-store.js';
 import { seed } from './workspace-browser-fixture.mjs';
+
+const folderPreviewSource = await readFile(new URL('../../features/ai/extension/folder-preview.js', import.meta.url), 'utf8');
 
 // Deterministic DOM contract, not a layout engine. All production draw/reconcile/
 // row/model functions run; timers and animation frames advance explicitly.
@@ -118,7 +130,26 @@ export async function harness(source, sharedStorage, options = {} = {}) {
     setTimeout(fn, delay) { if (delay === 50) counters.refreshScheduled++; timers.set(++serial, { fn, delay }); return serial; },
     clearTimeout(id) { timers.delete(id); },
   });
+  context.window = context;
+  context.mountMeetingCalendar = mountMeetingCalendar;
+  context.livePinActions = livePinActions;
+  context.pinnedActions = pinnedActions;
+  context.splitPairActions = splitPairActions;
+  context.createTabIndicators = createTabIndicators;
+  context.localOrigin = localOrigin;
+  // The DOM harness has no dialog implementation. Browser tests exercise the
+  // collection strip. The default, ungrouped view preserves every item.
+  context.installFavoriteFolders = () => ({ update: items => items, flatIndex: index => index });
+  context.installActiveTabMarker = () => () => {};
+  const appearanceSource = await readFile(new URL('../../features/ai/extension/sidebar-appearance.js', import.meta.url), 'utf8');
+  vm.runInContext('globalThis.installSidebarAppearance = (() => {' + appearanceSource.replace(/^import .*$/gm, '').replace(/^export /gm, '') + '\nreturn installSidebarAppearance; })()', context);
+  context.createTabPlacement = createTabPlacement;
+  context.createSidebarHistory = createSidebarHistory;
+  vm.runInContext('globalThis.installFolderPreview = (() => {' + folderPreviewSource.replace(/^export /gm, '') + '\nreturn installFolderPreview; })()', context);
   source = source.replace('function syncRovingFocus() {', 'function syncRovingFocus() { globalThis.countOp("focusSyncs");');
+  context.mountTabCost = mountTabCost;
+  Object.assign(context, { canOpenProfileChooser, canSwitchProfile, openProfileChooser, profileShortcutTarget, switchProfile });
+  context.createPeekOptions = createPeekOptions;
   const loaded = source.replace(/^import \{[\s\S]*?from '\.\/workspace-store.js';\n/, '').replace(/^export /gm, '').replace('void boot();', '')
     .replace('function draw() {', 'function draw() { globalThis.countDraw();')
     .replace('function reconcile(container, items) {', 'function reconcile(container, items) { globalThis.countOp("reconciles");')

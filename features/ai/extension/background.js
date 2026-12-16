@@ -99,12 +99,22 @@ import { publicSearchQuery, SEARCH_KEY, searchPublicWeb, sourceExcerpt, validGen
 import { installReleaseNotes } from './release-notes.js';
 import { installWorkspaceSync } from './workspace-sync.js';
 import { installUsage } from './usage.js';
-import { BrowserTools, isWebURL } from './browser-tools.js';
+import { BrowserTools, CONTROL_DISABLED, CONTROL_ENABLED_KEY, isWebURL } from './browser-tools.js';
 import { applyPersonality, CHAT_ID_PREFIX, FULL_CHAT_PATH, FULL_CHAT_PREFIX, installNativeAddressExperiments, installSavedChats, PENDING_REPLY_PREFIX, readExperiments, saveChatTurn, validChatId } from './experiments.js';
 import { readBrowserStats } from './browser-stats.js';
 import { themeReferenceImages } from './theme-references.js';
 import { installContextBackground } from './context-background.js';
 import { installTranslation } from './translation-background.js';
+import { registerPageCapture } from './page-capture.js';
+import { registerReadingTools } from './reading-tools.js';
+import { installTabCostMonitor } from './tab-cost.js';
+import { registerPrFolders } from './pr-folders.js';
+import { registerSiteControls } from './site-controls.js';
+import { registerMeetingCalendar } from './meeting-calendar.js';
+import { registerMouseGestures } from './mouse-gestures.js';
+import { registerMediaTools } from './media-tools.js';
+import { registerLinkRouting } from './link-routing.js';
+import { registerLinkActions } from './link-actions.js';
 import { HAS_APP_UPDATER, HAS_NATIVE_HELPER, NATIVE_HOST } from './platform.js';
 import { readDashboardPreference } from './dashboard-preference.js';
 
@@ -329,13 +339,15 @@ function installCommands(api, toggleAssistant) {
   api.commands.onCommand.addListener((command, tab) => {
     if (command === 'toggle-breezer-ai') { toggleAssistant?.(tab); return; }
     const space = /^space-([1-4])$/.exec(command);
-    if (!space) return;
+    if (!space && command !== 'switch-tabs' && command !== 'switch-tabs-reverse') return;
     void (async () => {
       const current = tab?.windowId !== undefined ? tab
         : (await api.tabs.query({ active: true, currentWindow: true }))[0];
-      if (current?.windowId === undefined) return;
-      await api.runtime.sendMessage({
+      if (current?.windowId === undefined || current.incognito) return;
+      await api.runtime.sendMessage(space ? {
         type: 'breezer.workspace.space', windowId: current.windowId, index: Number(space[1]) - 1,
+      } : {
+        type: 'breezer.workspace.switch-tabs', windowId: current.windowId, reverse: command === 'switch-tabs-reverse',
       });
     })().catch(() => {});
   });
@@ -343,6 +355,18 @@ function installCommands(api, toggleAssistant) {
 
 export function installBackground(api) {
   installTranslation(api);
+  if (api.contextMenus?.onClicked && api.runtime.onInstalled) {
+    registerPageCapture(api);
+    registerReadingTools(api);
+    registerLinkActions(api);
+    registerLinkRouting(api);
+    registerMediaTools(api);
+    registerMouseGestures(api);
+    registerMeetingCalendar(api);
+    registerPrFolders(api);
+    registerSiteControls(api);
+  }
+  installTabCostMonitor(api);
   installWorkspaceSync(api);
   void installNativeAddressExperiments(api);
   installUsage(api);
@@ -673,6 +697,11 @@ export function installBackground(api) {
       : { type: 'complete', id: run.id, cancelled: true });
     await tools.stop(run.session);
   };
+  api.storage.onChanged?.addListener((changes, area) => {
+    if (area === 'local' && changes[CONTROL_ENABLED_KEY]?.newValue === false) {
+      void cancel(controlRun(), CONTROL_DISABLED, 'browser-control');
+    }
+  });
   const ensureActive = run => {
     if (!current(run)) throw new Error('Request stopped.');
   };
@@ -904,6 +933,10 @@ export function installBackground(api) {
     if (browserTask === 'theme') run.themeImages = themeReferenceImages(message.attachments, history);
     runs.set(run.key, run);
     try {
+      if (run.control) {
+        await tools.requireControl();
+        ensureActive(run);
+      }
       let context, researchSources;
       if (browserTask === 'search') {
         const key = (await api.storage.local.get(SEARCH_KEY))[SEARCH_KEY];
@@ -989,7 +1022,7 @@ export function installBackground(api) {
     } catch (error) {
       if (current(run)) {
         releaseNative(panel);
-        await cancel(run, error.message);
+        await cancel(run, error.message, error.source);
       }
     }
   };

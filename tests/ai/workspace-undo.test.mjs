@@ -82,15 +82,15 @@ test('undone unpin keeps the custom title and its position', () => {
 });
 
 test('sidebar undo of a favorite removal goes through the restore rules', async () => {
-  const h = await harness();
-  const store = structuredClone(h.state.store);
+  const h = await harness(undefined, undefined, { boot: true });
   let undo = null, message = null;
-  h.context.structuredClone = structuredClone;
-  h.context.mutate = async (fn) => { const result = fn(store); h.state.store = structuredClone(store); return result; };
   h.context.showToast = (text, _label, action) => { message = text; undo = action; };
-  await h.context.unpinEntry(store.favorites.find((node) => node.id === 'v-chat'), null);
+  await h.context.unpinEntry(h.state.store.favorites.find((node) => node.id === 'v-chat'), null);
   assert.equal(message, 'Removed from favorites.');
+  assert.ok(!S.findNode(h.persisted.local[S.STORE_KEY], 'v-chat'));
   await undo();
+  const store = h.state.store;
+  assert.deepEqual(store, h.persisted.local[S.STORE_KEY]);
   assert.deepEqual(store.favorites.map((node) => node.url), ['https://calendar.example.com/week', 'https://chat.example.com/', 'https://notes.example.com/', 'https://music.example.com/']);
   assert.ok(!S.findNode(store, 'v-chat'), 'the restored favorite has a fresh id');
 });
@@ -111,7 +111,10 @@ test('undo of Clear Today restores every closed tab, including repeated URLs', a
   h.api.tabs.create = async (options) => { const tab = { id: 100 + created.length, windowId: 7, index: 20, active: false, pinned: false, url: options.url }; created.push(options.url); return tab; };
   h.api.sessions = {
     getRecentlyClosed: async () => [{ tab: { url: 'https://dup.test/', sessionId: 's1' } }],
-    restore: async (id) => { restored.push(id); },
+    restore: async (id) => {
+      restored.push(id);
+      return { tab: { id: 99, index: 1, windowId: 7, url: 'https://dup.test/' } };
+    },
   };
   await h.context.restoreClosed([{ url: 'https://dup.test/', index: 1 }, { url: 'https://dup.test/', index: 2 }, { url: 'https://dup.test/', index: 3 }], 'space-work');
   assert.deepEqual(restored, ['s1']);

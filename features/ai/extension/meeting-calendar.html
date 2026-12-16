@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Meeting reminders · Breezer</title>
+  <link rel="stylesheet" href="link-routing.css">
+  <link rel="stylesheet" href="meeting-calendar.css">
+  <script type="module" src="meeting-calendar-page.js"></script>
+</head>
+<body>
+<main>
+  <a href="workspace.html#/settings">‹ Settings</a>
+  <h1>Meeting reminders</h1>
+  <p>See a countdown in the sidebar until your meeting starts. Reminders clear when the meeting ends. Events stay in this profile.</p>
+  <div class="preferences">
+    <label><input type="checkbox" id="enabled" disabled> Show sidebar reminders</label>
+    <label>Start <input type="number" id="lead" min="5" max="60" required disabled> minutes before</label>
+  </div>
+  <output role="status" id="status"></output>
+  <section id="editor" hidden>
+    <header><h2>Upcoming events</h2><button id="clear">Clear events</button></header>
+    <p id="zone"></p>
+    <div id="agenda"></div>
+    <form id="add">
+      <h2>Add a meeting</h2>
+      <label>Meeting name<input id="title" maxlength="160" required></label>
+      <div class="times">
+        <label>Starts<input id="start" type="datetime-local" required></label>
+        <label>Duration in minutes<input id="duration" type="number" min="1" max="1440" value="30" required></label>
+      </div>
+      <label>Call link (optional)<input type="url" id="url" placeholder="https://" maxlength="2048"></label>
+      <label>Companion link (optional)<input type="url" id="companion" placeholder="https://" maxlength="2048"></label>
+      <p>Add a second link to open the call and an agenda or document together. Temporary groups dissolve when you close the last companion tab. The call stays open.</p>
+      <button class="primary">Add meeting</button>
+    </form>
+    <section>
+      <h2>Import a calendar</h2>
+      <p>Choose an .ics file up to 1 MB. Breezer copies up to 250 events once. All-day events appear here without reminders. Timed meetings without an end time last 30 minutes.</p>
+      <p>Daily and weekly repeats need a count or end date. Weekly meetings can repeat on multiple weekdays. Breezer skips excluded dates and skips entire series with individually edited occurrences.</p>
+      <input type="file" id="file" accept=".ics,text/calendar" aria-label="Choose calendar file">
+    </section>
+  </section>
+</main>
+</body>
+</html>

@@ -22,10 +22,34 @@
 <body>
   <a class="settings-link" href="workspace.html#/settings" aria-label="Breezer settings" title="Settings"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h6M12 4.5h1M3 11.5h1M7 11.5h6"/><circle cx="10.5" cy="4.5" r="1.6"/><circle cx="5.5" cy="11.5" r="1.6"/></svg><span>Settings</span></a>
 
+  <button id="command-options" type="button" aria-haspopup="dialog" aria-label="Command bar settings" title="Command bar settings" hidden>
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 6 4 4-4 4m6 0h6"/></svg>
+  </button>
+  <dialog id="command-settings" aria-labelledby="command-title">
+    <h2 id="command-title">Command bar</h2>
+    <label><input id="command-enabled" type="checkbox"> Use the command bar on new tabs</label>
+    <p>Type @ to find a tab or &gt; for actions and folders. Use the arrow keys to choose a result. Press Ctrl+C or ⌘C with no text selected to copy its link.</p>
+    <label><input id="command-pins" type="checkbox"> Include pinned tabs before typing</label>
+    <label><input id="command-first" type="checkbox"> Show matching tabs before web search</label>
+    <h3>Site keywords</h3>
+    <p>Type maps and press Tab or Space to search Maps. Try !w for Wikipedia, !g for Google or !yt for YouTube. Bangs work at either end.</p>
+    <label><input id="command-remote" type="checkbox"> Send !w and Wikipedia keyword searches to Wikipedia as I type for suggestions</label>
+    <p>Save a fixed HTTPS address or include {q} where the search goes. Keywords use browser sync when available.</p>
+    <form id="command-site">
+      <label>Keyword<input id="command-keyword" required maxlength="32" autocomplete="off" placeholder="docs"></label>
+      <label>Address<input id="command-template" required maxlength="1024" autocomplete="off" placeholder="Site URL with {q}"></label>
+      <button type="submit">Save</button>
+      <label id="command-source"><input id="command-wiki" type="checkbox"> Use Wikipedia suggestions for this keyword</label>
+    </form>
+    <ul id="command-sites"></ul>
+    <p id="command-error" role="alert"></p>
+    <button id="command-done" type="button">Done</button>
+  </dialog>
   <header class="sky">
     <time id="newtab-clock" hidden></time>
     <h1 id="today" class="today">New tab</h1>
     <section id="composer" class="composer" aria-label="Web search">
+      <div id="command-guide" hidden></div>
       <section id="recent-chats" class="recent-chats" aria-labelledby="recent-chats-title" hidden>
         <div class="recent-chats-head">
           <h2 id="recent-chats-title" class="recent-chats-title">Recent chats</h2>

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sidebar plugins · Breezer</title>
+  <link rel="stylesheet" href="link-routing.css">
+  <link rel="stylesheet" href="sidebar-plugins.css">
+  <script type="module" src="sidebar-plugins-page.js"></script>
+</head>
+<body>
+<main>
+  <a href="workspace.html#/settings">‹ Settings</a>
+  <h1>Sidebar plugins</h1>
+  <p>Add links to the sidebar’s Organize tabs menu. Each link opens in a new tab only when you choose it. Plugins stay on this device and can’t run code or read your tabs.</p>
+  <button class="primary" id="choose" disabled>Choose JSON file</button>
+  <input type="file" accept=".json,application/json" hidden>
+  <details>
+    <summary>How to make a plugin</summary>
+    <p>Save a JSON file up to 16 KB with a unique ID and up to five HTTPS links. To update a plugin, keep its ID and choose Reload file.</p>
+    <pre>{
+  "id": "reading",
+  "name": "Reading",
+  "version": "1.0",
+  "actions": [
+    {
+      "label": "Open library",
+      "url": "https://openlibrary.org/"
+    }
+  ]
+}</pre>
+  </details>
+  <p role="status"></p>
+  <section aria-label="Saved plugins"></section>
+</main>
+<dialog aria-labelledby="review">
+  <h2 id="review"></h2>
+  <article></article>
+  <p>Check each address before enabling. Sites open with your usual cookies and may redirect you.</p>
+  <footer>
+    <button id="cancel" autofocus>Cancel</button>
+    <button id="approve" class="primary">Approve and enable</button>
+  </footer>
+</dialog>
+</body>
+</html>

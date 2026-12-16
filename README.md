@@ -1,30 +1,50 @@
 <p align="center">
-  <img src="assets/branding/breezer-logo.png" width="192" height="192" alt="Breezer logo">
+  <img src="assets/branding/breezer-logo.png" width="104" height="104" alt="">
 </p>
 
-# Breezer
+<h1 align="center">Breezer</h1>
+<p align="center"><strong>A browser for people with too many tabs.</strong></p>
+<p align="center">
+  <a href="https://breezer-browser.vercel.app/download"><strong>Download Breezer</strong></a> ·
+  <a href="https://breezer-browser.vercel.app/#demo">Try the live demo</a> ·
+  <a href="https://github.com/etphli/breezer/releases">Releases</a> ·
+  <a href="https://breezer-browser.vercel.app/privacy-policy">Privacy</a>
+</p>
 
-Breezer is Ethan's personal browser project. Its direction is a fast, efficient browser shaped around the way Ethan works.
+Breezer is a free, open-source Chromium browser with vertical tabs, built-in ad blocking and an optional assistant that works alongside the page. No account needed to browse.
 
-[Website](https://breezer-browser.vercel.app) · [Download](https://breezer-browser.vercel.app/download) · [Privacy policy](https://breezer-browser.vercel.app/privacy-policy)
+[![Breezer’s Coast background on New Tab with the optional clock and Search and Ask box](docs/releases/1.4.0/new-tab.jpg)](https://breezer-browser.vercel.app/#demo)
 
-This repository is Breezer's home for source, branding, build tools, and tests. The starting implementation comes from [Helium](https://github.com/imputnet/helium) and Chromium.
+## Keep the tabs. Lose the hunt.
 
-## Direction
+**Switch projects in one click.** Put the brief, mockups and feedback in a Studio space. Keep train tickets and hotel bookings in Travel. Switch from the dock and the sidebar changes with you. Long page titles stay readable, folders fold away and Peek opens a favourite without taking you away from your work.
 
-Breezer aims to reduce startup time, memory use, and energy use while making everyday browsing fit Ethan's workflow. Performance improvements are goals until implemented and measured.
+**Block ads from the first page.** Breezer ships with a built-in blocker based on uBlock Origin. It filters ads and trackers without a trip to the extension store.
 
-## Current status
+**Ask about what’s in front of you.** Press Tab in the New Tab search box to ask a question. Connect Codex or Claude, choose when to share the page and watch browser control work inside a blue frame. Press Escape to take over. [How the assistant works](docs/ai-sidebar.md)
 
-The browser foundation, logo, and first AI sidebar implementation are in place. The sidebar connects your signed-in Codex or Claude CLI, shows current-page context and screenshots, remembers your saved personal context, and provides visible browser control. Its default is GPT-6.1 Sol when your Codex account reports that model. Read the [AI sidebar guide](docs/ai-sidebar.md).
+**Make it yours.** Pick a landscape, tune the sidebar glass or build a light and dark theme from one colour. Bring your bookmarks, history and passwords over from Chrome. [Explore workspace settings](docs/workspace.md)
 
-The custom [workspace and appearance settings](docs/workspace.md) provide left tabs, spaces, folders, and theme choices. The assistant occupies the right side of the window. Native component loading and the bundled AI host have been verified in a locally compiled app; the Command K shortcut still needs a native keyboard check.
+## Desktop preview · 1.4.1
 
-Apple Silicon builds are available on the [Breezer releases page](https://github.com/etphli/breezer/releases). The repository also has a native Windows x64 build path.
+Breezer 1.4.1 is still in testing. The [download page](https://breezer-browser.vercel.app/download) offers the published release.
+
+- Search a closed folder by title or address. Hover over the folder or focus it and press **F4**, then press **Enter** to open a match.
+- Jump back to the active tab with the arrow at the edge of the sidebar.
+- Name a pair of pages in Split View and reopen both addresses on the same device.
+- Capture an element, a region, the visible area or a whole page. Review the result before copying it or saving a PNG.
+
+## How quickly does a page appear?
+
+On an 8 GB M1 MacBook Air, Breezer 1.4.0 showed the first content on a local test page in **108.5 ms in a new tab** and **151.0 ms in a new window**. Chrome 158 took 229.9 ms and 269.2 ms on the same machine. Each result is the median of five session medians. [See all 100 measurements](docs/site-paint.md) or [explore the comparison](https://breezer-browser.vercel.app/#benchmarks).
+
+## Get Breezer
+
+[Download for Apple Silicon Macs](https://breezer-browser.vercel.app/download) or [browse release files and checksums](https://github.com/etphli/breezer/releases). Linux x86-64 is planned for the next update.
 
 ## Source and tests
 
-The macOS foundation is in [upstream/helium-macos](upstream/helium-macos). Shared patches, resources, translations, and tests are in its [helium-chromium](upstream/helium-macos/helium-chromium) directory. Those internal paths remain compatible with the inherited build tools.
+Start with [Breezer’s workspace and assistant](features/ai), the [website](site) or the [build scripts](script). The [macOS source](upstream/helium-macos) and [shared Chromium patches](upstream/helium-macos/helium-chromium) keep their original directory names for build compatibility.
 
 [upstream.lock.json](upstream.lock.json) records the exact source commits and reference download checksum. Both upstream histories are retained. The READMEs describe Breezer; their original upstream versions are [archived separately](docs/upstream-originals).
 

@@ -420,7 +420,10 @@ function verifiedDownload(release, name) {
   return { name, sha, url: `${RELEASES_URL}/download/${release.tag_name}/${name}` };
 }
 
-const validRelease = release => /^v\d+\.\d+\.\d+$/.test(release?.tag_name) &&
+// Remove this hold after verifying the published 1.4.1 artifacts and updating the static fallback.
+const pendingTag = 'v1.4.1';
+const validRelease = release => !release?.draft && !release?.prerelease && release?.tag_name !== pendingTag &&
+  /^v\d+\.\d+\.\d+$/.test(release?.tag_name) &&
   Array.isArray(release.assets) && release.assets.every(asset => typeof asset?.name === 'string');
 const releaseSummary = ({ tag_name, assets }) =>
   ({ tag_name, assets: assets.map(({ name, digest, state, size }) => ({ name, digest, state, size })) });
@@ -464,7 +467,7 @@ async function windowsRelease(latest) {
   return cachedRelease('breezer.windows-release', async () => {
     const releases = await github('releases?per_page=20');
     if (!Array.isArray(releases)) return null;
-    const found = releases.find(release => !release?.draft && !release?.prerelease && validRelease(release) &&
+    const found = releases.find(release => validRelease(release) &&
       windowsDownloads(releaseSummary(release)).length);
     return found ? releaseSummary(found) : null;
   });
@@ -473,6 +476,7 @@ async function windowsRelease(latest) {
 const windowsPanel = document.getElementById('windows');
 const homeDownload = document.getElementById('home-download');
 if (windowsPanel || homeDownload) {
+  const onLinux = /Linux x86_64/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
   const onWindows = navigator.userAgentData?.platform === 'Windows' || /Windows NT/.test(navigator.userAgent);
   // When GitHub can't be reached, don't claim that no Windows build exists.
   const showUnavailable = (known) => {
@@ -493,15 +497,40 @@ if (windowsPanel || homeDownload) {
         document.getElementById('sha').textContent = macDownload.sha;
       }
     }
-    return windowsRelease(release);
-  }).then((release) => {
+    const linux = verifiedDownload(release, `Breezer-${release.tag_name}-linux-amd64.deb`);
+    if (linux && windowsPanel) {
+      const panel = document.getElementById('linux');
+      document.getElementById('linux-primary').href = linux.url;
+      document.getElementById('linux-version').textContent = `Version ${version} for Debian and Ubuntu (x86-64)`;
+      document.getElementById('linux-sha').textContent = linux.sha;
+      document.getElementById('platform-support').textContent = "Intel Macs and Windows aren't supported yet.";
+      if (onLinux) {
+        const mac = document.querySelector('.get-copy .actions');
+        mac.before(panel);
+        mac.querySelector('[data-download]').textContent = 'Download for Mac';
+        document.getElementById('get-platform').textContent = 'for Linux';
+        document.getElementById('get-version').textContent = `Version ${version}`;
+      }
+      panel.hidden = false;
+    }
+    if (linux && homeDownload) {
+      document.getElementById('home-platforms').textContent = 'Free for Apple Silicon Macs and Linux x86-64.';
+      document.getElementById('home-download-platforms').textContent = 'Available for Apple Silicon Macs and Linux x86-64.';
+      if (onLinux) {
+        homeDownload.textContent = 'Download for Linux';
+        document.getElementById('home-version').textContent = `Breezer ${version} for Linux`;
+      }
+    }
+    return windowsRelease(release).then(windows => ({ windows, linux }));
+  }).then(({ windows: release, linux }) => {
     if (!release) { showUnavailable(true); return; }
     const version = release.tag_name.slice(1);
     const notesURL = `${RELEASES_URL}/tag/${release.tag_name}`;
     const files = windowsDownloads(release);
     if (homeDownload) {
-      document.getElementById('home-platforms').textContent = 'Free for Apple Silicon Macs and Windows x64. Built on Chromium 156.';
-      document.getElementById('home-download-platforms').textContent = 'Available for Apple Silicon Macs and Windows x64.';
+      const systems = linux ? 'Apple Silicon Macs, Windows x64 and Linux x86-64' : 'Apple Silicon Macs and Windows x64';
+      document.getElementById('home-platforms').textContent = `Free for ${systems}. Built on Chromium 156.`;
+      document.getElementById('home-download-platforms').textContent = `Available for ${systems}.`;
       if (onWindows) {
         homeDownload.textContent = 'Download for Windows';
         document.getElementById('home-version').textContent = `Breezer ${version} for Windows`;
@@ -521,7 +550,7 @@ if (windowsPanel || homeDownload) {
     }
     document.getElementById('windows-version').textContent = `Version ${version}`;
     document.getElementById('windows-release-notes').href = notesURL;
-    document.getElementById('platform-support').textContent = "Intel Macs and Linux aren't supported yet.";
+    document.getElementById('platform-support').textContent = linux ? "Intel Macs aren't supported yet." : "Intel Macs and Linux aren't supported yet.";
     // Windows visitors see their download first; everyone else sees it below the Mac one.
     if (onWindows) {
       document.getElementById('get-platform').textContent = 'for Windows';

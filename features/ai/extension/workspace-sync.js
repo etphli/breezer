@@ -1,10 +1,11 @@
 import { localStorageChanges } from './storage-events.js';
 // The native bridge exchanges workspace metadata only. Passwords and vault keys
 // never pass through this worker, extension messages, AI prompts or storage.
-import { APPEARANCE_REV_KEY, LOCK_NAME, STORE_KEY, DEFAULT_APPEARANCE, defaultStore, normalizeStore, normalizeAppearance } from './workspace-store.js';
+import { APPEARANCE_REV_KEY, LOCK_NAME, STORE_KEY, DEFAULT_APPEARANCE, defaultStore, WorkspaceStore, normalizeAppearance } from './workspace-store.js';
 import { emptySyncModel, projectWorkspace, recordWorkspaceChanges, mergeSyncModels, materializeWorkspace, serializeSyncModel, validateSyncModel, syncModelValues, recoveredSpace, wellFormedSyncModel } from './workspace-sync-model.js';
+import { SYNC_LOCAL_KEY } from './workspace-recovery.js';
 
-export const SYNC_LOCAL_KEY = 'workspace.sync.local.v1';
+export { SYNC_LOCAL_KEY };
 export const SYNC_STATE_KEY = 'workspace.sync.state.v1';
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -78,7 +79,7 @@ export class WorkspaceSync {
     if (remote.workspaceReady === false) return this.state({ phase: 'downloading', ...nativeHealth });
     if (typeof remote.providerId !== 'string' || !remote.providerId || typeof remote.vaultId !== 'string' || !remote.vaultId || typeof remote.model !== 'string') throw new Error('Native workspace sync state is invalid.');
     const values = await this.storage.local.get([STORE_KEY, SYNC_LOCAL_KEY]);
-    const store = normalizeStore(values[STORE_KEY]);
+    const store = await WorkspaceStore.recovery.read(this.storage.local, values[STORE_KEY], values);
     const appearance = normalizeAppearance(await this.bridge.getAppearance());
     const current = projectWorkspace(store, appearance);
     let local = values[SYNC_LOCAL_KEY];
@@ -157,6 +158,9 @@ export class WorkspaceSync {
       // revision, so a refused change would otherwise schedule endless cycles.
       if (appearanceChanged) writes[APPEARANCE_REV_KEY] = Date.now();
       await capture(writes);
+      if (changed && values[STORE_KEY] === undefined && store.rev === 0) {
+        await WorkspaceStore.recovery.backup(this.storage.local, applied.store, { firstSave: true });
+      }
       if (appearanceError) return this.state({ phase: 'appearanceBlocked', message: `Saved spaces were updated locally. Appearance remains unchanged: ${appearanceError}`, ...nativeHealth });
       return this.state({ phase: 'reconciled', vaultId: local.vaultId, ...nativeHealth });
     }

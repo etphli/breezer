@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Link routing · Breezer</title>
+  <link rel="stylesheet" href="link-routing.css">
+  <script type="module" src="link-routing-page.js"></script>
+</head>
+<body>
+<main>
+  <a href="workspace.html#/settings">‹ Settings</a>
+  <h1>Link routing</h1>
+  <p>Right-click a web link in Breezer and choose <strong>Open link with rules</strong>. Ordinary clicks stay unchanged.</p>
+  <form id="editor">
+    <header><h2>First match wins</h2><button id="add" type="button">+ Add rule</button></header>
+    <p>Use an exact host like example.org, subdomains like *.example.org or a URL prefix like https://example.org/docs/. Breezer is the only known source app for this command.</p>
+    <div class="sheet">
+      <ol id="rules"></ol>
+      <div id="fallback"><label for="otherwise">If nothing matches</label><select id="otherwise"></select></div>
+    </div>
+    <p>Tab groups match by name in the window where you click the link. If no group or several groups have that name, the link won’t open.</p>
+    <p>Spaces share this Chromium profile and its sign-ins. If a space disappears, its rule uses the fallback. A missing fallback space opens a new tab.</p>
+    <footer><span id="status" role="status"></span><button class="primary" id="save">Save rules</button></footer>
+  </form>
+  <form id="tester">
+    <h2>Test a link</h2>
+    <p>Try the rules above, including unsaved changes. The link won’t open.</p>
+    <div class="test">
+      <input aria-label="Test URL" type="url" placeholder="https://example.org/docs/" required>
+      <select aria-label="Test source"><option>Breezer</option><option value="">Unknown source</option></select>
+      <button>Test link</button>
+    </div>
+    <output></output>
+  </form>
+</main>
+<template>
+  <li>
+    <input aria-label="Host or URL prefix" placeholder="example.org" required maxlength="1024">
+    <select aria-label="Source app" class="source"><option value="">Any source</option><option>Breezer</option></select>
+    <select aria-label="Open in" class="target"></select>
+    <div class="controls">
+      <button type="button" aria-label="Move up">↑</button>
+      <button type="button" aria-label="Move down">↓</button>
+      <button type="button" aria-label="Remove rule">×</button>
+    </div>
+  </li>
+</template>
+</body>
+</html>

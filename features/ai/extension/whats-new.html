@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>What's new in Breezer</title>
-  <link rel="stylesheet" href="whats-new.css?v=1.4.0">
+  <link rel="stylesheet" href="whats-new.css?v=1.4.1">
 </head>
 <body>
   <svg class="grain" aria-hidden="true" focusable="false"><filter id="grain"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 0.25  0 0 0 0 0.2  0 0 0 0 0.12  0 0 0 0.55 0"/></filter><rect width="100%" height="100%" filter="url(#grain)"/></svg>
@@ -30,7 +30,7 @@
       </div>
     </header>
 
-    <nav class="page-index" aria-label="On this page"><a href="#features-title">Highlights</a><a href="#more-140">Pins and clock</a><a href="#verification-title">Known limits</a></nav>
+    <nav class="page-index" aria-label="On this page"><a href="#features-title">Highlights</a><a href="#more-140">Pins and clock</a><a href="#patch-141">Update 1.4.1</a><a href="#verification-title">Known limits</a></nav>
     <section class="features" aria-labelledby="features-title">
       <h2 id="features-title" class="visually-hidden">New in Breezer 1.4</h2>
 
@@ -295,6 +295,82 @@
           <div class="patch-copy">
             <h3>A clock on New Tab, if you want one</h3>
             <p>Turn on the New Tab clock in Settings, under Experiments. It shows the time and date over your background, and it's off until you choose it.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="patch-notes" id="patch-141" aria-labelledby="patch-141-title">
+      <p class="release">Update 1.4.1</p>
+      <h2 id="patch-141-title">Find a tab without losing your place</h2>
+      <div class="patch-lead">
+        <figure class="plate patch-plate" aria-hidden="true">
+          <svg class="art" viewBox="0 0 320 232" focusable="false">
+            <rect class="card lift" x="1" y="1" width="318" height="230" rx="15"/>
+            <rect class="well" x="13" y="14" width="128" height="204" rx="10"/>
+            <rect class="mint-soft" x="21" y="25" width="112" height="32" rx="7"/>
+            <path class="accent" d="M30 34h7l3 3h10v12H30Z"/>
+            <rect class="bar strong" x="58" y="39" width="57" height="5" rx="2"/>
+            <circle class="s3" cx="39" cy="80" r="7"/><circle class="s2" cx="39" cy="113" r="7"/>
+            <circle class="mint" cx="39" cy="146" r="7"/>
+            <rect class="bar" x="57" y="78" width="44" height="5" rx="2"/>
+            <rect class="bar" x="57" y="111" width="37" height="5" rx="2"/>
+            <rect class="bar" x="57" y="144" width="48" height="5" rx="2"/>
+            <rect class="paper" x="111" y="54" width="194" height="146" rx="14"/>
+            <rect class="card edge" x="123" y="66" width="170" height="32" rx="9"/>
+            <circle class="stroke-ink" cx="139" cy="80" r="5"/><path class="stroke-ink" d="m143 84 5 5"/>
+            <text x="158" y="86">Project</text>
+            <rect class="mint-soft" x="123" y="108" width="170" height="35" rx="8"/>
+            <circle class="accent" cx="141" cy="125" r="6"/><text x="156" y="129">Project notes</text>
+            <circle class="s3" cx="141" cy="164" r="6"/><text x="156" y="168">Project calendar</text>
+          </svg>
+        </figure>
+        <div class="patch-copy">
+          <h3>Look inside a closed folder</h3>
+          <ul class="notes">
+            <li>Hover over a folder or focus it and press F4. Type part of a title or address, then press Enter to open the result.</li>
+            <li>Right-click a result to rename it, copy its link or move it out of the folder.</li>
+            <li>When the active tab scrolls out of view, select the arrow at the edge of the sidebar to jump back.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="patch-pair">
+        <div class="patch-group">
+          <figure class="plate patch-plate" aria-hidden="true">
+            <svg class="art" viewBox="0 0 320 180" focusable="false">
+              <rect class="card lift" x="1" y="1" width="318" height="178" rx="14"/>
+              <rect class="well" x="14" y="14" width="142" height="152" rx="9"/>
+              <rect class="mint-soft" x="164" y="14" width="142" height="152" rx="9"/>
+              <circle class="s2" cx="47" cy="45" r="12"/>
+              <path class="mint" d="M24 93 65 53l23 21 25-18 33 37Z"/>
+              <path class="accent" d="M24 95 68 78l26 9 27-17 25 25Z"/>
+              <rect class="bar strong" x="26" y="110" width="90" height="7" rx="3"/>
+              <rect class="bar" x="26" y="126" width="111" height="5" rx="2"/>
+              <rect class="bar" x="26" y="139" width="78" height="5" rx="2"/>
+              <rect class="card" x="178" y="29" width="114" height="121" rx="7"/>
+              <path class="accent" d="M262 29h16v24l-8-6-8 6Z"/>
+              <rect class="bar strong" x="191" y="47" width="52" height="7" rx="3"/>
+              <path class="stroke-quiet" d="M191 73h87m-87 15h70m-70 15h82m-82 15h62"/>
+            </svg>
+          </figure>
+          <div class="patch-copy">
+            <h3>Save two pages together</h3>
+            <p>With two pages in Split View, open Organize tabs and choose Saved splits. Give the pair a name to reopen both addresses later on this device.</p>
+          </div>
+        </div>
+        <div class="patch-group">
+          <figure class="plate patch-plate" aria-hidden="true">
+            <svg class="art" viewBox="0 0 320 180" focusable="false">
+              <rect class="card lift" x="1" y="1" width="318" height="178" rx="14"/>
+              <rect class="sea-sky-dusk" x="14" y="14" width="292" height="152" rx="10"/>
+              <circle class="sea-sun-dusk" cx="194" cy="77" r="26"/>
+              <path class="sea-water-dusk" d="M14 93Q80 80 160 92T306 93V156Q306 166 296 166H24Q14 166 14 156Z"/>
+              <path class="stroke-ink" d="M82 58V35h24m108 0h24v23m0 62v24h-24m-108 0H82v-24"/>
+              <path class="card edge" d="m225 116 27 13-12 3 7 14-6 3-7-14-9 9Z"/>
+            </svg>
+          </figure>
+          <div class="patch-copy">
+            <h3>Capture just what you need</h3>
+            <p>Right-click a web page to capture a region, a single element, the visible area or the whole page. Review the image before you copy it, save a PNG or share it on supported systems.</p>
           </div>
         </div>
       </div>

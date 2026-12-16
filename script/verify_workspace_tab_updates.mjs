@@ -2,6 +2,9 @@ import { readFile, writeFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
+import { createPeekOptions } from '../features/ai/extension/peek-options.js';
+import { createTabPlacement } from '../features/ai/extension/tab-placement.js';
+import { createSidebarHistory } from '../features/ai/extension/sidebar-history.js';
 import * as store from '../features/ai/extension/workspace-store.js';
 import { PLATFORM } from '../features/ai/extension/platform.js';
 import { seed } from '../tests/ai/workspace-browser-fixture.mjs';
@@ -55,8 +58,11 @@ export async function harness(source) {
   const persisted = structuredClone({ local: fixture.local, session: fixture.session });
   const api = { runtime: { getManifest: () => ({ permissions: [] }), getURL: p => `fixture://${p}` },
     storage: { session: { async set(v) { counters.writes.push(['session', plain(v)]); Object.assign(persisted.session, structuredClone(v)); } } },
-    tabs: { async query() { counters.queries++; const snapshot = structuredClone(browserTabs); if (held) { held = false; await new Promise(r => { release = r; }); } return snapshot; } } };
-  const context = vm.createContext({ ...store, PLATFORM, WorkspaceStore: class { async patchMembers(set, remove) { counters.writes.push(['members', plain(set), plain(remove)]);
+    tabs: {
+      async get(id) { return structuredClone(browserTabs.find(tab => tab.id === id)); },
+      async query() { counters.queries++; const snapshot = structuredClone(browserTabs); if (held) { held = false; await new Promise(r => { release = r; }); } return snapshot; },
+    } };
+  const context = vm.createContext({ ...store, PLATFORM, createSidebarHistory, createTabPlacement, WorkspaceStore: class { async patchMembers(set, remove) { counters.writes.push(['members', plain(set), plain(remove)]);
       for (const [id, record] of Object.entries(set)) persisted.local[store.MEMBERS_KEY].tabs[id] = { ...structuredClone(record), k: 'S1' };
       for (const id of remove) delete persisted.local[store.MEMBERS_KEY].tabs[id]; } },
     chrome: api, URL, console, Date: FixtureDate, matchMedia: () => ({ matches: true }), addEventListener() {},
@@ -65,6 +71,7 @@ export async function harness(source) {
     setTimeout(fn, delay) { if (delay === 50) counters.refreshScheduled++; timers.set(++serial, { fn, delay }); return serial; },
     clearTimeout(id) { timers.delete(id); },
   });
+  context.createPeekOptions = createPeekOptions;
   const loaded = source.replace(/^import \{[\s\S]*?from '\.\/workspace-store.js';\n/, '').replace(/^export /gm, '').replace('void boot();', '')
     .replace('function draw() {', 'function draw() { globalThis.countDraw();');
   context.countDraw = () => counters.drawn++;

@@ -4,6 +4,7 @@
 #ifndef CHROME_BROWSER_EXTENSIONS_API_BREEZER_PRIVATE_BREEZER_PRIVATE_API_H_
 #define CHROME_BROWSER_EXTENSIONS_API_BREEZER_PRIVATE_BREEZER_PRIVATE_API_H_
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
@@ -42,6 +43,8 @@ class BreezerPrivateFunction : public ExtensionFunction {
 
   Profile* GetProfile() const;
   BrowserWindowInterface* GetCallerBrowser() const;
+  // Only for UI commands shared by the sidebar and the active New Tab page.
+  BrowserWindowInterface* GetCommandBrowser();
 };
 
 class BreezerPrivateGetAppearanceFunction final
@@ -112,6 +115,16 @@ class BreezerPrivateGetResearchTabsFunction final : public BreezerPrivateFunctio
  private:
   ~BreezerPrivateGetResearchTabsFunction() override = default;
   ResponseAction RunFunction() override;
+};
+
+class BreezerPrivateGetTabCpuFunction final : public BreezerPrivateFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("breezerPrivate.getTabCpu", UNKNOWN)
+
+ private:
+  ~BreezerPrivateGetTabCpuFunction() override = default;
+  ResponseAction RunFunction() override;
+  void OnSample(base::ListValue samples);
 };
 
 class BreezerPrivateGetBrowserStatsFunction final
@@ -228,6 +241,49 @@ class BreezerPrivateSetPeekSourcesFunction final
   ResponseAction RunFunction() override;
 };
 
+class BreezerPrivateOpenNetworkPanelFunction final
+    : public BreezerPrivateFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("breezerPrivate.openNetworkPanel", UNKNOWN)
+
+ private:
+  ~BreezerPrivateOpenNetworkPanelFunction() override = default;
+  ResponseAction RunFunction() override;
+};
+
+class BreezerPrivateCreateSplitViewFunction final
+    : public BreezerPrivateFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("breezerPrivate.createSplitView", UNKNOWN)
+
+ private:
+  ~BreezerPrivateCreateSplitViewFunction() override = default;
+  ResponseAction RunFunction() override;
+};
+
+class BreezerPrivateEditSplitViewFunction final
+    : public BreezerPrivateFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("breezerPrivate.editSplitView", UNKNOWN)
+
+ private:
+  ~BreezerPrivateEditSplitViewFunction() override = default;
+  ResponseAction RunFunction() override;
+};
+
+class BreezerPrivateSwitchProfileFunction final
+    : public BreezerPrivateFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("breezerPrivate.switchProfile", UNKNOWN)
+
+ private:
+  ~BreezerPrivateSwitchProfileFunction() override = default;
+  ResponseAction RunFunction() override;
+  void OnProfileLoaded(Profile* profile);
+  void OnWindowOpened(BrowserWindowInterface* browser);
+  size_t request_ = 0;
+};
+
 class BreezerPrivateToggleSplitViewFunction final
     : public BreezerPrivateFunction {
  public:
@@ -245,6 +301,16 @@ class BreezerPrivateShowExtensionsMenuFunction final
 
  private:
   ~BreezerPrivateShowExtensionsMenuFunction() override = default;
+  ResponseAction RunFunction() override;
+};
+
+class BreezerPrivateShowProfileChooserFunction final
+    : public BreezerPrivateFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("breezerPrivate.showProfileChooser", UNKNOWN)
+
+ private:
+  ~BreezerPrivateShowProfileChooserFunction() override = default;
   ResponseAction RunFunction() override;
 };
 

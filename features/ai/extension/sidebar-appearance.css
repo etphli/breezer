@@ -1,0 +1,37 @@
+/* Keep the adjustable wash behind the content. Limit its opacity against a
+   known base so even black and white stops leave labels readable. */
+.sidebar[data-sidebar-appearance] {
+  isolation: isolate;
+  --row-h: calc(var(--fs) * 2 + var(--row-space));
+  --wash-strength: .29;
+  background-color: #fff;
+}
+:root[data-scheme="dark"] .sidebar[data-sidebar-appearance] {
+  background-color: #101417;
+  --wash-strength: .19;
+}
+/* The normal muted palette assumes the browser's own pale canvas. */
+:root[data-scheme] #sidebar[data-sidebar-appearance] {
+  --muted: color-mix(in srgb, var(--ink) 90%, var(--canvas));
+}
+#sidebar[data-sidebar-appearance] .favorites { gap: var(--tile-gap); }
+.sidebar[data-sidebar-appearance]::before,
+.sidebar[data-sidebar-appearance]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.sidebar[data-sidebar-appearance]::before {
+  background: linear-gradient(156deg, var(--wash-start) 12%, var(--wash-middle) 50%, var(--wash-end) 88%);
+  opacity: calc(var(--wash-strength) * var(--wash-intensity));
+  filter: blur(var(--wash-blur));
+  clip-path: inset(0);
+}
+.sidebar[data-sidebar-appearance]::after { background-image: var(--wash-grain); }
+.sidebar[data-sidebar-appearance] :focus-visible { outline-color: var(--ink); }
+@media (forced-colors: active) {
+  .sidebar[data-sidebar-appearance]::before,
+  .sidebar[data-sidebar-appearance]::after { display: none; }
+}

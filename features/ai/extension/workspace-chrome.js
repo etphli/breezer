@@ -206,6 +206,38 @@ async function checkWindowsUpdate(container) {
 const RECENT_DOWNLOAD_MS = 15000;
 const READY_DOWNLOADS = new Set(['safe', 'accepted', 'allowlistedByPolicy', 'deepScannedSafe']);
 
+// Sample only while the user can see progress. Keep short event bursts from
+// resetting the baseline between the one-second refreshes.
+export function downloadSpeed(samples, item, now) {
+  const { id, bytesReceived: bytes } = item;
+  if (item.paused || item.state !== 'in_progress' || !Number.isFinite(bytes) || bytes < 0) {
+    samples.delete(id);
+    return '';
+  }
+  const last = samples.get(id);
+  if (!last || bytes < last.bytes || now - last.now > 5000) {
+    samples.set(id, { bytes, now, label: '' });
+    return '';
+  }
+  const elapsed = now - last.now;
+  if (elapsed < 500) return last.label;
+  const rate = (bytes - last.bytes) * 1000 / elapsed;
+  const label = rate >= 1024 * 1024 ? (rate / 1024 / 1024).toFixed(1) + ' MB/s'
+    : rate >= 1024 ? Math.round(rate / 1024) + ' KB/s' : Math.round(rate) + ' B/s';
+  samples.set(id, { bytes, now, label });
+  return label;
+}
+
+function downloadSource(item) {
+  try {
+    const url = new URL(item.url || item.finalUrl);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return '';
+    return url.href;
+  } catch {
+    return '';
+  }
+}
+
 function mountDownloads(api, sidebar) {
   const downloads = api.downloads;
   if (!downloads?.search) return;
@@ -218,7 +250,23 @@ function mountDownloads(api, sidebar) {
   const error = sidebar.querySelector('#sidebar-download-error');
   const events = [downloads.onCreated, downloads.onChanged, downloads.onErased];
   const rows = new Map();
+  const samples = new Map();
   let timer, openedAt, stopped, refreshing, queued;
+
+  const all = sidebar.querySelector('#sidebar-download-all');
+  if (typeof downloads.showDefaultFolder === 'function') {
+    const folder = document.createElement('button');
+    folder.type = 'button';
+    folder.className = 'download-all';
+    folder.textContent = 'Open downloads folder';
+    folder.addEventListener('click', () => void runAction(() => downloads.showDefaultFolder()));
+    all.before(folder);
+  }
+
+  const copied = document.createElement('p');
+  copied.setAttribute('role', 'status');
+  copied.className = 'download-copied';
+  error.before(copied);
 
   function paintRow(item) {
     const { id } = item;
@@ -238,8 +286,17 @@ function mountDownloads(api, sidebar) {
           void runAction(() => downloads[action](id));
         });
       }
+      if (navigator.clipboard?.writeText) {
+        for (const [action, label] of [['source', 'Copy source URL'], ['location', 'Copy file path']]) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.dataset.action = action;
+          button.textContent = label;
+          button.setAttribute('aria-describedby', nameId);
+          row.querySelector('.download-actions').append(button);
+        }
+      }
       rows.set(id, row);
-      list.prepend(row);
     }
     const name = row.querySelector('.download-name');
     const filename = item.filename.split(/[\\/]/).pop() || 'Download';
@@ -248,6 +305,8 @@ function mountDownloads(api, sidebar) {
 
     const running = item.state === 'in_progress';
     const ready = Boolean(item.filename) && READY_DOWNLOADS.has(item.danger);
+    const speed = ready ? downloadSpeed(samples, item, performance.now()) : '';
+    if (!ready) samples.delete(id);
     const progress = row.querySelector('progress');
     const percent = item.totalBytes > 0 ? Math.min(100, Math.floor(item.bytesReceived / item.totalBytes * 100)) : null;
     progress.hidden = !running || !ready || (item.paused && percent === null);
@@ -259,6 +318,7 @@ function mountDownloads(api, sidebar) {
       if (percent !== null) status += ` · ${percent}%`;
       else if (item.bytesReceived >= 1024) status += ` · ${Math.floor(item.bytesReceived / 1024).toLocaleString()} KB`;
       else if (item.bytesReceived > 0) status += ` · ${item.bytesReceived} B`;
+      if (speed) status += ` · ${speed}`;
     } else if (!item.filename) {
       status = 'Waiting to start';
     } else if (ready && !item.exists) {
@@ -270,11 +330,28 @@ function mountDownloads(api, sidebar) {
     const action = item.paused ? 'Resume' : 'Pause';
     if (transfer.textContent !== action) transfer.textContent = action;
     transfer.hidden = !running || !ready || (item.paused && !item.canResume);
-    row.querySelector('[data-action="open"]').hidden = running || !ready || !item.exists || !downloads.open;
-    row.querySelector('[data-action="show"]').hidden = running || !ready || !item.exists || !downloads.show;
+    const available = item.state === 'complete' && ready && item.exists;
+    row.querySelector('[data-action="open"]').hidden = !available || !downloads.open;
+    const show = row.querySelector('[data-action="show"]');
+    show.hidden = !available || !downloads.show;
+    const reveal = /\.(zip|7z|rar|tar|tgz|tbz2?|txz|gz|bz2|xz|zst)$/i.test(filename)
+      ? 'Reveal archive' : 'Show in folder';
+    if (show.textContent !== reveal) show.textContent = reveal;
+
+    // Rows survive refreshes. Keep the current values out of DOM attributes.
+    for (const button of row.querySelectorAll('[data-action="source"], [data-action="location"]')) {
+      const source = button.dataset.action === 'source';
+      const value = available && (source ? downloadSource(item) : item.filename);
+      button.hidden = !value;
+      button.onclick = value ? () => void runAction(async () => {
+        await navigator.clipboard.writeText(value);
+        copied.textContent = source ? 'Source URL copied' : 'File path copied';
+      }) : null;
+    }
   }
 
   async function runAction(action) {
+    copied.textContent = '';
     error.hidden = true;
     try { await action(); } catch { error.hidden = false; }
     void refresh();
@@ -299,17 +376,26 @@ function mountDownloads(api, sidebar) {
         for (const item of [...active, ...completed]) {
           if (!item.incognito) items.set(item.id, item);
         }
+        const open = panel.matches(':popover-open');
         for (const [id, row] of rows) {
-          if (!items.has(id)) { row.remove(); rows.delete(id); }
+          if (!items.has(id)) { row.remove(); rows.delete(id); samples.delete(id); }
         }
-        for (const item of items.values()) paintRow(item);
-        const count = [...items.values()].filter(item => item.state === 'in_progress').length;
+        let count = 0;
+        for (const item of items.values()) if (item.state === 'in_progress') count++;
         label.textContent = count ? `${count} ${count === 1 ? 'download' : 'downloads'}` : 'Downloads';
         trigger.setAttribute('aria-label', count ? `Downloads (${count} active)` : 'Downloads');
-        const open = panel.matches(':popover-open');
         trigger.hidden = !items.size && !open;
         empty.hidden = Boolean(items.size);
         if (open) {
+          const newest = [...items.values()].sort((a, b) =>
+            (Date.parse(b.startTime) - Date.parse(a.startTime)) || b.id - a.id);
+          let next = list.firstElementChild;
+          for (const item of newest) {
+            paintRow(item);
+            const row = rows.get(item.id);
+            if (row !== next) list.insertBefore(row, next);
+            next = row.nextElementSibling;
+          }
           // Chromium's onChanged skips byte counts.
           if (active.some(item => !item.incognito && !item.paused)) timer = setTimeout(refresh, 1000);
         } else if (items.size > count) {
@@ -329,7 +415,7 @@ function mountDownloads(api, sidebar) {
     panel.hidePopover();
     void runAction(() => api.tabs.create({ url: 'chrome://downloads/' }));
   };
-  sidebar.querySelector('#sidebar-download-all').addEventListener('click', openDownloads);
+  all.addEventListener('click', openDownloads);
   trigger.addEventListener('click', event => {
     if (sidebar.clientWidth > 150) return;
     event.preventDefault();
@@ -340,6 +426,8 @@ function mountDownloads(api, sidebar) {
   });
   panel.addEventListener('toggle', () => {
     openedAt = panel.matches(':popover-open') ? Date.now() : undefined;
+    samples.clear();
+    copied.textContent = '';
     error.hidden = true;
     void refresh();
   });

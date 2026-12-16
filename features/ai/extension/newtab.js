@@ -1,3 +1,4 @@
+import { installCommandBar } from './command-bar.js';
 import { installAddressSuggestions } from './address-suggestions.js';
 import { localStorageChanges } from './storage-events.js';
 import { installShortcutAdder } from './shortcut-add.js';
@@ -494,12 +495,29 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
   const say = (text, state = '') => { status.textContent = text; status.dataset.state = state; };
   const askable = () => canAsk && experiments?.newTabComposer;
 
+  const active = () => mode === 'search' && !openingChat;
+  const guide = root.getElementById('command-guide');
+  const commands = installCommandBar({
+    api, root, input, listen, subscribe, say, active,
+    refresh(restore = true) {
+      suggestions.close({ restore });
+      setMode(mode);
+      if (commands.enabled && active() && root.activeElement === input) suggestions.update();
+    },
+  });
+  if (commands) cleanups.push(() => commands.dispose());
   const suggestions = installAddressSuggestions({
+    commands,
     api, root, input, list: suggestionList,
     favicon: (url) => (safeUrl(url) ? faviconUrl(api, url) : null),
-    isActive: () => mode === 'search' && !openingChat,
+    isActive: active,
     onOpen: () => void submit(),
-    onCount: (count) => { suggestionCount.textContent = count ? `${count} ${count === 1 ? 'suggestion' : 'suggestions'}` : ''; },
+    onCount: (count) => {
+      if (commands?.enabled && active()) {
+        guide.textContent = commands.folder ? commands.folder + ' · Esc to go back' : '@ Find a tab　 > Actions and folders';
+      }
+      suggestionCount.textContent = count ? `${count} ${count === 1 ? 'suggestion' : 'suggestions'}` : '';
+    },
   });
 
   const placeThumb = () => {
@@ -531,8 +549,13 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
     box.dataset.mode = mode;
     if (status.dataset.state === 'hint') say('');
     if (mode === 'ask') suggestions.close({ restore: true });
+    if (commands) {
+      guide.hidden = !commands.enabled || mode !== 'search';
+      input.setAttribute('aria-describedby', guide.hidden ? 'composer-status' : 'composer-status command-guide');
+      if (guide.hidden) delete input.dataset.keyword;
+    }
     for (const [name, value] of [['aria-autocomplete', 'both'], ['aria-controls', suggestionList.id]]) {
-      if (mode === 'search' && suggestions.available) input.setAttribute(name, value);
+      if (mode === 'search' && (suggestions.available || commands?.enabled)) input.setAttribute(name, value);
       else input.removeAttribute(name);
     }
     for (const button of modes.querySelectorAll('[role="radio"]')) {
@@ -540,7 +563,7 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
       button.setAttribute('aria-checked', String(checked));
       button.tabIndex = checked ? 0 : -1;
     }
-    const placeholder = mode === 'ask' ? 'Ask Breezer AI anything' : experiments?.newTabClock && askable() ? 'Search the web or ask Breezer' : 'Search the web or type an address';
+    const placeholder = mode === 'ask' ? 'Ask Breezer AI anything' : commands?.enabled ? 'Search, find tabs or run a command' : experiments?.newTabClock && askable() ? 'Search the web or ask Breezer' : 'Search the web or type an address';
     input.placeholder = placeholder;
     input.setAttribute('aria-label', placeholder);
     send.setAttribute('aria-label', mode === 'ask' ? 'Ask Breezer AI' : 'Search');
@@ -692,7 +715,22 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
 
   const submit = async () => {
     const text = input.value.trim();
-    if (!text || openingChat) return;
+    if (openingChat) return;
+    if (commands?.enabled && active()) {
+      const selected = suggestions.selected();
+      if (selected?.run) {
+        suggestions.close({ restore: true });
+        say('');
+        try { await selected.run(); }
+        catch (error) { say(error?.message || 'Couldn’t run that command.', 'error'); }
+        return;
+      }
+      if (commands.folder || /^[>@]/.test(text) || input.dataset.keyword) {
+        say('No matching result. Edit your search or press Esc.', 'hint');
+        return;
+      }
+    }
+    if (!text) return;
     say('');
     if (mode === 'ask') { ask(text.slice(0, 24000)); return; }
     if (suggestions.available) {
@@ -715,6 +753,7 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
     input.addEventListener('keydown', (event) => {
       if (event.isComposing) return;
       const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
+      if (commands?.key(event, suggestions.selected())) { event.preventDefault(); grow(); return; }
       if (plain && suggestions.key(event.key)) { event.preventDefault(); grow(); return; }
       if (event.key === 'Tab') {
         if (plain && tabAsks && mode === 'search' && askable() && !openingChat) {

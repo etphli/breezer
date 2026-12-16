@@ -9,11 +9,13 @@ import subprocess
 
 
 PATCH = Path(__file__).resolve().parents[1] / "features/offline-retry/net-error.patch"
+GAME = PATCH.with_name("field-guide.ts")
+GAME_TARGET = "components/neterror/resources/field_guide.ts"
 
 
 def fingerprint():
     digest = hashlib.sha256()
-    for path in (Path(__file__), PATCH):
+    for path in (Path(__file__), PATCH, GAME):
         digest.update(hashlib.sha256(path.read_bytes()).digest())
     return digest.hexdigest()
 
@@ -24,6 +26,19 @@ def apply(tree, check=False):
     env = {**os.environ, "GIT_CEILING_DIRECTORIES": str(tree.parent)}
     # Windows preparation can rewrite individual Chromium files with CRLF.
     patch = PATCH.read_text(encoding="utf-8").encode("utf-8")
+    # Existing prepared trees may already have the native retry half.
+    boundary = patch.index(b"--- a/components/neterror/resources/BUILD.gn")
+    for part in (patch[:boundary], patch[boundary:]):
+        apply_patch(tree, env, part, check)
+    target = tree / GAME_TARGET
+    source = GAME.read_bytes()
+    if not target.is_file() or target.read_bytes() != source:
+        if check:
+            raise ValueError(f"Missing or stale {GAME_TARGET}")
+        target.write_bytes(source)
+
+
+def apply_patch(tree, env, patch, check):
     command = ["git", "-c", "core.autocrlf=input", "apply", "--whitespace=nowarn"]
     reverse = subprocess.run([*command, "--check", "--reverse", "-"],
                              input=patch, cwd=tree, env=env, capture_output=True)

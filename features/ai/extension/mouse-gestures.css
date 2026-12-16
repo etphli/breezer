@@ -1,0 +1,15 @@
+body { font: inherit; }
+main { max-width: 660px; }
+form label { display: block; font-weight: 600; margin-bottom: 8px; }
+form p { font-size: 14px; margin-bottom: 0; }
+header { flex-wrap: wrap; }
+#sites { flex: 1; min-width: 155px; }
+#bindings label { display: grid; align-items: center; grid-template-columns: 36px 1fr 45%; padding: 10px 16px; }
+#bindings label + label { border-top: 1px solid var(--edge); }
+#bindings span { color: var(--accent); font-size: 24px; text-align: center; margin-right: 12px; }
+#bindings label:focus-within { background: var(--mint); }
+[role=status] { color: var(--accent); min-height: 1.5em; overflow-wrap: anywhere; }
+@media (max-width: 500px) {
+  h2 { width: 100%; }
+  #bindings label { padding: 8px; grid-template-columns: 26px 1fr 50%; }
+}

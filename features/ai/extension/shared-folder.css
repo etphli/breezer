@@ -1,0 +1,13 @@
+.setting-row select { width: 65%; }
+[role=status], h2, li { overflow-wrap: anywhere; }
+h2 { font-size: 16px; background: var(--mint); padding: 8px 12px; border-radius: 8px; }
+ol { max-height: 32vh; overflow: auto; padding-right: 12px; }
+small { direction: ltr; unicode-bidi: isolate; }
+@media (max-width: 720px) {
+  .setting-row select { width: 100%; }
+}
+#connected:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#connected strong { margin-right: auto; overflow-wrap: anywhere; }
+#disconnect { color: var(--ink); background: var(--paper); }
+#publish { margin: 20px 0 12px; }
+#publish-note { margin-top: 10px; }

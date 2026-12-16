@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Keyboard shortcuts · Breezer</title>
+  <link rel="stylesheet" href="link-routing.css">
+  <link rel="stylesheet" href="shortcut-guide.css">
+  <script type="module" src="shortcut-guide-page.js"></script>
+</head>
+<body>
+<main>
+  <a href="workspace.html#/settings">‹ Settings</a>
+  <h1>Keyboard shortcuts</h1>
+  <p>Check which actions share a shortcut. Comparisons cover Breezer commands and the defaults below. Other extensions, system shortcuts and browser remaps aren’t checked.</p>
+  <div class="filters">
+    <input type="search" aria-label="Find an action or shortcut" placeholder="Find an action or shortcut" autofocus>
+    <select aria-label="Show shortcuts">
+      <option value="all">All shortcuts</option>
+      <option value="conflicts">Possible conflicts</option>
+      <option value="unassigned">Unassigned</option>
+    </select>
+  </div>
+  <p role="status"></p>
+  <p id="error" role="alert" hidden></p>
+  <section id="extension">
+    <header><h2>Breezer commands</h2><button class="primary" id="edit">Edit extension shortcuts</button></header>
+    <p>Current assignments refresh when you return to this tab.</p>
+    <dl class="sheet"></dl>
+  </section>
+  <section id="browser">
+    <header><h2>Browser defaults</h2><button id="native">Browser shortcuts</button></header>
+    <p>With the custom sidebar, numbered slots open favorites first, then pins. Empty slots select tabs by position.</p>
+    <dl class="sheet"></dl>
+  </section>
+  <section id="sidebar">
+    <h2>Sidebar controls</h2>
+    <p>Focus the sidebar to use these keys. Select a tab or folder to act on it.</p>
+    <dl class="sheet"></dl>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Content filters · Breezer</title>
+  <link rel="stylesheet" href="link-routing.css">
+  <link rel="stylesheet" href="filter-lists.css">
+  <script type="module" src="filter-lists-page.js"></script>
+</head>
+<body>
+<main>
+  <a href="workspace.html#/settings">‹ Settings</a>
+  <header><h1>Content filters</h1><strong id="state">Checking filters…</strong></header>
+  <p>Block embedded content requested by the sites you choose. Direct visits still work. These filters are separate from uBlock Origin.</p>
+  <fieldset disabled>
+    <div class="sheet">
+      <section>
+        <h2><label for="sites">Filter requests from</label></h2>
+        <p>One site per line</p>
+        <textarea id="sites" rows="9" placeholder="news.example" spellcheck="false"></textarea>
+      </section>
+      <section>
+        <header><h2><label for="blocked">Block requests to</label></h2><button id="import">Add file…</button></header>
+        <input hidden type="file" id="file" accept=".txt,.hosts,text/plain">
+        <p id="count"></p>
+        <textarea id="blocked" rows="9" placeholder="ads.example" spellcheck="false"></textarea>
+      </section>
+    </div>
+    <p>Paste or append a local list. Use one domain, <code>0.0.0.0 ads.example</code> or <code>||ads.example^</code> per line. Up to 1,000 unique domains per field. No online updates.</p>
+    <div id="subscription" hidden>
+      <header>
+        <h2>Local subscription</h2>
+        <div class="actions">
+          <button id="subscribe">Choose file…</button>
+          <button id="refresh" hidden>Refresh</button>
+          <button id="disconnect" hidden>Disconnect</button>
+        </div>
+      </header>
+      <p>Link one file up to 256 KiB on this device. Breezer reads it only when you choose or refresh it. Review changes before replacing the block list.</p>
+      <strong id="source"></strong>
+      <div id="review" hidden>
+        <p id="changes" aria-live="polite"></p>
+        <pre id="diff" tabindex="0" aria-label="Block list changes"></pre>
+        <div class="actions">
+          <button id="replace">Replace draft</button>
+          <button id="dismiss">Dismiss</button>
+        </div>
+      </div>
+    </div>
+    <details>
+      <summary id="summary">Review access</summary>
+      <pre id="patterns"></pre>
+    </details>
+    <p>Enabling grants Breezer HTTP and HTTPS access to both lists, including every subdomain. Disabling removes these rules and keeps the list. Shared site permissions stay in place.</p>
+    <footer>
+      <button id="restore">Restore saved list</button>
+      <button id="disable">Disable</button>
+      <button class="primary" id="apply">Enable filters</button>
+    </footer>
+  </fieldset>
+  <p role="status" id="status"></p>
+</main>
+</body>
+</html>
