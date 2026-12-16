@@ -20,16 +20,31 @@ const openPanel = async fake => {
   return { worker, port };
 };
 
+test('panel init and reconnect cannot turn shared scripting access into Context Memory permission', async () => {
+  const fake = fakeChrome();
+  const { worker, port } = await openPanel(fake);
+  port.onDisconnect.emit();
+  const next = panel();
+  fake.api.runtime.onConnect.emit(next);
+  next.onMessage.emit({ type: 'init', windowId: 3 });
+  await settle();
+  assert.equal(worker.tools.grants.has(fake.tab.id), false);
+  assert.equal(fake.calls.some(([name]) => name === 'grant-probe'), false);
+  fake.api.action.onClicked.emit(fake.tab);
+  assert.equal(worker.tools.grants.get(fake.tab.id), new URL(fake.tab.url).origin);
+});
+
 // R1: consent belongs to the page the chip showed, not whatever the tab loads next.
 test('R1: Send refuses to share a tab that redirected away from the page the panel showed', async () => {
   const fake = fakeChrome();
-  const { port } = await openPanel(fake);
+  const { port, worker } = await openPanel(fake);
   // The tab redirected; the Send gesture granted the new origin.
   fake.setTab({ url: 'https://redirected.test/landing' });
   port.onMessage.emit({ type: 'chat', id: 'shown', provider: 'codex', model: 'auto', message: 'Read this', includeContext: true, tabId: 7, pageUrl: 'https://example.test/page' });
   await settle();
   assert.equal(fake.native.sent.some(message => message.type === 'chat' && message.id === 'shown'), false, 'nothing was shared');
   assert.match(port.sent.find(message => message.type === 'error' && message.id === 'shown')?.error || '', /page changed.*Send again/);
+  assert.equal(worker.tools.grants.has(fake.tab.id), false);
   assert.equal(fake.calls.filter(call => call[0] === 'capture').length, 0);
 });
 

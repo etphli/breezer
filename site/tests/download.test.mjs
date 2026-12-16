@@ -89,6 +89,18 @@ test('download page offers Windows only when a verified Windows build is publish
     const linuxUA = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/156.0.0.0 Safari/537.36';
     const deb = 'Breezer-v1.4.0-linux-amd64.deb';
     const linuxRelease = { ...macOnly, assets: [...macOnly.assets, asset(deb), asset(deb + '.sha256')] };
+    const held = { tag_name: 'v1.4.1', assets: [asset(candidate), asset(candidate + '.sha256')] };
+    const olderLinux = { tag_name: 'v1.3.9', assets: [asset('Breezer-v1.3.9-linux-amd64.deb'), asset('Breezer-v1.3.9-linux-amd64.deb.sha256')] };
+    for (const release of [held, macOnly]) {
+      const fallback = await open({ userAgent: linuxUA, release, list: [held, macOnly, olderLinux, withWindows] });
+      assert.equal(await visible(fallback.page, '#linux'), true);
+      assert.equal(await visible(fallback.page, '#windows'), true);
+      assert.equal(await fallback.page.locator('#get-version').innerText(), 'Version 1.3.9');
+      assert.equal(await fallback.page.locator('#windows-version').innerText(), 'Version 1.3.5');
+      assert.equal(await macHref(fallback.page), originalMacHref);
+      assert.equal(fallback.calls(), 2);
+      await fallback.context.close();
+    }
     const linux = await open({ userAgent: linuxUA, release: linuxRelease });
     await linux.page.locator('#linux').waitFor();
     assert.equal(await linux.page.locator('#linux-primary').getAttribute('href'),
@@ -179,7 +191,7 @@ test('download page offers Windows only when a verified Windows build is publish
     await s.page.locator('#windows').screenshot({ path: `${evidence}/download-windows-mobile.png` });
     // The release lookup is cached for the session.
     await s.page.reload(); await s.page.locator('#windows').waitFor();
-    assert.equal(s.calls(), 1);
+    assert.equal(s.calls(), 2, 'one shared lookup for older Linux installers');
     assert.deepEqual(s.errors, []);
     await s.context.close();
 
@@ -197,7 +209,7 @@ test('download page offers Windows only when a verified Windows build is publish
     assert.match(await s.page.locator('#home-platforms').innerText(), /Windows x64/);
     await s.page.getByRole('link', { name: 'Download for Windows' }).click();
     await s.page.locator('#windows').waitFor();
-    assert.equal(s.calls(), 1);
+    assert.equal(s.calls(), 2, 'one shared lookup for older Linux installers');
     assert.deepEqual(s.errors, []);
     await s.context.close();
 

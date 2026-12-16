@@ -746,12 +746,6 @@ export function installBackground(api) {
       ...(source.site ? { site: source.site } : {}) });
     return { staged: source.sourceId };
   };
-  const currentPage = async panel => {
-    const [tab] = await api.tabs.query({ active: true, ...(panel.windowId === undefined ? { currentWindow: true } : { windowId: panel.windowId }) });
-    await tools.verifyGrant(tab);
-    void contextMemory.observeGranted(tab);
-    return tools.current(panel.windowId);
-  };
   const publishMetadata = async (windowId, expectedTabId) => {
     for (const panel of panels) {
       if (panel.fullChat || panel.closed || !panel.visible || panel.windowId === undefined || (windowId !== undefined && panel.windowId !== windowId)) continue;
@@ -980,11 +974,21 @@ export function installBackground(api) {
         if (!sameDocument(message.pageUrl, active.url)) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
         context = { kind: 'pdf-view', screenshot: pdfView };
       } else if (run.includeContext) {
-        const tab = await currentPage(panel);
-        if (Number.isInteger(message.tabId) && tab?.id !== message.tabId) throw new Error('The active page changed before it could be shared. Send again from the page you want to share.');
-        // Consent covers the page the panel showed. A redirect since then needs a new Send.
         const shownPage = Number.isInteger(message.tabId) ? pageIdentity(message.pageUrl) : undefined;
-        if (Number.isInteger(message.tabId) && (!shownPage || shownPage !== pageIdentity(tab.url))) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
+        const checkSelection = tab => {
+          if (!Number.isInteger(message.tabId)) return;
+          if (tab?.id !== message.tabId) throw new Error('The active page changed before it could be shared. Send again from the page you want to share.');
+          if (!shownPage || shownPage !== pageIdentity(tab.url)) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
+        };
+        // Check the selection before granting access, then again after the async probe.
+        const [selected] = await api.tabs.query({ active: true, ...(panel.windowId === undefined ? { currentWindow: true } : { windowId: panel.windowId }) });
+        ensureActive(run);
+        checkSelection(selected);
+        await tools.verifyGrant(selected);
+        const tab = await tools.current(panel.windowId);
+        ensureActive(run);
+        checkSelection(tab);
+        void contextMemory.observeGranted(tab);
         run.tab = tab;
         run.origin = new URL(tab.url).origin;
         ensureActive(run);
@@ -1086,8 +1090,8 @@ export function installBackground(api) {
             const [tab] = await api.tabs.query({ active: true, ...(Number.isInteger(message.windowId) ? { windowId: message.windowId } : { currentWindow: true }) });
             if (panel.closed) return;
             panel.windowId = tab?.windowId ?? message.windowId;
-            await tools.verifyGrant(tab);
-            void contextMemory.observeGranted(tab);
+            // Reconnection is not a user gesture. Other features can grant
+            // persistent scripting access without authorizing the assistant.
             if (!panel.closed) await restoreTurn(panel);
           })();
           const warm = fullChat && !panel.native && !panel.closed ? askWarmer.take(panel.tabId) : null;
