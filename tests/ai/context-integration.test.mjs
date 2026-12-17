@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { storageBus } from './storage-bus.mjs';
+import { CONTEXT_KEY } from '../../features/ai/extension/context-memory.js';
 const { installContextBackground } = await import('../../features/ai/extension/context-background.js').catch(() => ({}));
 const { ContextHostController } = await import('../../features/ai/host/context-controller.mjs').catch(() => ({}));
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -32,6 +34,116 @@ async function command(p, type, fields = {}) {
   }
   throw new Error('Missing command response');
 }
+
+const enabled = { enabled: true, sites: ['docs.example.org'] };
+function trackedBrowser(initial) {
+  const b = browser(), bus = storageBus({ local: initial });
+  b.api.storage = bus.context('worker');
+  const local = b.api.storage.local, get = local.get;
+  const counts = { reads: 0, tabs: 0 };
+  local.get = key => { counts.reads++; return get(key); };
+  b.api.tabs.get = async () => { counts.tabs++; return { ...tab }; };
+  const activate = () => b.api.tabs.onActivated.fire({ tabId: tab.id });
+  const update = () => b.api.tabs.onUpdated.fire(tab.id, { status: 'complete' }, tab);
+  return { ...b, bus, local, counts, activate, update };
+}
+
+test('disabled tab events skip storage after startup pruning and after a settings disable', async () => {
+  const b = trackedBrowser({ [CONTEXT_KEY]: { enabled: false, buckets: [{ site: 'stale' }] } });
+  const service = installContextBackground(b.api);
+  await tick();
+  assert.deepEqual(b.local.data[CONTEXT_KEY].buckets, []);
+  assert.deepEqual(b.counts, { reads: 1, tabs: 0 });
+  await b.local.set({ unrelated: true });
+  await b.bus.flush();
+  // A delayed change from our own prune may require one fresh read.
+  b.update(); await tick();
+  const checkIdle = async () => {
+    const before = { ...b.counts };
+    for (let i = 0; i < 100; i++) { b.activate(); b.update(); }
+    await tick();
+    assert.deepEqual(b.counts, before);
+  };
+  await b.local.set({ unrelated: false }); await b.bus.flush();
+  await checkIdle();
+  const p = port(); b.api.runtime.onConnect.fire(p);
+  assert.equal((await command(p, 'configure', enabled)).ok, true);
+  b.activate(); await tick();
+  assert.equal(b.counts.tabs, 1);
+  assert.equal((await command(p, 'configure', { enabled: false })).ok, true);
+  await checkIdle();
+  await b.bus.flush();
+  b.activate(); b.update(); await tick();
+  assert.equal(b.counts.tabs, 1, 'delayed storage notifications cannot enable collection');
+  await checkIdle();
+  service.dispose();
+  assert.equal(b.local.onChanged.listeners.size, 0);
+});
+
+test('an enable queued behind startup cannot lose events before or during its write', async () => {
+  const b = trackedBrowser();
+  const service = installContextBackground(b.api, { isPermitted: () => true });
+  const write = Promise.withResolvers(), set = b.local.set;
+  b.local.set = async value => { await write.promise; await set(value); };
+  const configuring = service.memory.configure(enabled);
+  await tick();
+  b.activate(); b.update();
+  write.resolve(); await configuring; await tick();
+  assert.equal(b.local.data[CONTEXT_KEY].buckets[0].observations, 1);
+  assert.equal(b.counts.tabs, 4, 'activation lookup, two recording checks and one duplicate check');
+  await service.memory.configure({ enabled: false });
+  const enabling = service.memory.configure(enabled);
+  b.update();
+  await enabling; await tick();
+  assert.equal(b.local.data[CONTEXT_KEY].buckets[0].observations, 1);
+  service.dispose();
+});
+
+test('storage invalidation wins over a stale startup read, removal and worker restart', async () => {
+  const b = trackedBrowser({ [CONTEXT_KEY]: { enabled: false, stale: true } });
+  const other = b.bus.context('other').local;
+  const get = b.local.get, release = Promise.withResolvers();
+  b.local.get = async key => { const snapshot = await get(key); await release.promise; return snapshot; };
+  const service = installContextBackground(b.api, { isPermitted: () => true });
+  await tick();
+  await other.set({ [CONTEXT_KEY]: { version: 1, ...enabled } });
+  await b.bus.flush(); release.resolve(); await tick();
+  b.update(); await tick();
+  assert.equal(b.local.data[CONTEXT_KEY].buckets.length, 1);
+  await other.remove(CONTEXT_KEY); await b.bus.flush();
+  b.activate(); await tick();
+  const before = { ...b.counts };
+  b.activate(); b.update(); await tick();
+  assert.deepEqual(b.counts, before);
+  service.dispose();
+  await other.set({ [CONTEXT_KEY]: { version: 1, ...enabled } }); await b.bus.flush();
+  const restarted = installContextBackground(b.api, { isPermitted: () => true });
+  b.update(); await tick();
+  assert.equal(b.local.data[CONTEXT_KEY].buckets.length, 1);
+  restarted.dispose();
+});
+
+test('failed startup retries, private events stay idle and revoked grants cannot record', async () => {
+  const b = trackedBrowser(), get = b.local.get;
+  b.local.get = async () => { throw new Error('unavailable'); };
+  let allowed = true;
+  const service = installContextBackground(b.api, { isPermitted: () => allowed });
+  await tick();
+  b.local.get = get;
+  b.update(); await tick();
+  assert.equal(b.counts.reads, 1);
+  await service.memory.configure(enabled);
+  b.api.extension.inIncognitoContext = true;
+  const before = { ...b.counts };
+  b.activate(); b.update(); await tick();
+  assert.deepEqual(b.counts, before);
+  b.api.extension.inIncognitoContext = false;
+  b.api.tabs.get = async () => { allowed = false; return tab; };
+  b.update(); await tick();
+  assert.equal(allowed, false);
+  assert.deepEqual(b.local.data[CONTEXT_KEY].buckets, []);
+  service.dispose();
+});
 
 test('only trusted non-private settings pages can configure/view context', async () => {
   assert.equal(typeof installContextBackground, 'function', 'Context integration is missing');
