@@ -1,9 +1,14 @@
 // Provider output is untrusted. Build nodes directly; never interpret output as HTML.
 export function renderMessage(container, text, renderWidget) {
+  renderBlocks(container, text, renderWidget);
+}
+
+function renderBlocks(container, text, renderWidget, continuation) {
   container.replaceChildren();
   const lines = text.split('\n');
   let paragraph = [];
-  let list = null;
+  let list = continuation?.list;
+  let lastFinishedItem = -1;
   let widgets = 0;
   function flush() {
     if (paragraph.length) {
@@ -55,6 +60,11 @@ export function renderMessage(container, text, renderWidget) {
       const item = document.createElement('li');
       inline(item, line.replace(/^\s*(?:[-*]|\d+\.)\s+/, ''));
       list.append(item);
+      // Only the parser knows whether a marker was consumed by a table or fence.
+      if (continuation && index < lines.length - 1) {
+        continuation.commit(list, item);
+        lastFinishedItem = index;
+      }
     } else if (/^>\s?/.test(line)) {
       flush();
       const quote = document.createElement('blockquote');
@@ -71,6 +81,7 @@ export function renderMessage(container, text, renderWidget) {
     }
   }
   flush();
+  if (lastFinishedItem >= 0) return lines.slice(lastFinishedItem + 1).join('\n');
 }
 
 function tableCells(line) {
@@ -181,13 +192,25 @@ export function createMessageStream(container) {
   let mutableNodes = [];
   let plainText = null;
   let codeText = null;
-  let listTail = null;
+  const listTail = {
+    list: null,
+    item: null,
+    commit(list, item) {
+      // A terminated item fixes every preceding block. Keep the list open
+      // so the parser can continue it or break it on the next line.
+      this.list = list;
+      this.item = item;
+      mutableNodes.length = 0;
+    },
+  };
   let plainAllowed = true;
   const target = {
     replaceChildren() {
       plainText = null;
       codeText = null;
-      listTail = null;
+      // At most one unterminated item can follow the last committed item.
+      const { list, item } = listTail;
+      if (list && list.lastChild !== item) list.lastChild.remove();
       for (const node of mutableNodes) node.remove();
       mutableNodes = [];
     },
@@ -212,19 +235,12 @@ export function createMessageStream(container) {
         searchFrom = lineStart;
       }
       if (boundary) {
-        renderMessage(target, tail.slice(0, boundary));
-        mutableNodes = [];
+        renderBlocks(target, tail.slice(0, boundary), null, listTail);
+        listTail.commit(null, null);
         tail = tail.slice(boundary);
         lineStart -= boundary;
         plainText = null;
         plainAllowed = true;
-      }
-      // Whole list lines cannot change preceding items or their inline markup.
-      if (listTail && completeList(delta, listTail.localName)) {
-        const fragment = document.createDocumentFragment();
-        renderMessage(fragment, delta);
-        listTail.append(...fragment.lastChild.childNodes);
-        return;
       }
       // The opener is complete and the current code line has no backticks.
       // A possible closing fence must rebuild, including its preceding newline.
@@ -248,8 +264,11 @@ export function createMessageStream(container) {
         plainAllowed = false;
         plainText = null;
       }
-      renderMessage(target, tail);
-      if (!fenced && mutableNodes.length === 1 && completeList(tail, mutableNodes[0].localName)) listTail = mutableNodes[0];
+      const remaining = renderBlocks(target, tail, null, listTail);
+      if (remaining !== undefined) {
+        lineStart -= tail.length - remaining.length;
+        tail = remaining;
+      }
       if (fenced && !tail.includes('`', lineStart)) {
         codeText = mutableNodes.at(-1).lastChild.lastChild;
       }
@@ -258,17 +277,11 @@ export function createMessageStream(container) {
       container = null;
       plainText = null;
       codeText = null;
-      listTail = null;
+      listTail.commit(null, null);
       plainAllowed = false;
       tail = '';
-      mutableNodes = [];
       lineStart = 0;
       fenced = false;
     },
   };
-}
-
-function completeList(text, tag) {
-  return tag === 'ul' ? /^(?:[^\S\n]*[-*][^\S\n]+[^\n]*\n)+$/.test(text)
-    : tag === 'ol' && /^(?:[^\S\n]*\d+\.[^\S\n]+[^\n]*\n)+$/.test(text);
 }
