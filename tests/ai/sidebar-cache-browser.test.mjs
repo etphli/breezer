@@ -8,6 +8,7 @@ test('an open switcher releases replaced panes and unregisters on close', { skip
   t.after(() => page.close());
   await page.goto(await suite.base() + '/workspace-store.js');
   const result = await page.evaluate(async () => {
+    window.chrome ??= {};
     const { installTabSwitcher } = await import('./tab-switcher.js');
     const listeners = new Set();
     const event = { addListener: fn => listeners.add(fn), removeListener: fn => listeners.delete(fn) };

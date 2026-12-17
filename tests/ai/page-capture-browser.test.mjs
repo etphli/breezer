@@ -39,6 +39,7 @@ test('capture previews use Chromium PNGs and copy only on request', { skip }, as
       assert.ok(payload.data, payload.error);
       preview = await browser.newPage();
       await preview.addInitScript(result => {
+        window.chrome ??= {};
         window.chrome.runtime = { sendMessage: async () => result };
         navigator.clipboard.write = async ([item]) => {
           const bitmap = await createImageBitmap(await item.getType('image/png'));
@@ -109,6 +110,7 @@ test('only explicit actions share or download the reviewed PNG', { skip }, async
   const downloads = [];
   page.on('download', download => downloads.push(download));
   await page.addInitScript(data => {
+    window.chrome ??= {};
     window.chrome.runtime = { sendMessage: async () => ({ data }) };
     window.shares = [];
     navigator.canShare = payload => {

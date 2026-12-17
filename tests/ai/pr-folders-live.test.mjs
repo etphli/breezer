@@ -48,6 +48,7 @@ async function fixture(t) {
     });
     await page.exposeFunction('notifyWorker', send);
     await page.evaluate(() => {
+      window.chrome ??= {};
       window.chrome.runtime = { sendMessage: window.notifyWorker };
       Object.defineProperty(document, 'hidden', { configurable: true, value: false });
     });

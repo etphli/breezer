@@ -16,6 +16,7 @@ async function open(t, mode = '') {
   });
   t.after(() => assert.deepEqual(errors, []));
   await page.context().addInitScript(mode => {
+    window.chrome ??= {};
     window.samples = 0;
     window.requests = [];
     const revoke = URL.revokeObjectURL.bind(URL);
