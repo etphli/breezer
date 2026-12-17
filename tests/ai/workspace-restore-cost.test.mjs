@@ -33,3 +33,20 @@ test('membership and settings reads leave the unrelated storage record untouched
   await workspace.readStore();
   assert.deepEqual(reads, [[MEMBERS_KEY], [STORE_KEY]]);
 });
+
+test('shared paths skip claimed pins once and stop at two available candidates', () => {
+  const store = defaultStore();
+  let reads = 0;
+  const url = i => 'https://example.test/watch?v=' + i;
+  const tabs = Array.from({ length: 300 }, (_, i) => ({ id: i + 1, pinned: true, url: url(i) }));
+  store.spaces[0].pinned = tabs.map((tab, i) => ({
+    kind: 'entry', get id() { reads++; return 'e' + i; }, url: tab.url,
+  }));
+  // Claim both ends of the bucket before repeatedly missing the exact URL.
+  for (let i = 0; i < 100; i++) tabs[100 + i].url = url(300 + i);
+  const hints = Object.fromEntries(tabs.slice(200).map(tab => [tab.id, { s: store.spaces[0].id, e: 'e' + (tab.id - 1) }]));
+  const { assigned, orphanPinned } = reconcileWindowTabs({ store, tabs, hints, session: 's', members: { tabs: {} } });
+  assert.deepEqual(orphanPinned, []);
+  for (const { id } of tabs) assert.equal(assigned[id].e, id > 100 && id <= 200 ? undefined : 'e' + (id - 1));
+  assert.ok(reads < 12 * tabs.length, 'repeated candidate scans read ' + reads + ' IDs');
+});
