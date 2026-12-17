@@ -1249,3 +1249,16 @@ test('numbered favorite activation is scoped to the host window, including anoth
     await page.close();
   }
 });
+
+test('Close other tabs focuses the kept Today row and leaves pins and other spaces alone', { skip }, async () => {
+  const { page, errors } = await openSidebar();
+  await page.locator('#today [data-key="t:5"]').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Close other tabs' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('#today .row').length === 1
+    && document.querySelector('#today .row.active')?.dataset.key === 't:5');
+  assert.deepEqual(await page.evaluate(() => fx.calls.filter(([name]) => name === 'tabs.update' || name === 'tabs.remove')), [
+    ['tabs.update', 5, { active: true }], ['tabs.remove', [3, 4]],
+  ]);
+  assert.deepEqual(await page.evaluate(() => fx.tabs.map(tab => tab.id).sort()), [1, 2, 5, 6, 7, 8]);
+  assert.deepEqual(errors, []);
+});
