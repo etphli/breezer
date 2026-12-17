@@ -118,6 +118,20 @@ test('start, sequential batches and completion yield once each without waiting f
   assert.deepEqual(delays(), []);
 });
 
+test('a mutation before the first dynamic scan defers transient text once', async () => {
+  const h = fixture(source);
+  h.start();
+  const transient = h.append('Loading placeholder');
+  h.mutate();
+  assert.deepEqual([...h.timers.values()].map(timer => timer.delay), [200]);
+  const pending = [...h.timers.keys()];
+  transient.visible = false;
+  h.mutate();
+  assert.deepEqual([...h.timers.keys()], pending);
+  await h.drain();
+  assert.deepEqual(h.messages.filter(m => m.type === 'batch').flatMap(m => m.texts), ['a']);
+});
+
 test('a page reacting to translation replaces the queued continuation with one delayed scan', async () => {
   const h = fixture(source, 33);
   h.start(); await h.step();
