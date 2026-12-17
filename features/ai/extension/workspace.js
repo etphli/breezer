@@ -389,15 +389,21 @@ function openEntry(entry, tab) {
 async function closeTabs(ids) {
   if (!ids.length) return;
   const visible = state.model ? visibleTabs(state.model) : [];
-  const remaining = visible.filter((tab) => !ids.includes(tab.id));
+  const closing = ids.length > 1 ? new Set(ids) : null;
+  const isClosing = (id) => closing ? closing.has(id) : id === ids[0];
   const current = activeTab();
-  if (!remaining.length) {
-    await createTab();
-  } else if (current && ids.includes(current.id)) {
-    const at = visible.findIndex((tab) => tab.id === current.id);
-    const next = visible.slice(at + 1).find((tab) => !ids.includes(tab.id)) || [...visible.slice(0, Math.max(0, at))].reverse().find((tab) => !ids.includes(tab.id)) || remaining[0];
-    await activate(next.id);
+  const needsFocus = current && isClosing(current.id);
+  const at = needsFocus ? visible.findIndex((tab) => tab.id === current.id) : -1;
+  // Keep the last survivor before the active tab until we find one after it.
+  // With no visible active tab, the first survivor is enough.
+  let next;
+  for (let i = 0; i < visible.length; i++) {
+    if (isClosing(visible[i].id)) continue;
+    next = visible[i];
+    if (i > at) break;
   }
+  if (!next) await createTab();
+  else if (needsFocus) await activate(next.id);
   await api.tabs.remove(ids).catch((error) => showToast(errorText(error)));
 }
 
