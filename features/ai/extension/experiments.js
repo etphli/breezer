@@ -158,7 +158,16 @@ export function glassMode({ enabled, fullscreen = false, reducedTransparency = f
 
 // ------------------------------------------------------------------ recent conversations
 
-const oneLine = (value, limit) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, limit) : '');
+function oneLine(value, limit) {
+  if (typeof value !== 'string') return '';
+  const normalize = text => text.replace(/\s+/g, ' ').trim();
+  // A trimmed prefix is stable once it fills the limit. Otherwise whitespace
+  // may have collapsed or a space at the cut may still need a following word.
+  const end = limit * 2;
+  const prefix = normalize(value.slice(0, end));
+  if (prefix.length >= limit || value.length <= end) return prefix.slice(0, limit);
+  return normalize(value).slice(0, limit);
+}
 
 // Sidebar conversations belong to their window. Full-page conversations
 // belong to the open chat tab, including when it moves to another window.
