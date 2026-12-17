@@ -177,7 +177,7 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
     try { await local.set({ [PREF]: value }); if (!api.storage.onChanged) apply(value); }
     catch { control.checked = !control.checked; error.textContent = 'Couldn’t save this setting.'; }
   });
-  let startupPreferenceChange;
+  let startupPreferenceChange, startupSitesChange;
   subscribe(api.storage.onChanged, (changes, area) => {
     if (disposed) return;
     if (area === 'local' && changes[PREF]) {
@@ -193,6 +193,10 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
       schedule();
     }
     if (area === (api.storage.sync ? 'sync' : 'local') && changes[SITES]) {
+      if (!ready) {
+        startupSitesChange = changes[SITES];
+        return;
+      }
       showSites(changes[SITES].newValue);
       redraw();
     }
@@ -212,13 +216,15 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
   });
   listen(input, 'focus', () => { if (enabled.checked) redraw(); });
 
-  void Promise.all([local.get([PREF]), sync.get([SITES]).catch(() => ({}))]).then(([prefs, keywords]) => {
+  const preferences = local.get(sync === local ? [PREF, SITES] : [PREF]);
+  const keywords = sync === local ? preferences : sync.get([SITES]).catch(() => ({}));
+  void Promise.all([preferences, keywords]).then(([prefs, savedSites]) => {
     if (disposed) return;
-    showSites(keywords[SITES]);
+    showSites(startupSitesChange ? startupSitesChange.newValue : savedSites[SITES]);
     ready = true;
     get('command-options').hidden = false;
     apply(startupPreferenceChange ? startupPreferenceChange.newValue : prefs[PREF]);
-    startupPreferenceChange = undefined;
+    startupPreferenceChange = startupSitesChange = undefined;
   }).catch(() => {});
 
   function suggestions(query) {

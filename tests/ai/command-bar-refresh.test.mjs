@@ -5,7 +5,7 @@ import { installCommandBar } from '../../features/ai/extension/command-bar.js';
 import { STORE_KEY, MEMBERS_KEY, defaultStore, WorkspaceStore } from '../../features/ai/extension/workspace-store.js';
 
 const pref = 'commandBar.v1';
-async function fixture(t, { enabled = true, hidden = false, initialPrefs } = {}) {
+async function fixture(t, { enabled = true, hidden = false, initialPrefs, sync } = {}) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   // Keep backup hashing outside the deterministic notification timeline.
   t.mock.method(WorkspaceStore.recovery, 'read', async (_, raw) => structuredClone(raw));
@@ -13,6 +13,7 @@ async function fixture(t, { enabled = true, hidden = false, initialPrefs } = {})
   const input = { value: '', dataset: {} };
   const root = {
     hidden, documentElement: { dataset: {} }, activeElement: input,
+    createElement() { return { setAttribute() {}, addEventListener() {}, append() {} }; },
     getElementById(id) {
       if (!controls.has(id)) controls.set(id, { showModal() {}, replaceChildren() {} });
       return controls.get(id);
@@ -20,7 +21,7 @@ async function fixture(t, { enabled = true, hidden = false, initialPrefs } = {})
   };
   const counts = { queries: 0, current: 0, reads: 0 };
   const fx = {
-    counts, errors: [], store: defaultStore(),
+    counts, errors: [], settingsReads: [], store: defaultStore(),
     tabs: [{ id: 1 }, { id: 2, title: 'Old', lastAccessed: 1 }, { id: 3, title: 'Recent', lastAccessed: 2 }],
     fire: (event, ...args) => events.get(event)(...args),
     change: key => fx.fire('storage', { [key]: {} }, 'local'),
@@ -36,13 +37,14 @@ async function fixture(t, { enabled = true, hidden = false, initialPrefs } = {})
       async query() { counts.queries++; return fx.pending || fx.tabs; },
       async getCurrent() { counts.current++; return { id: 1 }; },
     },
-    storage: { onChanged: 'storage', local: {
+    storage: { onChanged: 'storage', sync, local: {
       async get(keys) {
         if (keys.includes(STORE_KEY)) {
           counts.reads++;
           if (fx.failRead) throw Error('storage unavailable');
           return { [STORE_KEY]: fx.store };
         }
+        fx.settingsReads.push(keys);
         if (initialPrefs && keys.includes(pref)) return initialPrefs;
         return { [pref]: { enabled } };
       },
@@ -53,6 +55,10 @@ async function fixture(t, { enabled = true, hidden = false, initialPrefs } = {})
     listen: (_, name, fn) => events.set(name, fn), subscribe: (event, fn) => events.set(event, fn),
   });
   fx.dispose = bar.dispose;
+  fx.keyword = keyword => {
+    input.value = keyword;
+    return bar.key({ key: 'Tab' });
+  };
   await setImmediate();
   return fx;
 }
@@ -166,6 +172,31 @@ test('hide, disable and dispose invalidate pending work even after a restart', a
     assert.deepEqual(fx.errors, []);
     assert.deepEqual(fx.labels(), ['Recent', 'Old']);
   }
+});
+
+test('local-only command settings read both keys once and respect a keyword deletion during startup', async t => {
+  const initial = Promise.withResolvers();
+  const fx = await fixture(t, { initialPrefs: initial.promise });
+  const sites = 'commandSites.v1';
+  fx.change(sites);
+  initial.resolve({ [pref]: { enabled: true }, [sites]: [{ keyword: 'docs', template: 'https://example.org/?q={q}' }] });
+  await setImmediate();
+  assert.deepEqual(fx.settingsReads, [[pref, sites]]);
+  assert.deepEqual(fx.labels(), ['Recent', 'Old']);
+  assert.equal(fx.keyword('docs'), false);
+});
+
+test('a synced keyword edit wins over an older startup response', async t => {
+  const initial = Promise.withResolvers();
+  const sites = 'commandSites.v1';
+  const site = keyword => ({ keyword, template: 'https://example.org/?q={q}' });
+  const fx = await fixture(t, { sync: { get: () => initial.promise } });
+  fx.fire('storage', { [sites]: { newValue: [site('latest')] } }, 'sync');
+  initial.resolve({ [sites]: [site('old')] });
+  await setImmediate();
+  assert.deepEqual(fx.settingsReads, [[pref]]);
+  assert.equal(fx.keyword('old'), false);
+  assert.equal(fx.keyword('latest'), true);
 });
 
 test('a late startup snapshot cannot re-enable a disabled command bar', async t => {
