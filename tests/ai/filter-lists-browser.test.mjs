@@ -9,6 +9,7 @@ async function editor() {
   page.setDefaultTimeout(4000);
   const errors = collectErrors(page);
   await page.addInitScript(() => {
+    window.chrome ??= {};
     window.fx = { requests: [], allow: false, fail: false };
     const read = () => JSON.parse(localStorage.rules || '[{"id":19}]');
     chrome.storage = { local: {

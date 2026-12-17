@@ -12,6 +12,7 @@ async function open(t, options = {}) {
   const errors = collectErrors(page);
   t.after(() => assert.deepEqual(errors, []));
   await page.addInitScript(({ urls, privateWindow, denied, readOnly }) => {
+    window.chrome ??= {};
     const fx = window.fx = { searches: [], deleted: [], restored: [], opened: [], requests: [], reads: 0 };
     let granted = !denied;
     const pages = [...urls, 'javascript:alert(1)', 'https://user:secret@example.test/'].map((url, i) => ({
@@ -216,6 +217,7 @@ test('review and save distinct older visits locally without history access, then
   await page.click('#keep');
   const other = await page.context().newPage();
   await other.addInitScript(() => {
+    window.chrome ??= {};
     Object.assign(chrome, {
       extension: { inIncognitoContext: false }, windows: { getCurrent: async () => ({ incognito: false }) },
       permissions: { contains: async () => false },

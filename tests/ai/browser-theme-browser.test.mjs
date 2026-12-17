@@ -350,6 +350,7 @@ test('a pasted image paints crisply behind the artwork in the preview and the ne
   const check = async () => {
     await tab.waitForSelector('html[data-artwork="on"][data-theme-image="on"] img.theme-image');
     await tab.waitForFunction(() => document.querySelector('img.theme-image').complete);
+    await tab.locator('iframe.theme-artwork').waitFor({ state: 'attached' });
     await tab.locator('#composer-sites a').first().waitFor();
     return tab.evaluate(() => {
       const picture = document.querySelector('img.theme-image');
