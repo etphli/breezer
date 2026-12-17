@@ -27,7 +27,7 @@ test('Chromium enforces only the selected initiator and restores embedded reques
   } });
   t.after(() => site.close());
   const context = await chromium.launchPersistentContext('', {
-    executablePath, headless: true,
+    channel: 'chromium', executablePath, headless: true,
     ignoreDefaultArgs: ['--disable-extensions'],
     args: ['--enable-unsafe-extension-debugging', '--no-proxy-server', '--host-resolver-rules=MAP *.example 127.0.0.1'],
   });

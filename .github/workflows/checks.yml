@@ -389,7 +389,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(needs.changes.outputs.browsers || '["assistant-panel","assistant-chat","workspace-core","workspace-interactions","settings-core","onboarding","new-tab","layout-and-whats-new","translation","site"]') }}
+        suite: ${{ fromJSON(needs.changes.outputs.browsers || '["assistant-panel","assistant-chat","workspace-core","workspace-interactions","sidebar-tools","desktop-extensions","settings-core","onboarding","new-tab","layout-and-whats-new","translation","site"]') }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -414,11 +414,11 @@ jobs:
           path: |
             ~/.cache/ms-playwright
             tests/ai/node_modules
-          key: playwright-node24-v2-${{ runner.os }}-${{ runner.arch }}-${{ matrix.suite == 'translation' && 'full' || 'shell' }}-${{ hashFiles('tests/ai/package*.json') }}
+          key: playwright-node24-v2-${{ runner.os }}-${{ runner.arch }}-${{ (matrix.suite == 'translation' || matrix.suite == 'desktop-extensions') && 'full' || 'shell' }}-${{ hashFiles('tests/ai/package*.json') }}
       - name: Install and verify browser fixture dependencies
         working-directory: tests/ai
         env:
-          BROWSER_INSTALL_OPTION: ${{ matrix.suite != 'translation' && '--only-shell' || '' }}
+          BROWSER_INSTALL_OPTION: ${{ matrix.suite != 'translation' && matrix.suite != 'desktop-extensions' && '--only-shell' || '' }}
         run: |
           # Verify imports on every runner so missing packages cannot turn
           # real tests into skips. A cache hit already passed the launch probe.
