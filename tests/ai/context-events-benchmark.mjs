@@ -1,5 +1,5 @@
-// Run from the repository root with a base revision, e.g.
-// node tests/ai/context-events-benchmark.mjs origin/main
+// Run from the repository root with the parent of the optimization as the
+// baseline. Pass another pre-optimization Git revision to override it.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { event, storageBus } from './storage-bus.mjs';
 import { installContextBackground } from '../../features/ai/extension/context-background.js';
 
-const base = process.argv[2] || 'origin/main';
+const base = process.argv[2] || 'b2399026c60591b11538cbbfe1084fc0135dc987';
 const pairs = 100, rounds = 41;
 const tabs = Array.from({ length: 12 }, (_, id) =>
   ({ id, windowId: id, active: true, incognito: false, url: `https://docs.example.org/guide/${id}?page=2` }));

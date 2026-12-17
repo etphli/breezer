@@ -54,8 +54,11 @@
   }
   // A pending scan is kept, so continuous page mutations cannot starve translation.
   const mutationDelay = 200;
+  let scheduledDelay;
   function schedule(delay) {
-    if (active && !busy && !timer) timer = setTimeout(() => { timer = null; scan(); }, delay);
+    if (!active || busy || timer) return;
+    scheduledDelay = delay;
+    timer = setTimeout(() => { timer = null; scan(); }, delay);
   }
   function scan() {
     if (!active || busy || checkNavigation()) return;
@@ -153,9 +156,9 @@
   function observe() {
     if (!dynamic || !active) return;
     observer ||= new MutationObserver(() => {
-      // Replace a pending continuation once. With the cursor cleared, later
+      // Replace an immediate first scan or continuation once. Further
       // mutations keep the same deadline even on a continuously changing page.
-      if (walker && timer) { clearTimeout(timer); timer = null; }
+      if (timer && scheduledDelay === 0) { clearTimeout(timer); timer = null; }
       walker = null;
       schedule(mutationDelay);
     });
