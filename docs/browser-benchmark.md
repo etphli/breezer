@@ -272,6 +272,33 @@ For a slow navigation, retain the observation and compare host elapsed time with
 
 For the next comparison, prepare a new directory, verify the candidate bundle and wait for an idle build queue, then run the chosen six-round command with identical settings for every app. Preserve every failed attempt, all slow observations, fixture and executable hashes, and the complete raw report. A failed attempt remains failed even if completed pairs are described separately. Any later activation, timeout, server, tracing, or endpoint change starts a labelled protocol revision and requires every product to be rerun identically.
 
+## Check early navigation in a Breezer window
+
+Run this separate diagnostic on macOS with a graphical session. It opens four
+disposable profiles, relaunches each once and deletes only those profiles.
+
+```sh
+npm ci --prefix tests/ai
+node tests/ai/startup-navigation-native.mjs "$HOME/Applications/Breezer.app/Contents/MacOS/Breezer"
+```
+
+Playwright waits for the initial tab to load. The check then opens a second tab
+and tries 24 loopback pages, waiting 75 ms before each navigation. It can miss
+blocker initialization if the initial tab loads slowly. The output includes
+launch time to context readiness (`contextReadyMs`) to make this limit visible.
+The check fails on an abort, a missing or extra main-frame commit, an unexpected
+URL or a missing blocker background page. Each output line records the launch,
+user agent and samples. Compare elapsed time since the context opened (`atMs`),
+navigation duration (`gotoMs`) and time from navigation start to the request
+(`requestStartMs`). On failure, stderr includes completed samples, observed
+commits and the last URL requested in that context.
+
+Keep the browser windowed. In Breezer 1.4.0, the default Playwright
+`HeadlessChrome` token misses the blocker's Chromium first-install restart.
+During list loading, the blocker can then reload a tab with unprocessed requests
+while its next navigation is pending. That abort alone does not establish a
+windowed regression. Keep these observations separate from scored runs.
+
 ## Flags and evidence
 
 Both apps receive exactly these flags, followed by the same fixture URL:
