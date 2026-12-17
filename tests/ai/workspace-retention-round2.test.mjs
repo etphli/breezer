@@ -7,7 +7,7 @@ const source = await readFile(sourcePath, 'utf8');
 const start = source.indexOf('  const previous = state.tabs.get(tabId);', source.indexOf('function onUpdated'));
 const end = source.indexOf('  if (change.url', start);
 assert.ok(start > 0 && end > start);
-const baseline = source.slice(0, start) + `  const row = null; const unchanged = onlyTabFieldsChanged(state.tabs.get(tabId), change, tab, ['autoDiscardable']);\n  state.tabs.set(tabId, tab);\n` + source.slice(end);
+const baseline = source.slice(0, start) + `  const row = null, offscreen = false; const unchanged = onlyTabFieldsChanged(state.tabs.get(tabId), change, tab, ['autoDiscardable']);\n  state.tabs.set(tabId, tab);\n` + source.slice(end);
 const candidate = process.env.SIDEBAR_RETENTION_NEGATIVE_CONTROL ? baseline : source;
 
 async function fixture(code) {

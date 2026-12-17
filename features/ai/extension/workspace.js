@@ -2483,12 +2483,17 @@ function onUpdated(tabId, change, tab) {
   const unchanged = onlyTabFieldsChanged(previous, change, tab, ['autoDiscardable']);
   // Ordinary Today presentation changes cannot alter membership or ordering.
   // Saved rows and any pending full draw still take the complete model path.
-  const row = !unchanged && (!frame || pendingRows)
+  const presentation = !unchanged && (!frame || pendingRows)
     && !(typeof api.breezerPrivate?.setPeekSources === 'function' && state.peekKey === null)
     && Object.keys(change).some(key => key !== 'autoDiscardable')
-    && onlyTabFieldsChanged(previous, change, tab, TODAY_ROW_FIELDS)
-    ? todayRow(previous)
-    : null;
+    && onlyTabFieldsChanged(previous, change, tab, TODAY_ROW_FIELDS);
+  const row = presentation ? todayRow(previous) : null;
+  // An ordinary tab in another space contributes only to its tab count.
+  // Keep its latest snapshot and URL for reveal without touching this tree.
+  const offscreen = presentation && !row && state.drawn && !queryDrawDirty
+    && state.model?.space.id === state.activeSpaceId
+    && state.records[tabId]?.s && !state.records[tabId].e
+    && spaceOfTab(state.store, state.records, tabId) !== state.activeSpaceId;
   if (unchanged || row) {
     // The rendered model still refers to previous. Keep one snapshot per tab
     // while preserving every field and its exact presence in the snapshot.
@@ -2506,6 +2511,7 @@ function onUpdated(tabId, change, tab) {
     setRecord(tabId, { s: found?.space?.id ?? state.activeSpaceId, e: '' });
   }
   if (change.pinned !== undefined) scheduleRefresh();
+  if (offscreen) return;
   if (row) render(tabId);
   else if (!unchanged) render();
 }
