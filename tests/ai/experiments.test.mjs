@@ -150,6 +150,32 @@ test('recent chats come from open windows only, current window first, at most th
   assert.equal(handoffKey(12), 'breezer-handoff-12');
 });
 
+test('recent chat titles and previews match full normalization before UTF-16 slicing', () => {
+  const expected = (text, limit) => text.replace(/\s+/g, ' ').trim().slice(0, limit);
+  function check(text) {
+    const saved = { 'breezer-conversation-1': [{ role: 'user', text }, { role: 'assistant', text }] };
+    const [chat] = pickRecentChats(saved, [{ id: 1 }], 1);
+    assert.equal(chat.title, expected(text, 90));
+    assert.equal(chat.preview, expected(text, 140));
+  }
+
+  for (const limit of [90, 140]) {
+    const prefix = 'a'.repeat(limit - 1);
+    check(prefix + '\t\n'.repeat(500) + 'b');
+    check(prefix + '\t\n'.repeat(500));
+    check(prefix + '😀'.repeat(500));
+  }
+  check('x'.repeat(32000));
+  check('\uFEFF\u3000'.repeat(500) + 'first\n\tsecond');
+
+  let seed = 42;
+  const random = n => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) % n);
+  const parts = ['abc', '中', '😀', 'e\u0301', '\ud800', '\udc00', '\u200b', ' ', '\r\n', '\t', '\u00a0', '\u2028', '\uFEFF'];
+  for (let i = 0; i < 1000; i++) {
+    check(Array.from({ length: random(600) }, () => parts[random(parts.length)]).join('') + 'x');
+  }
+});
+
 test('glass is solid in fullscreen, with reduced transparency, or when off', () => {
   assert.equal(glassMode({ enabled: true }), 'glass');
   assert.equal(glassMode({ enabled: true, fullscreen: true }), 'solid');
