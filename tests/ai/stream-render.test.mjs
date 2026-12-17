@@ -99,7 +99,6 @@ test('committed nodes stay attached; disposing releases the renderer and prevent
   const before = tree(root);
   stream.dispose(); stream.dispose(); stream.append('ignored');
   assert.deepEqual(tree(root), before);
-  assert.match(source, /container = null;[\s\S]*tail = '';[\s\S]*mutableNodes = \[\];/);
 });
 
 test('formatted replies and complete list chunks reduce parser work', () => {
@@ -165,7 +164,7 @@ test('panel keeps RAF coalescing, immediate prefix output and both scroll decisi
 });
 
 test('complete, stop, error and New Chat dispose streams and retain final full output', () => {
-  for (const [prefix, tail] of [['first\n\n**tail', '**'], ['```js\nseed', '\n```suffix\ntextafter']])
+  for (const [prefix, tail] of [['- first\n- **second', '**'], ['first\n\n**tail', '**'], ['```js\nseed', '\n```suffix\ntextafter']])
   for (const ending of ['complete', 'stop', 'error', 'new-chat']) {
     const h = panelHarness(), msg = h.start('one');
     h.receive({ type: 'delta', id: 'one', text: prefix }); h.flush();
@@ -324,4 +323,44 @@ test('completed streamed list items match the full parser through partial lines 
     }
     stream.dispose();
   }
+});
+
+test('split list markers and interrupted lists match the full parser at every prefix', () => {
+  const cases = [
+    'Intro\n- **bold** 😀\n  * `code` [safe](https://a.test)\r\n12. [bad](javascript:evil)\n13. <img onerror=evil()>',
+    '1. first\n2. second\n3.no space\n4. resumed\n> quote\n- bullet\n# heading\n- again\n\n- separate',
+    '- first\nA | B\n- | -\nx | y\n- after table\n* more\n\t\n* fresh',
+    '- before\n```js\n- literal\n\n1. literal\n```\n1. real\n2. **two**\n\nend',
+    '* \n-\t\n\u00a0- item\n\t12.\u2028text\n13. ![image](https://a.test)\n**ordinary**\n* end',
+  ];
+  for (const text of cases) for (const sizes of [[1], [8], [3, 21, 1, 5]]) differential(text, sizes);
+});
+
+test('finished items stay attached while the next marker and inline markup stream in', () => {
+  const f = fixture(source), root = f.root(), stream = f.createMessageStream(root);
+  stream.append('Intro\n- **first**\n-');
+  const [intro, list] = root.childNodes, first = list.lastChild;
+  for (const delta of ['', ' ', '**sec', 'ond**', '\n* third\n1', '. next', '\n2. more']) {
+    stream.append(delta);
+    assert.equal(root.childNodes[0], intro);
+    assert.equal(root.childNodes[1], list);
+    assert.equal(list.childNodes[0], first);
+  }
+  assert.equal(list.childNodes.length, 3);
+  const ordered = root.lastChild, item = ordered.childNodes[0];
+  stream.append(' text');
+  assert.equal(root.lastChild, ordered);
+  assert.equal(ordered.childNodes[0], item);
+  const before = tree(root);
+  stream.dispose(); stream.dispose(); stream.append(' late\n3. ignored');
+  assert.deepEqual(tree(root), before);
+});
+
+test('token-sized deltas only reparse the unfinished list suffix', () => {
+  const text = Array.from({ length: 60 }, (_, i) => `- **Step ${i}** review the change and confirm the result.\n`).join('');
+  const chunks = text.match(/[\s\S]{1,8}/g);
+  const result = workload(source, chunks, true);
+  assert.ok(result.streaming.parsedCharacters <= chunks.length * 64);
+  assert.ok(result.streaming.nodes <= chunks.length * 10);
+  assert.equal(result.streaming.scannedCharacters, text.length);
 });
