@@ -295,6 +295,20 @@ test('long eligible whitespace and whitespace prefixes retain exact output', () 
   assert.equal(result.counts.visited, 5, 'nextNode still advances once after the character cap');
 });
 
+test('a long log stops normalizing once the prefix fills the snapshot', () => {
+  const log = 'Build finished in 0.22 seconds.\n'.repeat(32000);
+  const result = compare(root => text(log, root));
+  assert.equal(result.snapshot.text, log.replace(/\s+/g, ' ').trim().slice(0, 18000));
+  assert.ok(result.counts.normalizations.reduce((sum, size) => sum + size, 0) <= 36000);
+});
+
+test('a whitespace-heavy prefix still includes later words when space remains', () => {
+  for (const prefix of [' '.repeat(50000), 'a'.repeat(17998) + '\u00a0'.repeat(40000)]) {
+    const result = compare(root => text(prefix + 'end', root));
+    assert.equal(result.snapshot.text, (prefix + 'end').replace(/\s+/g, ' ').trim().slice(0, 18000));
+  }
+});
+
 test('18000-character cap, join spaces and normalization lengths are unchanged', () => {
   for (const values of [
     ['x'.repeat(18000), 'UNREACHED'],
