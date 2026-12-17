@@ -1,4 +1,5 @@
 // Usage: node tests/ai/offline-retry-native.mjs /path/to/Breezer.app /path/to/evidence
+import { playFieldGuide } from './offline-game.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -49,9 +50,12 @@ try {
     assert.deepEqual(hits(path), []);
   }
 
+  await page.emulateMedia({ colorScheme: 'light' });
   await failOffline('/retry?test=offline');
   assert.equal(await retry.isVisible(), true);
   await page.screenshot({ path: join(evidence, 'offline-retry.png') });
+  await playFieldGuide(page);
+  await page.screenshot({ path: join(evidence, 'offline-replay-dark.png'), fullPage: true });
   await context.setOffline(false);
   assert.deepEqual(hits('/retry?test=offline'), []);
   await retry.click();
@@ -105,6 +109,7 @@ try {
     assert.match((await failed).failure().errorText, /ERR_INTERNET_DISCONNECTED/);
     await offlineError.waitFor();
     assert.equal(await retry.count(), 0);
+    assert.equal(await page.locator('#field-guide').count(), 0);
     await context.setOffline(false);
   }
   assert.deepEqual(requests.filter(([, path]) => new URL(path, url('/')).pathname === '/submitted'), []);

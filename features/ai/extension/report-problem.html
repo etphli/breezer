@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; media-src blob:; form-action 'none'; object-src 'none'">
+  <title>Report a Problem · Breezer</title>
+  <link rel="stylesheet" href="report-problem.css">
+  <script type="module" src="report-problem.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="icon128.png" width="46" height="46" alt="Breezer">
+      <div>
+        <h1>Report a Problem</h1>
+        <p>Prepare a report on this device. Nothing is sent to Breezer.</p>
+      </div>
+    </header>
+    <div class="sheet">
+      <section aria-label="Report details">
+        <label for="category">Report type</label>
+        <select id="category">
+          <option>Issue</option>
+          <option>Performance problem</option>
+          <option>Idea</option>
+        </select>
+        <label for="description">Description</label>
+        <textarea id="description" rows="6" maxlength="8000" autocomplete="off" spellcheck="false"
+          placeholder="What happened? What did you expect?" aria-describedby="warning"></textarea>
+        <p id="warning">Leave out passwords, private links and personal details.</p>
+        <label><input id="include" type="checkbox" autocomplete="off" disabled> Include diagnostics once</label>
+        <p>Take one snapshot of the build, platform, window and keyboard focus, tab counts and memory. Diagnostics exclude keystrokes, page content, titles and addresses.</p>
+        <div id="timing" hidden>
+          <button id="measure" aria-describedby="timingHint">Measure responsiveness</button>
+          <p id="timingHint">Check timer delays on this report page for 2 seconds and include the summary in your report. Switching tabs discards the result.</p>
+          <output id="timingStatus" role="status"></output>
+        </div>
+        <label><input id="block" type="checkbox" autocomplete="off" disabled> Block diagnostics for all reports</label>
+        <p id="privacy">This also disables recording and removes any snapshot, measurement or clip.</p>
+        <div class="actions">
+          <button id="save" disabled>Save draft</button>
+          <button id="clear">Clear report and draft</button>
+        </div>
+        <p id="retention">Only the type and description are saved locally. Drafts expire after seven days and are removed when this page next opens.</p>
+      </section>
+      <section aria-labelledby="heading">
+        <h2 id="heading">Report preview</h2>
+        <pre id="preview" tabindex="0" aria-labelledby="heading"></pre>
+        <div class="actions">
+          <button id="copy" disabled>Copy report</button>
+          <button id="export" disabled>Export .txt</button>
+        </div>
+        <output id="status" role="status"></output>
+        <div class="recorder">
+          <h2>Screen recording</h2>
+          <p id="captureHint">Choose what to share for up to 30 seconds without audio. Visible details won’t be redacted. Keep this tab visible or the recording will be discarded.</p>
+          <div class="actions">
+            <button id="record" aria-describedby="captureHint" disabled>Choose screen to record</button>
+            <button id="stop" hidden>Stop recording</button>
+            <span id="remaining" role="timer" hidden></span>
+            <button id="play" hidden>Preview clip</button>
+            <button id="download" hidden>Download .webm</button>
+            <button id="discard" hidden>Discard</button>
+          </div>
+          <output id="captureStatus" role="status"></output>
+          <video id="clip" aria-label="Recording preview" controls muted playsinline hidden></video>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

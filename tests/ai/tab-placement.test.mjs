@@ -1,0 +1,128 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createTabPlacement } from '../../features/ai/extension/tab-placement.js';
+import { normalizeStore, setPrefs, tabPreference } from '../../features/ai/extension/workspace-store.js';
+
+function fixture(prefs = {}) {
+  const store = normalizeStore({ version: 1 });
+  setPrefs(store, prefs);
+  const today = [1, 2, 3, 4].map(id => ({ id, windowId: 7, index: id - 1, active: id === 2 }));
+  const state = { store, tabs: new Map(today.map(tab => [tab.id, tab])), activeSpaceId: 'work', model: { pinned: [], today } };
+  const calls = [];
+  const tabs = {
+    async group(options) { calls.push(['group', options]); },
+    async move(id, options) { calls.push(['move', id, options]); },
+  };
+  const placement = createTabPlacement({
+    state, tabs, activeTab: () => today[1], activate: id => calls.push(['activate', id]),
+    async createTab({ index }) {
+      calls.push(['create', index]);
+      const tab = { id: 5, index: index ?? today.length, windowId: 7 };
+      state.tabs.set(tab.id, tab);
+      return tab;
+    },
+  });
+  return { state, today, calls, placement, tabs };
+}
+
+test('below current and recent survive normalization without changing synced position', () => {
+  const store = normalizeStore({ version: 1, prefs: { newTabPosition: 'top', closeButton: 'always' } });
+  setPrefs(store, { newTabPosition: 'below', closeSuccessor: 'recent' });
+  const saved = normalizeStore(structuredClone(store));
+  assert.equal(saved.prefs.newTabPosition, 'top');
+  assert.equal(tabPreference(saved.prefs, 'newTabPosition'), 'below');
+  assert.equal(tabPreference(saved.prefs, 'closeSuccessor'), 'recent');
+  setPrefs(saved, { newTabPosition: 'bottom', closeSuccessor: 'adjacent' });
+  assert.equal(tabPreference(saved.prefs, 'closeSuccessor'), 'adjacent');
+  assert.equal(tabPreference(saved.prefs, 'newTabPosition'), 'bottom');
+  assert.equal(saved.prefs.closeButton, 'always');
+  assert.throws(() => setPrefs(saved, { closeSuccessor: 'other' }));
+  assert.throws(() => setPrefs(saved, { newTabPosition: 'other' }));
+});
+
+test('ordinary top and bottom creation stay single-call operations', async () => {
+  for (const [newTabPosition, index] of [['top', 0], ['bottom', undefined]]) {
+    const { calls, placement } = fixture({ newTabPosition });
+    await placement.newTab();
+    assert.deepEqual(calls, [['create', index]]);
+  }
+});
+
+test('below joins the source group, corrects group append and prefers a surviving visible opener', async () => {
+  const { today, placement, calls } = fixture({ newTabPosition: 'below', closeSuccessor: 'recent' });
+  today[1].groupId = 0;
+  const child = await placement.newTab();
+  assert.deepEqual(calls, [['create', 2], ['group', { groupId: 0, tabIds: [5] }], ['move', 5, { index: 2 }]]);
+  placement.activated(4);
+  const visible = [...today, child];
+  assert.equal(placement.successor(visible, child, [5]).id, 2);
+  assert.equal(placement.successor(visible, child, [5, 2]).id, 4);
+  assert.equal(placement.successor([today[0], child], child, [5]).id, 1);
+});
+
+test('native links and blank tabs move below their source, leaving unrelated tabs alone', () => {
+  const { calls, placement } = fixture({ newTabPosition: 'below' });
+  const tab = { id: 5, windowId: 7, index: 4, url: 'https://example.com/' };
+  placement.created(tab);
+  placement.created({ ...tab, openerTabId: 42 });
+  placement.created({ ...tab, pinned: true, openerTabId: 1 });
+  placement.created({ ...tab, windowId: 8, openerTabId: 1 });
+  placement.created({ ...tab, openerTabId: 1 });
+  placement.created({ ...tab, id: 6, active: true, pendingUrl: 'chrome://newtab/' });
+  assert.deepEqual(calls, [['move', 5, { index: 1 }], ['move', 6, { index: 2 }]]);
+});
+
+test('a disappeared group never causes a duplicate creation', async () => {
+  const { today, placement, calls, tabs } = fixture({ newTabPosition: 'below' });
+  today[1].groupId = 9;
+  tabs.group = async () => { throw new Error('gone'); };
+  assert.equal((await placement.newTab()).id, 5);
+  assert.deepEqual(calls, [['create', 2]]);
+});
+
+test('adjacency skips a batch and recency uses live activations before cold timestamps', () => {
+  const { today, placement, state } = fixture();
+  assert.equal(placement.successor(today, today[1], [2, 3]).id, 4);
+  assert.equal(placement.successor(today, today[1], [2, 3, 4]).id, 1);
+  setPrefs(state.store, { closeSuccessor: 'recent' });
+  today[0].lastAccessed = 999;
+  assert.equal(placement.successor(today, today[1], [2]).id, 1);
+  placement.activated(2, today[3]);
+  assert.equal(placement.successor(today, today[1], [2]).id, 4);
+  state.tabs.delete(4);
+  assert.equal(placement.successor(today, today[1], [2]).id, 1);
+});
+
+test('native close corrects focus once and ignores window teardown', () => {
+  const { placement, calls, state } = fixture({ closeSuccessor: 'recent' });
+  placement.activated(4);
+  placement.removed(2, { isWindowClosing: true });
+  assert.equal(state.closeFallback, undefined);
+  placement.removed(2, { isWindowClosing: false });
+  placement.activated(3, null, 'work');
+  placement.activated(1, null, 'work');
+  assert.deepEqual(calls, [['activate', 4]]);
+});
+
+test('settings radios show the saved placement and keyboard-select the next choice', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { createDom, userKey } = await import('./settings-dom.mjs');
+  const { wireRadioGroup, setRadioValue } = await import('../../features/ai/extension/settings-controls.js');
+  const { document } = createDom(readFileSync(new URL('../../features/ai/extension/preferences.html', import.meta.url), 'utf8'));
+  const { state: { store } } = fixture();
+  for (const [key, from, to] of [['newTabPosition', 'bottom', 'below'], ['closeSuccessor', 'adjacent', 'recent']]) {
+    const group = document.querySelector(`[data-pref="${key}"]`);
+    const draw = () => setRadioValue(group, tabPreference(store.prefs, key));
+    wireRadioGroup(group, value => {
+      setPrefs(store, { [key]: value });
+      draw();
+    });
+    draw();
+    const selected = group.querySelector(`[data-value="${from}"]`);
+    assert.equal(selected.getAttribute('aria-checked'), 'true');
+    selected.focus();
+    userKey(document, 'ArrowRight');
+    assert.equal(tabPreference(store.prefs, key), to);
+    assert.equal(group.querySelector(`[data-value="${to}"]`).getAttribute('aria-checked'), 'true');
+  }
+});

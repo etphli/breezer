@@ -576,6 +576,18 @@ void ApplyAppearance(Profile* profile,
   }
 }
 
+int FindTabIndex(TabStripModel* strip, int tab_id) {
+  if (tab_id < 0) {
+    return TabStripModel::kNoTab;
+  }
+  for (int index = 0; index < strip->count(); ++index) {
+    if (ExtensionTabUtil::GetTabId(strip->GetWebContentsAt(index)) == tab_id) {
+      return index;
+    }
+  }
+  return TabStripModel::kNoTab;
+}
+
 void PairTabs(base::WeakPtr<BrowserWindowInterface> browser,
               base::WeakPtr<tabs::TabInterface> active,
               base::WeakPtr<tabs::TabInterface> partner) {
@@ -680,6 +692,33 @@ BrowserWindowInterface* BreezerPrivateFunction::GetCallerBrowser() const {
     return nullptr;
   }
   return browser;
+}
+
+BrowserWindowInterface* BreezerPrivateFunction::GetCommandBrowser() {
+  if (!user_gesture()) {
+    return nullptr;
+  }
+  BrowserWindowInterface* const browser = GetCallerBrowser();
+  content::RenderFrameHost* const frame = render_frame_host();
+  if (!browser || browser->IsDeleteScheduled() ||
+      browser->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
+      !frame || !frame->IsInPrimaryMainFrame()) {
+    return nullptr;
+  }
+  const GURL& url = frame->GetLastCommittedURL();
+  TabStripModel* const strip = browser->GetTabStripModel();
+  if (source_url().GetPath() != url.GetPath()) {
+    return nullptr;
+  }
+  if (url.GetPath() == kWorkspacePath && url.ref().starts_with("/sidebar?w=") &&
+      strip->GetIndexOfWebContents(GetSenderWebContents()) == TabStripModel::kNoTab) {
+    return browser;
+  }
+  content::WebContents* const active = strip->GetActiveWebContents();
+  return url.GetPath() == "/newtab.html" && active &&
+                 active->GetPrimaryMainFrame() == frame
+             ? browser
+             : nullptr;
 }
 
 ExtensionFunction::ResponseAction
@@ -920,18 +959,79 @@ BreezerPrivateSetPeekSourcesFunction::RunFunction() {
 }
 
 ExtensionFunction::ResponseAction
-BreezerPrivateToggleSplitViewFunction::RunFunction() {
-  if (!user_gesture() || source_url().GetPath() != kWorkspacePath) {
-    return RespondNow(Error("Open split view from the Breezer sidebar."));
+BreezerPrivateCreateSplitViewFunction::RunFunction() {
+  EXTENSION_FUNCTION_VALIDATE(args().size() == 2 && args()[0].is_int() &&
+                              args()[1].is_int());
+  BrowserWindowInterface* const browser = GetCommandBrowser();
+  if (!browser || !ExtensionTabUtil::IsTabStripEditable(*GetProfile())) {
+    return RespondNow(Error("Split view is unavailable in this window."));
   }
+
+  // Saved splits create two fresh ordinary tabs. Never change an existing
+  // group, pin or split, even if focus moved while those tabs were opening.
+  auto* const strip = browser->GetTabStripModel();
+  const int active = strip->active_index();
+  const int partner = FindTabIndex(strip, args()[1].GetInt());
+  if (!strip->ContainsIndex(active) || !strip->ContainsIndex(partner) ||
+      active == partner || args()[0].GetInt() < 0 ||
+      !strip->GetTabAtIndex(active)->IsActivated() ||
+      ExtensionTabUtil::GetTabId(strip->GetWebContentsAt(active)) !=
+          args()[0].GetInt() ||
+      strip->GetSplitForTab(active) || strip->GetSplitForTab(partner) ||
+      strip->GetTabGroupForTab(active) || strip->GetTabGroupForTab(partner) ||
+      strip->IsTabPinned(active) || strip->IsTabPinned(partner)) {
+    return RespondNow(Error("The tabs changed before the split could open."));
+  }
+  PairTabs(browser->GetWeakPtr(), strip->GetTabAtIndex(active)->GetWeakPtr(),
+           strip->GetTabAtIndex(partner)->GetWeakPtr());
+  return RespondNow(NoArguments());
+}
+
+ExtensionFunction::ResponseAction
+BreezerPrivateEditSplitViewFunction::RunFunction() {
+  EXTENSION_FUNCTION_VALIDATE(args().size() == 3 && args()[0].is_int() &&
+                              args()[1].is_int() && args()[2].is_string());
+  BrowserWindowInterface* const browser = GetCommandBrowser();
+  if (!browser || !ExtensionTabUtil::IsTabStripEditable(*GetProfile())) {
+    return RespondNow(Error("Split view is unavailable in this window."));
+  }
+  auto* const strip = browser->GetTabStripModel();
+  const int first = FindTabIndex(strip, args()[0].GetInt());
+  const int second = FindTabIndex(strip, args()[1].GetInt());
+  if (first == second || !strip->ContainsIndex(first) ||
+      !strip->ContainsIndex(second)) {
+    return RespondNow(Error("The tab closed or moved to another window."));
+  }
+  const auto split = strip->GetSplitForTab(first);
+  if (!split || strip->GetSplitForTab(second) != split) {
+    return RespondNow(Error("The split changed. Reopen the tab menu."));
+  }
+
+  const std::string& action = args()[2].GetString();
+  if (action == "swap") {
+    strip->ReverseTabsInSplit(*split);
+  } else if (action == "equalize") {
+    strip->UpdateSplitRatio(*split, 0.5);
+  } else if (action == "stack") {
+    strip->UpdateSplitLayout(*split, split_tabs::SplitTabLayout::kStacked);
+  } else if (action == "sideBySide") {
+    strip->UpdateSplitLayout(*split, split_tabs::SplitTabLayout::kSideBySide);
+  } else if (action == "exit") {
+    strip->RemoveSplit(*split);
+  } else {
+    return RespondNow(Error("Unknown split action."));
+  }
+  return RespondNow(NoArguments());
+}
+
+ExtensionFunction::ResponseAction
+BreezerPrivateToggleSplitViewFunction::RunFunction() {
   if (args().size() != 1 || !args()[0].is_int() || args()[0].GetInt() < 0) {
     return RespondNow(Error("A live tab ID is required."));
   }
 
-  BrowserWindowInterface* const browser = GetCallerBrowser();
-  if (!browser || browser->IsDeleteScheduled() ||
-      browser->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
-      !ExtensionTabUtil::IsTabStripEditable(*GetProfile())) {
+  BrowserWindowInterface* const browser = GetCommandBrowser();
+  if (!browser || !ExtensionTabUtil::IsTabStripEditable(*GetProfile())) {
     return RespondNow(Error("Split view is unavailable in this window."));
   }
   TabStripModel* const tab_strip = browser->GetTabStripModel();
@@ -944,12 +1044,7 @@ BreezerPrivateToggleSplitViewFunction::RunFunction() {
   const int active_index = tab_strip->active_index();
   int index = active_index;
   if (ExtensionTabUtil::GetTabId(active->GetContents()) != tab_id) {
-    for (index = 0; index < tab_strip->count(); ++index) {
-      if (ExtensionTabUtil::GetTabId(tab_strip->GetWebContentsAt(index)) ==
-          tab_id) {
-        break;
-      }
-    }
+    index = FindTabIndex(tab_strip, tab_id);
     if (!tab_strip->ContainsIndex(index)) {
       return RespondNow(Error("The tab closed or moved to another window."));
     }

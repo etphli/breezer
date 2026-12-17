@@ -1,0 +1,102 @@
+.favorite-folders {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding: 2px 8px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  font-size: var(--fs-small);
+  color: var(--muted);
+}
+.favorite-folders button, .favorite-folder-dialog button, .favorite-folder-dialog label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 7px;
+  border-radius: var(--radius-row);
+  white-space: nowrap;
+}
+.favorite-folders button { flex: none; max-width: 80%; }
+.favorite-folder-tile, .favorite-folder-dialog .primary { background: var(--raised); color: var(--ink); }
+.favorite-folder-tile::before, .favorites .tile.drop-into .favicon {
+  content: "";
+  flex: none;
+  width: 14px;
+  height: 11px;
+  background: var(--accent);
+  border-radius: 2px;
+  clip-path: polygon(0 0, 38% 0, 52% 20%, 100% 20%, 100% 100%, 0 100%);
+}
+.favorites .tile.drop-into {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.favorites .tile.drop-into .favicon {
+  width: 20px;
+  height: 16px;
+  margin-block: 2px;
+  color: transparent;
+}
+.favorites .tile.drop-into .favicon img { visibility: hidden; }
+.favorite-folder-tile.active { box-shadow: inset 0 -2px var(--accent); }
+.favorite-folder-tile small { color: var(--muted); font-size: inherit; }
+.favorite-folders span, .favorite-folder-dialog span, .favorite-folder-dialog h2, .favorite-folder-list button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.favorite-folders button:hover, .favorite-folder-dialog :is(button, label):hover { background: var(--hover); }
+.favorite-folders :focus-visible, .favorite-folder-dialog :focus-visible { outline-offset: -2px; }
+.favorite-folder-dialog {
+  width: min(320px, 94vw);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-card);
+  color: var(--ink);
+  background: var(--canvas);
+  font-size: max(13px, var(--fs-small));
+  box-shadow: 0 6px 22px var(--shade-far);
+}
+.favorite-folder-dialog::backdrop { background: rgb(0 0 0 / 24%); }
+.favorite-folder-dialog form {
+  display: flex;
+  flex-direction: column;
+  max-height: 90dvh;
+  gap: 6px;
+  padding: 10px;
+}
+.favorite-folder-dialog :is(header, footer) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.favorite-folder-dialog header { flex-wrap: nowrap; }
+.favorite-folder-dialog h2 { font-size: var(--fs); margin: 0; }
+.favorite-folder-dialog p { margin: 0; color: var(--muted); font-size: var(--fs-small); }
+.favorite-folder-dialog form > input {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--raised);
+  border-radius: var(--radius-row);
+  padding: 6px;
+}
+.favorite-folder-dialog input { accent-color: var(--accent); }
+.favorite-folder-dialog .favorite-folder-drag {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  white-space: normal;
+  font-size: var(--fs-small);
+  flex: none;
+}
+.favorite-folder-dialog button:disabled { opacity: .5; }
+.favorite-folder-list { overflow-y: auto; scrollbar-width: thin; }
+.favorite-folder-list button { display: block; width: 100%; text-align: left; }
+@container sidebar (max-width: 145px) {
+  .favorite-folders { flex-direction: column; max-height: 16dvh; padding-inline: 4px; }
+  .favorite-folders button { justify-content: center; max-width: 100%; }
+  .favorite-folder-tile small { display: none; }
+}

@@ -2,6 +2,8 @@ import { pageContext } from './page-context.js';
 
 export const isWebURL = value => { try { return ['http:', 'https:'].includes(new URL(value).protocol); } catch { return false; } };
 export const CONTROL_WORLD = 'breezer-ai';
+export const CONTROL_ENABLED_KEY = 'breezerBrowserControlEnabled';
+export const CONTROL_DISABLED = 'Browser control is disabled for this profile.';
 export const STOP_BINDING = '__breezerAIStop';
 const pageOperations = new Set(['snapshot', 'bind-editor', 'editor-focus', 'resolve', 'resolve-point', 'pointer', 'check-focus', 'select-content', 'control-check', 'overlay-start', 'overlay-stop', 'screenshot-mask', 'screenshot-mask-stop', 'screenshot-mask-check', 'scroll-point']);
 const keyCodes = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, PageUp: 33, PageDown: 34 };
@@ -54,19 +56,23 @@ export class BrowserTools {
     if (tab?.id !== undefined && isWebURL(tab.url)) this.grants.set(tab.id, new URL(tab.url).origin);
   }
 
-  async verifyGrant(tab) {
+  async probeGrant(tab) {
     if (!tab || !isWebURL(tab.url)) return false;
     try {
       // Native Cmd+K grants activeTab without dispatching an extension command.
       const result = await this.api.scripting.executeScript({ target: { tabId: tab.id }, world: 'ISOLATED', func: () => location.origin });
-      if (result[0]?.result !== new URL(tab.url).origin) { this.grants.delete(tab.id); return false; }
-      this.authorize(tab);
-      return true;
-    } catch { this.grants.delete(tab.id); return false; }
+      return result[0]?.result === new URL(tab.url).origin;
+    } catch { return false; }
   }
 
-  async current(windowId) {
+  async current(windowId, selection) {
     const [tab] = await this.api.tabs.query({ active: true, ...(windowId === undefined ? { currentWindow: true } : { windowId }) });
+    // The first capture uses only the page selected for this Send. It must
+    // neither publish a grant nor fall back to a grant for another page.
+    if (selection) {
+      if (tab?.id !== selection.id || tab.url !== selection.url) throw new Error('The page changed during capture. Send again from the page you want to share.');
+      return tab;
+    }
     if (!tab || !isWebURL(tab.url) || this.grants.get(tab.id) !== new URL(tab.url).origin) throw new Error('Open Breezer AI with Cmd+K or its toolbar button on this web page to allow page access.');
     return tab;
   }
@@ -75,11 +81,27 @@ export class BrowserTools {
     if (session.stopped || this.session !== session) throw new Error('Browser control stopped.');
   }
 
+  async requireControl(session) {
+    let reason;
+    try {
+      const settings = await this.api.storage.local.get(CONTROL_ENABLED_KEY);
+      if (settings[CONTROL_ENABLED_KEY] === false) reason = CONTROL_DISABLED;
+    } catch {
+      reason = 'Could not verify browser control settings. Try again.';
+    }
+    if (reason) {
+      if (session) await this.stop(session, reason);
+      throw Object.assign(new Error(reason), { source: 'browser-control' });
+    }
+    if (session) this.assertSession(session);
+  }
+
   async activeTab(session) {
     this.assertSession(session);
     const [tab] = await this.api.tabs.query({ active: true, windowId: session.tab.windowId });
     this.assertSession(session);
-    if (!tab || tab.id !== session.tab.id || !isWebURL(tab.url)) {
+    if (!tab || tab.id !== session.tab.id || !isWebURL(tab.url) ||
+        (session.initialUrl && tab.url !== session.initialUrl)) {
       const error = new Error('The active page changed or is not a web page. Browser control stopped.');
       void this.stop(session, error.message);
       throw error;
@@ -115,6 +137,14 @@ export class BrowserTools {
   async world(session) {
     const { frameTree } = await this.protocol(session, 'Page.getFrameTree');
     const frame = frameTree.frame;
+    // The frame tree can reflect a navigation before tabs.query does.
+    if (session.initialUrl && (frame.url?.split('#')[0] !== session.initialUrl.split('#')[0] ||
+        (session.initialLoader && session.initialLoader !== frame.loaderId))) {
+      const error = new Error('The page changed before capture. Browser control stopped.');
+      void this.stop(session, error.message);
+      throw error;
+    }
+    if (session.initialUrl) session.initialLoader = frame.loaderId;
     if (!isWebURL(frame.url)) {
       const error = new Error('Browser control only works on http or https pages.');
       void this.stop(session, error.message);
@@ -149,10 +179,11 @@ export class BrowserTools {
     return results[0].result;
   }
 
-  async snapshot(tab, session = null, screenshot = true, isActive = () => true, origin) {
+  async snapshot(tab, session = null, screenshot = true, isActive = () => true, origin, selection) {
+    if (session) await this.requireControl(session);
     const assertActive = () => { if (!isActive()) throw new Error('Request stopped.'); };
     const active = async () => {
-      const latest = await (session ? this.check(session) : this.current(tab.windowId));
+      const latest = await (session ? this.check(session) : this.current(tab.windowId, selection));
       // A shared page stays bound to the origin the user chose to share.
       if (origin !== undefined && latest.id === tab.id && (!isWebURL(latest.url) || new URL(latest.url).origin !== origin)) throw new Error('The page changed. Send again from the page you want to share.');
       return latest;
@@ -203,13 +234,17 @@ export class BrowserTools {
     return context;
   }
 
-  async start(id, tab, isActive = () => true, onCreated = () => {}) {
+  async start(id, tab, isActive = () => true, onCreated = () => {}, selection) {
     await this.stop();
     await this.lastCleanup;
     if (this.pendingAttachment || this.pendingDetachment) throw new Error('The previous browser control connection is still stopping. Try again.');
-    const initialTab = await this.current(tab.windowId);
+    const initialTab = await this.current(tab.windowId, selection);
+    await this.requireControl();
     if (!isActive() || initialTab.id !== tab.id) throw new Error('Browser control stopped.');
     const session = { id, tab: { ...initialTab }, stopped: false, attached: false, queue: Promise.resolve(), pending: new Set(), contextIds: new Set(), keys: new Map(), buttons: new Map(), inputAbort: new AbortController() };
+    // Control may navigate only after the selected document has been captured
+    // and validated by the request that opened this session.
+    session.initialUrl = selection?.url;
     this.session = session;
     onCreated(session);
     try {
@@ -442,6 +477,8 @@ export class BrowserTools {
 
   async perform(session, name, args) {
     await this.check(session);
+    // Read after queue and navigation waits, even if onChanged has not arrived.
+    await this.requireControl(session);
     if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Invalid browser tool arguments.');
     if (name === 'browser_snapshot') return this.snapshot(session.tab, session);
     if (name === 'browser_click' || name === 'browser_type') {

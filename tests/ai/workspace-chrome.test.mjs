@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 
-import { sidebarAddress, windowsUpdate } from '../../features/ai/extension/workspace-chrome.js';
+import { downloadSpeed, sidebarAddress, windowsUpdate } from '../../features/ai/extension/workspace-chrome.js';
 import { seed, installFixture } from './workspace-browser-fixture.mjs';
 
 const installer = 'Breezer-Windows-x64-Setup.exe';
@@ -209,6 +209,24 @@ test('sidebar checks once, offers restart after a validated reply, and edits and
   }
 });
 
+test('download throughput uses monotonic elapsed time and resets between transfers', () => {
+  const samples = new Map();
+  const rate = (bytesReceived, now, extra) => downloadSpeed(samples,
+    { id: 5, state: 'in_progress', bytesReceived, ...extra }, now);
+  assert.equal(rate(100, 0), '');
+  assert.equal(rate(200, 200), '');
+  assert.equal(rate(1124, 1000), '1 KB/s');
+  assert.equal(rate(1124, 1050), '1 KB/s');
+  assert.equal(rate(1124 + 2 ** 21, 3000), '1.0 MB/s');
+  assert.equal(rate(10, 4000), '');
+  assert.equal(rate(11, 4500), '2 B/s');
+  assert.equal(rate(11, 5000, { paused: true }), '');
+  assert.equal(rate(11, 7000), '');
+  assert.equal(rate(5000, 14000), '');
+  assert.equal(rate(5000, 15000, { state: 'complete' }), '');
+  assert.equal(samples.size, 0);
+});
+
 test('the downloads footer follows browser state and keeps actions on eligible downloads', { skip }, async () => {
   const server = await startServer();
   let browser;
@@ -229,7 +247,11 @@ test('the downloads footer follows browser state and keeps actions on eligible d
         items.splice(0, items.length, ...rows);
         if (event) listeners.get(event)?.();
       };
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        writeText: async text => fx.calls.push(['copy', text]),
+      } });
       chrome.downloads = {
+        showDefaultFolder: () => fx.calls.push(['folder']),
         search: async ({ state, endedAfter }) => items.filter(item =>
           item.state === state && (!endedAfter || item.endTime > endedAfter)),
         onCreated: event('created'), onChanged: event('changed'), onErased: event('erased'),
@@ -256,10 +278,13 @@ test('the downloads footer follows browser state and keeps actions on eligible d
     await show([privateItem], 'created');
     assert.equal(await trigger.isVisible(), false);
     await show([known, unknown, blocked, privateItem], 'created');
+    assert.equal(await panel.locator('.download-row').count(), 0, 'avoid constructing hidden progress rows');
     await trigger.click();
     const item = filename => panel.locator('.download-row').filter({ hasText: filename });
     const sample = item('sample.txt');
     const streaming = item('unknown.txt');
+    await sample.waitFor();
+    assert.deepEqual(await panel.locator('.download-name').allTextContents(), ['review.txt', 'unknown.txt', 'sample.txt']);
     assert.equal(await item('private.txt').count(), 0);
     assert.equal(await sample.locator('progress').getAttribute('value'), '25');
     assert.equal(await streaming.locator('progress').getAttribute('value'), null);
@@ -267,6 +292,7 @@ test('the downloads footer follows browser state and keeps actions on eligible d
     assert.equal(await item('review.txt').getByRole('button').count(), 0);
     await show([{ ...known, bytesReceived: 512 }, unknown, blocked], null);
     await sample.locator('progress[value="50"]').waitFor();
+    assert.match(await sample.locator('.download-status').innerText(), /B\/s/);
     await sample.getByRole('button', { name: 'Pause' }).click();
     await show([{ ...known, bytesReceived: 512, paused: true, canResume: true },
       { ...unknown, paused: true, canResume: false }]);
@@ -288,6 +314,37 @@ test('the downloads footer follows browser state and keeps actions on eligible d
     const buttonBounds = await trigger.boundingBox();
     assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 230);
     assert.ok(Math.abs(buttonBounds.y - (bounds.y + bounds.height) - 5) <= 1, 'panel opens immediately above the footer');
+    const archive = { ...complete, filename: '/test/Photos.ZIP', url: 'https://example.test/photos.zip' };
+    await show([archive]);
+    const photos = item('Photos.ZIP');
+    await photos.getByRole('button', { name: 'Reveal archive' }).click();
+    await panel.getByRole('button', { name: 'Open downloads folder' }).click();
+    await photos.getByRole('button', { name: 'Copy source URL' }).click();
+    await panel.getByText('Source URL copied').waitFor();
+    await photos.getByRole('button', { name: 'Copy file path' }).click();
+    await panel.getByText('File path copied').waitFor();
+    assert.deepEqual((await page.evaluate(() => fx.calls)).filter(([name]) =>
+      ['show', 'folder', 'copy'].includes(name)).slice(-4),
+      [['show', 1], ['folder'], ['copy', archive.url], ['copy', archive.filename]]);
+    assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
+    for (const url of ['file:///test/private', 'chrome://settings/', 'https://user:pass@example.test/', 'invalid']) {
+      await show([{ ...archive, url }]);
+      assert.equal(await photos.getByRole('button', { name: 'Copy source URL' }).count(), 0);
+    }
+    await page.evaluate(() => {
+      navigator.clipboard.writeText = async () => { throw new Error('Clipboard denied'); };
+    });
+    await photos.getByRole('button', { name: 'Copy file path' }).click();
+    await panel.locator('#sidebar-download-error').waitFor();
+    assert.equal(await panel.locator('.download-copied').textContent(), '');
+    await show([{ ...archive, danger: 'file' }]);
+    assert.equal(await photos.getByRole('button').count(), 0);
+    await page.evaluate(() => {
+      delete navigator.clipboard.writeText;
+      delete chrome.downloads.show;
+    });
+    await show([{ ...complete, id: 6, url: archive.url }]);
+    assert.deepEqual(await sample.getByRole('button').allTextContents(), ['Open']);
     await page.clock.fastForward(16000);
     assert.equal(await sample.getByText('Complete', { exact: true }).isVisible(), true);
     await page.keyboard.press('Escape');

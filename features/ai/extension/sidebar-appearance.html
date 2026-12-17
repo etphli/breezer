@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en" data-tone="mint" data-scheme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sidebar appearance · Breezer</title>
+  <link rel="stylesheet" href="workspace.css">
+  <link rel="stylesheet" href="workspace-chrome.css">
+  <link rel="stylesheet" href="sidebar-appearance.css">
+  <link rel="stylesheet" href="sidebar-appearance-page.css">
+  <script type="module" src="sidebar-appearance-page.js"></script>
+</head>
+<body>
+<main>
+  <a href="workspace.html#/settings">‹ Settings</a>
+  <h1>Sidebar appearance</h1>
+  <p>Preview a gradient for all spaces on this device. Your browser theme stays the same.</p>
+  <form>
+    <fieldset disabled>
+      <label class="enable"><input type="checkbox" id="enabled"> Use custom sidebar</label>
+      <div class="editor">
+        <figure>
+          <div class="sidebar" id="sidebar" role="img" aria-label="Sidebar preview">
+            <div class="favorites">
+              <div class="tile"><span class="favicon">M</span><span class="tile-label">Mail</span></div>
+              <div class="tile"><span class="favicon">N</span><span class="tile-label">Notes</span></div>
+              <div class="tile"><span class="favicon">31</span><span class="tile-label">Dates</span></div>
+              <div class="tile"><span class="favicon">♫</span><span class="tile-label">Music</span></div>
+            </div>
+            <div class="divider-row"><span class="section-label">Today</span><span class="rule"></span></div>
+            <div class="tree">
+              <div class="row active"><span class="favicon">B</span><span class="title">Breezer</span></div>
+              <div class="row"><span class="favicon">G</span><span class="title">Garden notes</span></div>
+              <div class="row"><span class="favicon">T</span><span class="title">Train times</span></div>
+            </div>
+          </div>
+          <figcaption>Gradient preview</figcaption>
+        </figure>
+        <div class="controls">
+          <div class="line"><label for="preset">Preset</label><select id="preset"></select></div>
+          <div id="stops">
+            <label>Start<input type="color" id="start"><span aria-hidden="true"></span></label>
+            <label>Middle<input type="color" id="middle"><span aria-hidden="true"></span></label>
+            <label>End<input type="color" id="end"><span aria-hidden="true"></span></label>
+          </div>
+          <label class="line">Intensity<input type="range" id="intensity" min="0" max="100"><span aria-hidden="true"></span></label>
+          <label class="line">Blur<input type="range" id="blur" min="0" max="48"><span aria-hidden="true"></span></label>
+          <div class="line"><label for="texture">Texture</label>
+            <select id="texture"><option value="none">None</option><option value="fine">Fine grain</option><option value="coarse">Coarse grain</option><option value="paper">Paper</option><option value="linen">Linen</option></select>
+          </div>
+          <button id="reset" type="button">Reset this preset</button>
+          <h2>Spacing across presets</h2>
+          <label class="line">Tile gap<input type="range" id="tileGap" min="2" max="12"><span aria-hidden="true"></span></label>
+          <label class="line">Tab padding<input type="range" id="rowSpace" min="0" max="12"><span aria-hidden="true"></span></label>
+        </div>
+      </div>
+      <footer><button type="submit">Save appearance</button></footer>
+    </fieldset>
+    <p role="status" id="status"></p>
+  </form>
+</main>
+</body>
+</html>

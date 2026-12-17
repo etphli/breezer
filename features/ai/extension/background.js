@@ -99,12 +99,22 @@ import { publicSearchQuery, SEARCH_KEY, searchPublicWeb, sourceExcerpt, validGen
 import { installReleaseNotes } from './release-notes.js';
 import { installWorkspaceSync } from './workspace-sync.js';
 import { installUsage } from './usage.js';
-import { BrowserTools, isWebURL } from './browser-tools.js';
+import { BrowserTools, CONTROL_DISABLED, CONTROL_ENABLED_KEY, isWebURL } from './browser-tools.js';
 import { applyPersonality, CHAT_ID_PREFIX, FULL_CHAT_PATH, FULL_CHAT_PREFIX, installNativeAddressExperiments, installSavedChats, PENDING_REPLY_PREFIX, readExperiments, saveChatTurn, validChatId } from './experiments.js';
 import { readBrowserStats } from './browser-stats.js';
 import { themeReferenceImages } from './theme-references.js';
 import { installContextBackground } from './context-background.js';
 import { installTranslation } from './translation-background.js';
+import { registerPageCapture } from './page-capture.js';
+import { registerReadingTools } from './reading-tools.js';
+import { installTabCostMonitor } from './tab-cost.js';
+import { registerPrFolders } from './pr-folders.js';
+import { registerSiteControls } from './site-controls.js';
+import { registerMeetingCalendar } from './meeting-calendar.js';
+import { registerMouseGestures } from './mouse-gestures.js';
+import { registerMediaTools } from './media-tools.js';
+import { registerLinkRouting } from './link-routing.js';
+import { registerLinkActions } from './link-actions.js';
 import { HAS_APP_UPDATER, HAS_NATIVE_HELPER, NATIVE_HOST } from './platform.js';
 import { readDashboardPreference } from './dashboard-preference.js';
 
@@ -329,13 +339,15 @@ function installCommands(api, toggleAssistant) {
   api.commands.onCommand.addListener((command, tab) => {
     if (command === 'toggle-breezer-ai') { toggleAssistant?.(tab); return; }
     const space = /^space-([1-4])$/.exec(command);
-    if (!space) return;
+    if (!space && command !== 'switch-tabs' && command !== 'switch-tabs-reverse') return;
     void (async () => {
       const current = tab?.windowId !== undefined ? tab
         : (await api.tabs.query({ active: true, currentWindow: true }))[0];
-      if (current?.windowId === undefined) return;
-      await api.runtime.sendMessage({
+      if (current?.windowId === undefined || current.incognito) return;
+      await api.runtime.sendMessage(space ? {
         type: 'breezer.workspace.space', windowId: current.windowId, index: Number(space[1]) - 1,
+      } : {
+        type: 'breezer.workspace.switch-tabs', windowId: current.windowId, reverse: command === 'switch-tabs-reverse',
       });
     })().catch(() => {});
   });
@@ -343,6 +355,18 @@ function installCommands(api, toggleAssistant) {
 
 export function installBackground(api) {
   installTranslation(api);
+  if (api.contextMenus?.onClicked && api.runtime.onInstalled) {
+    registerPageCapture(api);
+    registerReadingTools(api);
+    registerLinkActions(api);
+    registerLinkRouting(api);
+    registerMediaTools(api);
+    registerMouseGestures(api);
+    registerMeetingCalendar(api);
+    registerPrFolders(api);
+    registerSiteControls(api);
+  }
+  installTabCostMonitor(api);
   installWorkspaceSync(api);
   void installNativeAddressExperiments(api);
   installUsage(api);
@@ -673,6 +697,11 @@ export function installBackground(api) {
       : { type: 'complete', id: run.id, cancelled: true });
     await tools.stop(run.session);
   };
+  api.storage.onChanged?.addListener((changes, area) => {
+    if (area === 'local' && changes[CONTROL_ENABLED_KEY]?.newValue === false) {
+      void cancel(controlRun(), CONTROL_DISABLED, 'browser-control');
+    }
+  });
   const ensureActive = run => {
     if (!current(run)) throw new Error('Request stopped.');
   };
@@ -716,12 +745,6 @@ export function installBackground(api) {
     run.previews.set(source.sourceId, { title: source.title, url: source.url, kind: source.kind ?? 'tab', text,
       ...(source.site ? { site: source.site } : {}) });
     return { staged: source.sourceId };
-  };
-  const currentPage = async panel => {
-    const [tab] = await api.tabs.query({ active: true, ...(panel.windowId === undefined ? { currentWindow: true } : { windowId: panel.windowId }) });
-    await tools.verifyGrant(tab);
-    void contextMemory.observeGranted(tab);
-    return tools.current(panel.windowId);
   };
   const publishMetadata = async (windowId, expectedTabId) => {
     for (const panel of panels) {
@@ -904,6 +927,10 @@ export function installBackground(api) {
     if (browserTask === 'theme') run.themeImages = themeReferenceImages(message.attachments, history);
     runs.set(run.key, run);
     try {
+      if (run.control) {
+        await tools.requireControl();
+        ensureActive(run);
+      }
       let context, researchSources;
       if (browserTask === 'search') {
         const key = (await api.storage.local.get(SEARCH_KEY))[SEARCH_KEY];
@@ -947,22 +974,44 @@ export function installBackground(api) {
         if (!sameDocument(message.pageUrl, active.url)) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
         context = { kind: 'pdf-view', screenshot: pdfView };
       } else if (run.includeContext) {
-        const tab = await currentPage(panel);
-        if (Number.isInteger(message.tabId) && tab?.id !== message.tabId) throw new Error('The active page changed before it could be shared. Send again from the page you want to share.');
-        // Consent covers the page the panel showed. A redirect since then needs a new Send.
-        const shownPage = Number.isInteger(message.tabId) ? pageIdentity(message.pageUrl) : undefined;
-        if (Number.isInteger(message.tabId) && (!shownPage || shownPage !== pageIdentity(tab.url))) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
+        const query = { active: true, ...(panel.windowId === undefined ? { currentWindow: true } : { windowId: panel.windowId }) };
+        const [selected] = await api.tabs.query(query);
+        const hasChip = Number.isInteger(message.tabId);
+        const expectedId = hasChip ? message.tabId : selected?.id;
+        const shownPage = pageIdentity(hasChip ? message.pageUrl : selected?.url);
+        const checkSelection = tab => {
+          ensureActive(run);
+          if (tab?.id !== expectedId) throw new Error('The active page changed before it could be shared. Send again from the page you want to share.');
+          if (!shownPage || shownPage !== pageIdentity(tab?.url)) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
+        };
+        // A successful probe can come from another feature's site permission.
+        // Commit the grant only for a still-active Send on the selected page.
+        checkSelection(selected);
+        if (!await tools.probeGrant(selected)) {
+          tools.grants.delete(selected.id);
+          throw new Error('Open Breezer AI with Cmd+K or its toolbar button on this web page to allow page access.');
+        }
+        const [tab] = await api.tabs.query(query);
+        checkSelection(tab);
         run.tab = tab;
         run.origin = new URL(tab.url).origin;
         ensureActive(run);
         if (run.control) {
-          run.session = await tools.start(run.id, tab, () => current(run) && !panel.closed, session => { run.session = session; });
+          run.session = await tools.start(run.id, tab, () => current(run) && !panel.closed, session => { run.session = session; }, tab);
           ensureActive(run);
           post(panel.port, { type: 'activity', id: run.id, active: true, label: 'Taking action' });
         }
-        context = await tools.snapshot(tab, run.session, true, () => current(run), run.control ? undefined : run.origin);
-        ensureActive(run);
-        if (shownPage && pageIdentity(context.url) !== shownPage) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
+        context = await tools.snapshot(tab, run.session, true, () => current(run), run.control ? undefined : run.origin, tab);
+        if (pageIdentity(context.url) !== shownPage) throw new Error('The page changed before it could be shared. Send again from the page you want to share.');
+        const [captured] = await api.tabs.query(query);
+        checkSelection(captured);
+        if (run.session) {
+          tools.assertSession(run.session);
+          delete run.session.initialUrl;
+          delete run.session.initialLoader;
+        }
+        tools.authorize(captured);
+        void contextMemory.observeGranted(captured);
       }
       const personal = await readExperiments(api);
       // Sidebar chats are kept only where Recent conversations can reopen them.
@@ -989,7 +1038,7 @@ export function installBackground(api) {
     } catch (error) {
       if (current(run)) {
         releaseNative(panel);
-        await cancel(run, error.message);
+        await cancel(run, error.message, error.source);
       }
     }
   };
@@ -1053,8 +1102,8 @@ export function installBackground(api) {
             const [tab] = await api.tabs.query({ active: true, ...(Number.isInteger(message.windowId) ? { windowId: message.windowId } : { currentWindow: true }) });
             if (panel.closed) return;
             panel.windowId = tab?.windowId ?? message.windowId;
-            await tools.verifyGrant(tab);
-            void contextMemory.observeGranted(tab);
+            // Reconnection is not a user gesture. Other features can grant
+            // persistent scripting access without authorizing the assistant.
             if (!panel.closed) await restoreTurn(panel);
           })();
           const warm = fullChat && !panel.native && !panel.closed ? askWarmer.take(panel.tabId) : null;

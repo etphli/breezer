@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent
 IDENTITY = json.loads((ROOT / 'features/ai/integration/identity.json').read_text())
 EXTENSION_ID = IDENTITY['extension_id']
 HOST = IDENTITY['native_host']
-RESOURCE_LIMIT = 80
+RESOURCE_LIMIT = 192
 RESOURCE_KEY = '<(SHARED_INTERMEDIATE_DIR)/components/breezer_ai/resources.grd'
 
 # Only these upstream files are changed. Resource files live under components/.
@@ -98,7 +98,7 @@ def reserve_resources(tree):
     # Keep the component's reservation and the file-count limit in step.
     prefix = f'"{RESOURCE_KEY}": {{\n    "META": {{"sizes": {{"includes": ['
     spec = (tree / path).read_text(encoding='utf-8')
-    prior_limit = next((n for n in (72, 64) if prefix + str(n) + '],}},' in spec), 50)
+    prior_limit = next((n for n in (160, 128, 80, 72, 64) if prefix + str(n) + '],}},' in spec), 50)
     replace(tree, path, prefix + f'{prior_limit}],}}}},', prefix + f'{RESOURCE_LIMIT}],}}}},')
 
 

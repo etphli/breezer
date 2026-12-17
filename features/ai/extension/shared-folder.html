@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'">
+  <title>Share a pinned folder · Breezer</title>
+  <link rel="stylesheet" href="browser-setup.css">
+  <link rel="stylesheet" href="browser-import.css">
+  <link rel="stylesheet" href="shared-folder.css">
+  <script type="module" src="shared-folder-page.js"></script>
+</head>
+<body>
+<main>
+  <a href="workspace.html#/settings">‹ Settings</a>
+  <h1>Share a pinned folder</h1>
+  <p>Save a copy or open one sent to you. Choose a location in the file picker, including iCloud Drive in Finder. Breezer does not upload the file. Your storage provider may sync it.</p>
+  <p>Anyone with the file can read the folder name, pin titles and web addresses. Check for private details before sharing. Breezer skips duplicates, links with login details, queries or fragments, and non-web addresses.</p>
+  <fieldset id="outgoing" disabled>
+    <legend>Save a copy</legend>
+    <label class="setting-row">Pinned folder <select id="folder"></select></label>
+    <div id="export-list"></div>
+    <button disabled>Choose where to save…</button>
+    <p role="status"></p>
+  </fieldset>
+  <fieldset id="connection" hidden disabled>
+    <legend>Connect a shared file</legend>
+    <p>Choose a Breezer folder on this computer or a synced drive. Breezer checks for changes only while this page is visible. Closing the page disconnects the file.</p>
+    <button id="connect">Connect file…</button>
+    <div id="connected" hidden>
+      <strong><bdi id="filename"></bdi></strong>
+      <button id="refresh">Check for changes</button>
+      <button id="disconnect">Disconnect</button>
+    </div>
+    <p role="status"></p>
+  </fieldset>
+  <fieldset id="incoming" disabled>
+    <legend id="review-title">Import a copy</legend>
+    <p>Only new addresses are added. Existing names, pins and edits stay in place. Your workspace sync settings apply to imported pins.</p>
+    <input type="file" id="file" aria-label="Pinned folder file" accept=".json,application/json">
+    <div id="destination" hidden>
+      <label class="setting-row">Space <select id="space"></select></label>
+      <label class="setting-row">Destination <select id="target"></select></label>
+      <div id="import-list"></div>
+      <button id="add" disabled>Add new pins</button>
+    </div>
+    <p role="status"></p>
+    <div id="publish" hidden>
+      <div id="publish-list"></div>
+      <p id="publish-note"></p>
+      <button id="append" disabled>Add to shared file</button>
+    </div>
+  </fieldset>
+</main>
+</body>
+</html>

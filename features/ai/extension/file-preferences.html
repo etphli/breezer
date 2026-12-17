@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Preferences file · Breezer</title>
+  <link rel="stylesheet" href="link-routing.css">
+  <link rel="stylesheet" href="file-preferences.css">
+  <script type="module" src="file-preferences-page.js"></script>
+</head>
+<body>
+<main>
+  <a href="workspace.html#/settings">‹ Settings</a>
+  <h1>Preferences file</h1>
+  <p>Preview layout and theme changes from one local JSON file. Breezer reads the file without editing or uploading it. Select Apply changes to save them in Breezer.</p>
+  <div class="actions">
+    <button id="choose" disabled>Choose JSON file</button>
+    <bdi id="name"></bdi>
+  </div>
+  <label><input type="checkbox" id="watch" disabled autocomplete="off"> Watch for edits while this page is open (preview only)</label>
+  <p role="status"></p>
+  <div class="sheet" hidden>
+    <table>
+      <thead><tr><th>Setting</th><th>Current</th><th>From file</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+  <footer>
+    <button id="undo" hidden disabled>Undo sidebar import</button>
+    <button id="stop" disabled>Stop</button>
+    <button class="primary" id="apply" disabled>Apply changes</button>
+  </footer>
+  <details>
+    <summary>Example and supported settings</summary>
+    <p>Save a UTF-8 .json file up to 64 KiB. Include only the settings you want to change, once each.</p>
+    <pre>{
+  "theme": "#176950",
+  "colorMode": "dark",
+  "sidebarWidth": 260,
+  "sidebarTheme": {
+    "colors": ["#264653", "#2a9d8f", "#e9c46a"],
+    "intensity": 72,
+    "blur": 12,
+    "texture": "linen"
+  }
+}</pre>
+    <dl>
+      <dt>theme</dt><dd>mint, tide, dusk, rose, pollen, graphite or #rrggbb</dd>
+      <dt>sidebarTheme</dt>
+      <dd>Three #rrggbb colors enable a matching or unused sidebar preset. Optional intensity (0–100), blur (0–48 px) and texture (none, fine, coarse, paper or linen) default to 72, 12 and none. Undo restores the sidebar from before the first import in a series and stops watching. Later manual edits take priority.</dd>
+      <dt>colorMode</dt><dd>system, light or dark</dd>
+      <dt>layout</dt><dd>sidebar or top</dd>
+      <dt>sidebarMode</dt><dd>expanded, compact or autoHide</dd>
+      <dt>sidebarWidth</dt><dd>200–360 pixels</dd>
+      <dt>sidebarFontSize</dt><dd>12–20 pixels</dd>
+      <dt>bookmarkBarMode</dt><dd>newTab, always or hidden</dd>
+      <dt>centeredAddressBar, minimalUrl, showLoadProgress, frameless, alwaysShowSidebar, alwaysShowTopBar</dt><dd>true or false</dd>
+    </dl>
+  </details>
+</main>
+</body>
+</html>

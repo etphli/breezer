@@ -1,0 +1,111 @@
+import { tabPreference, visibleTabs } from './workspace-store.js';
+
+// Per sidebar window. Keep Chromium's lastAccessed as a cold-start fallback.
+// Activations often arrive without a fresh Tab snapshot.
+export function createTabPlacement({ state, tabs, createTab, activeTab, activate, now = Date.now }) {
+  const origins = new Map();
+  const visits = new Map();
+  let sequence = 0;
+  const below = () => state.store?.prefs.belowCurrent;
+  const firstToday = () => state.model?.today[0]?.index;
+  const after = source => source.pinned ? firstToday() : source.index + 1;
+
+  async function place(tab, source) {
+    if (!tab || !source || tab.id === source.id || tab.windowId !== source.windowId || tab.pinned) return;
+    origins.set(tab.id, source.id);
+    // Chromium may already have inherited the group. Joining an existing
+    // group can append the tab, so correct its position afterwards.
+    try {
+      if (source.groupId >= 0 && source.groupId !== tab.groupId && tabs.group) {
+        await tabs.group({ groupId: source.groupId, tabIds: [tab.id] });
+      } else if (tab.index === after(source)) return;
+      let index = after(source);
+      if (index === undefined) return;
+      if (!source.pinned && tab.index <= source.index) index--;
+      await tabs.move(tab.id, { index });
+    } catch {
+      // A closed group, drag or detached tab can invalidate the destination.
+      // Keep the newly created tab at Chromium's chosen position.
+    }
+  }
+
+  async function newTab() {
+    const position = tabPreference(state.store.prefs, 'newTabPosition');
+    const source = position === 'below' ? activeTab() : null;
+    const index = source ? after(source) : position === 'top' ? firstToday() : undefined;
+    const tab = await createTab({ index });
+    // A close or detach may have already cleared this tab before create resolved.
+    if (source && tab && state.tabs.has(source.id) && state.tabs.has(tab.id)) await place(tab, source);
+    return tab;
+  }
+
+  // Native new-tab shortcuts and links bypass the sidebar's createTab.
+  // Never infer an opener for restores, background pages or arbitrary URLs.
+  function created(tab) {
+    if (!below() || tab.pinned) return;
+    const url = tab.pendingUrl || tab.url || '';
+    const source = tab.openerTabId != null ? state.tabs.get(tab.openerTabId)
+      : tab.active && /^chrome:\/\/newtab\/?$/.test(url) ? activeTab() : null;
+    if (source) void place(tab, source);
+  }
+
+  function activated(id, previous, space) {
+    if (previous && state.tabs.has(previous.id) && !visits.has(previous.id)) visits.set(previous.id, ++sequence);
+    visits.set(id, ++sequence);
+    // A native close also activates a tab. Hidden-space activations are
+    // already handled by the sidebar's delayed space reconciliation.
+    const fallback = state.closeFallback;
+    if (!fallback || (space && space !== state.activeSpaceId)) return;
+    state.closeFallback = null;
+    if (fallback.spaceId === state.activeSpaceId && fallback.until > now()
+        && fallback.tabId !== id && state.tabs.has(fallback.tabId)) void activate(fallback.tabId);
+  }
+
+  function successor(visible, current, ids) {
+    const closing = ids instanceof Set ? ids : new Set(ids);
+    const available = tab => !closing.has(tab.id) && state.tabs.has(tab.id);
+    const opener = origins.get(current.id) ?? current.openerTabId;
+    if (below() && opener != null) {
+      const origin = visible.find(tab => tab.id === opener && available(tab));
+      if (origin) return origin;
+    }
+    if (state.store.prefs.closeSuccessor === 'recent') {
+      let best, rank = 0, time = 0;
+      for (const tab of visible) {
+        if (!available(tab)) continue;
+        const visit = visits.get(tab.id) || 0;
+        const accessed = state.tabs.get(tab.id).lastAccessed || 0;
+        if (visit > rank || (visit === rank && accessed > time)) {
+          best = tab;
+          rank = visit;
+          time = accessed;
+        }
+      }
+      if (best) return best;
+    }
+    const at = visible.findIndex(tab => tab.id === current.id);
+    return visible.slice(at + 1).find(available) || visible.slice(0, at).findLast(available);
+  }
+
+  function forget(id) {
+    origins.delete(id);
+    visits.delete(id);
+  }
+
+  // Replacement retires the old ID without a corresponding removal event.
+  tabs?.onReplaced?.addListener((_added, retired) => forget(retired));
+
+  function removed(id, info) {
+    const current = state.tabs.get(id);
+    if (current?.active && !info.isWindowClosing && state.model) {
+      const visible = visibleTabs(state.model);
+      if (visible.some(tab => tab.id === id)) {
+        const next = successor(visible, current, [id]);
+        state.closeFallback = { spaceId: state.activeSpaceId, tabId: next?.id ?? null, until: now() + 800 };
+      }
+    }
+    forget(id);
+  }
+
+  return { newTab, created, activated, successor, removed, forget, visitRank: id => visits.get(id) || 0 };
+}

@@ -1,4 +1,5 @@
 import { installAddressSuggestions } from '../../features/ai/extension/address-suggestions.js';
+import { installCommandBar } from '../../features/ai/extension/command-bar.js';
 import { localStorageChanges } from '../../features/ai/extension/storage-events.js';
 import { HAS_NATIVE_HELPER } from '../../features/ai/extension/platform.js';
 import * as experiments from '../../features/ai/extension/experiments.js';
@@ -26,7 +27,7 @@ async function newtab({ duringInitialFilter } = {}) {
   const dispatch = (name) => { for (const callback of callbacks.get(name) || []) callback(); };
   const resize = async (width) => { context.innerWidth = width; dispatch('resize'); await settle(); };
   let firstFilter = true;
-  const context = vm.createContext({ ...experiments, installAddressSuggestions, localStorageChanges, HAS_NATIVE_HELPER, URL, Intl, Date, root, api, counters, innerWidth: 1000,
+  const context = vm.createContext({ ...experiments, installAddressSuggestions, installCommandBar, localStorageChanges, HAS_NATIVE_HELPER, URL, Intl, Date, root, api, counters, innerWidth: 1000,
     setTimeout: () => 1, clearTimeout() {},
     addEventListener(name, fn) {
       if (!callbacks.has(name)) callbacks.set(name, new Set());

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>History · Breezer</title>
+  <link rel="stylesheet" href="history-view.css">
+  <script type="module" src="history-view.js"></script>
+</head>
+<body>
+<main>
+  <h1>History</h1>
+  <nav aria-label="History views">
+    <button id="visited" aria-pressed="true">Visited pages</button>
+    <button id="closed" aria-pressed="false">Recently closed</button>
+    <button id="imported" aria-pressed="false">Imported</button>
+  </nav>
+  <section id="archive" hidden aria-label="Imported history">
+    <p>Imported visits stay in this profile until you clear them here. They never sync or change Breezer’s browsing history.</p>
+    <p id="instructions">Choose BrowserHistory.json from an extracted Google Takeout export (up to 16 MiB). Review visits before saving.</p>
+    <input id="file" type="file" accept=".json,application/json" hidden>
+    <p id="summary" role="status"></p>
+    <div class="actions">
+      <button id="choose">Choose history file</button>
+      <button id="erase" hidden>Clear imported history</button>
+      <button id="discard" hidden>Cancel review</button>
+      <button id="save" hidden>Import all reviewed visits</button>
+    </div>
+  </section>
+  <div id="filters" hidden>
+    <input id="query" type="search" autocomplete="off" spellcheck="false" placeholder="Search titles and addresses" aria-label="Search titles and addresses">
+    <select id="range" aria-label="Time range">
+      <option value="0">All time</option>
+      <option value="1">Today</option>
+      <option value="7">Last 7 days</option>
+      <option value="30">Last 30 days</option>
+    </select>
+  </div>
+  <div id="selection" hidden>
+    <span id="count" role="status"></span>
+    <button id="clear">Deselect</button>
+    <button id="remove">Delete selected</button>
+  </div>
+  <p id="status" role="status"></p>
+  <button id="allow" hidden>Allow history access</button>
+  <button id="retry" hidden>Try again</button>
+  <div id="results"></div>
+  <div id="paging" role="navigation" aria-label="History pages" hidden>
+    <button id="newer">Newer</button>
+    <span id="position" role="status"></span>
+    <button id="older">Older</button>
+  </div>
+</main>
+<dialog aria-labelledby="warning">
+  <h2 id="warning">Delete all visits to these addresses?</h2>
+  <p>This includes visits outside the selected time range. You can’t undo this.</p>
+  <ul id="addresses"></ul>
+  <footer><button id="cancel" autofocus>Cancel</button><button id="confirm">Delete all visits</button></footer>
+</dialog>
+<dialog id="eraseDialog" aria-labelledby="eraseTitle">
+  <h2 id="eraseTitle">Clear all imported history?</h2>
+  <p>This removes all imported visits, including those outside your search. Your original file and Breezer’s browsing history won’t change. You can’t undo this.</p>
+  <footer><button id="keep" autofocus>Cancel</button><button id="eraseConfirm">Clear all imported visits</button></footer>
+</dialog>
+</body>
+</html>

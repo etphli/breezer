@@ -317,11 +317,16 @@ class Peek final : public content::WebContentsDelegate,
           kSplitSceneIcon, 17, "BreezerPeekSplit", u"Open in split view",
           u"Open in split view"));
     }
-    toolbar->AddChildView(std::make_unique<PeekToolbarButton>(
+    // Let page editors handle their own chords first. Unhandled keys are
+    // already forwarded to this widget's focus manager by HandleKeyboardEvent.
+    const ui::Accelerator promote(ui::VKEY_RETURN,
+                                  ui::EF_ALT_DOWN | ui::EF_SHIFT_DOWN);
+    auto* const expand = toolbar->AddChildView(std::make_unique<PeekToolbarButton>(
         base::BindRepeating(&Peek::Expand, weak_factory_.GetWeakPtr(),
                             WindowOpenDisposition::NEW_FOREGROUND_TAB),
         kOpenInFullIcon, 16, "BreezerPeekExpand", u"Open in a tab",
-        u"Open in a tab"));
+        u"Open in a tab (" + promote.GetShortcutText() + u")"));
+    expand->AddAccelerator(promote);
     toolbar->AddChildView(std::make_unique<PeekToolbarButton>(
         base::BindRepeating(&Peek::Dismiss, weak_factory_.GetWeakPtr()),
         vector_icons::kCloseIcon, 16, "BreezerPeekClose", u"Close peek",

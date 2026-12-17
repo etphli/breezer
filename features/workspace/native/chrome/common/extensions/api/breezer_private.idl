@@ -129,6 +129,12 @@ namespace breezerPrivate {
     RendererMemory[] rendererProcesses;
     boolean detailsTruncated;
   };
+  dictionary TabCpu {
+    long tabId;
+    DOMString intervalId;
+    double? cpuPercent;
+  };
+  callback TabCpuCallback = void(TabCpu[] samples);
   callback BrowserStatsCallback = void(BrowserStats stats);
 
   callback AppearanceCallback = void(Appearance appearance);
@@ -266,6 +272,10 @@ namespace breezerPrivate {
     // One sample. Only the requested window in the calling regular profile
     // contributes tab titles; renderer IDs are local to this response.
     static void getBrowserStats(long windowId, BrowserStatsCallback callback);
+    // Up to 32 hidden tabs with exclusive main renderers. Validation only
+    // checks existing intervals. An empty sampling request stops observation.
+    static void getTabCpu(long[] tabIds, boolean validateOnly,
+                          TabCpuCallback callback);
     // Theme color and available playback controls for a regular-profile tab.
     static void getTabMedia(long tabId, DOMString expectedUrl,
                             TabMediaCallback callback);
@@ -284,11 +294,24 @@ namespace breezerPrivate {
     static void setPeekSources(
         long[] tabIds,
         optional VoidCallback callback);
-    // Toggle a native split using a tab in this sidebar's browser window.
+    // Positive targets are unlocked regular profiles in picker order.
+    // Zero switches to the next profile, negative one to the previous.
+    static void switchProfile(long target, optional VoidCallback callback);
+    // Opens Network for the same active local development page.
+    static void openNetworkPanel(long tabId, DOMString expectedUrl,
+                                 BooleanCallback callback);
+    // The pair must still be in the calling window when the gesture runs.
+    static void createSplitView(long activeTabId, long partnerTabId,
+                                optional VoidCallback callback);
+    static void editSplitView(long tabId, long partnerTabId, DOMString action,
+                              optional VoidCallback callback);
+    // Toggle a split from the sidebar or active New Tab in this window.
     // An active, unsplit tab opens Chromium's second-pane tab chooser.
     static void toggleSplitView(long tabId, optional VoidCallback callback);
-    // Toggle the native extensions menu in the calling sidebar's window.
+    // Toggle the native extensions menu from the sidebar or active New Tab.
     static void showExtensionsMenu(optional VoidCallback callback);
+    // Open Chromium's Manage Profiles picker from the sidebar or active New Tab.
+    static void showProfileChooser(optional VoidCallback callback);
     // The address bar's own suggestions for New Tab or the sidebar. Returns what is
     // ready now; nextOmniboxResult waits for anything newer. Empty text stops.
     static void queryOmnibox(OmniboxQuery query,

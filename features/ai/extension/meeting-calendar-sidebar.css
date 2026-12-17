@@ -1,0 +1,24 @@
+#meeting-reminders {
+  flex: none;
+  max-height: 30vh;
+  overflow: auto;
+  background: var(--raised);
+  border-radius: var(--radius-row);
+  margin: 4px;
+}
+#meeting-reminders > div {
+  padding: 7px 9px;
+  border-inline-start: 3px solid var(--accent);
+  overflow-wrap: anywhere;
+}
+#meeting-reminders span { display: block; font-size: var(--fs); }
+#meeting-reminders strong { color: var(--muted); font-variant-numeric: tabular-nums; }
+#meeting-reminders button {
+  font-size: var(--fs-small);
+  font-weight: 600;
+  padding: 4px;
+  max-width: 100%;
+  white-space: normal;
+  cursor: pointer;
+}
+#meeting-reminders button:hover { background: var(--hover); }

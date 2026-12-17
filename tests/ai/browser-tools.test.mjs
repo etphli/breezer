@@ -719,7 +719,7 @@ test('context preview reads metadata without page text or screenshot', async () 
   assert.equal(fake.calls.filter(call => call[0] === 'script' || call[0] === 'capture').length, 0);
 });
 
-test('native Cmd+K can establish access through a successful permission probe without a command event', async () => {
+test('native Cmd+K access is verified on explicit Send without a command event', async () => {
   const fake = fakeChrome();
   const worker = installBackground(fake.api);
   const port = panel();
@@ -727,8 +727,14 @@ test('native Cmd+K can establish access through a successful permission probe wi
   port.onMessage.emit({ type: 'init', windowId: 3 });
   port.onMessage.emit({ type: 'context' });
   await tick();
+  await assert.rejects(worker.tools.current(3), /Cmd\+K/);
+  port.onMessage.emit({ type: 'chat', id: 'permitted', provider: 'codex', model: 'auto', message: 'Read this',
+    includeContext: true, tabId: fake.tab.id, pageUrl: fake.tab.url });
+  await tick();
   assert.equal((await worker.tools.current(3)).id, 7);
   assert.ok(port.sent.some(message => message.type === 'context'));
+  fake.native.onMessage.emit({ type: 'complete', id: 'permitted' });
+  await tick();
   fake.api.scripting.executeScript = async () => { throw new Error('Cannot access contents of the page.'); };
   port.onMessage.emit({ type: 'chat', id: 'revoked', provider: 'codex', model: 'auto', message: 'Read this', includeContext: true });
   await tick();

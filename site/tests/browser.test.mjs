@@ -66,9 +66,106 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
     assert.match(await page.locator('main .release').first().textContent(), new RegExp(`Breezer ${version.replaceAll('.', '\\.')} for Mac`));
     assert.equal(await page.locator('video, a[href="#videos"]').count(), 0);
     assert.equal((await page.request.get(`${origin}/videos/breezer-01-blink.mp4`)).status(), 404);
-    await page.waitForFunction(() => !document.querySelector('.intro')?.getClientRects().length || document.querySelector('.intro').classList.contains('out'));
+    const demo = page.getByRole('region', { name: 'Live Breezer demo' });
+    const clickDemo = name => demo.getByRole('button', { name, exact: true }).click();
+    await demo.locator('#clock').waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    await page.waitForFunction(() => !document.querySelector('.intro'));
     await page.screenshot({ path: `${evidence}/home-desktop.png` });
+    await page.locator('#try-demo').click();
+    await clickDemo('Compare two tabs');
+    assert.equal(await demo.locator('#other-page h3').innerText(), 'Above the lake');
+    await clickDemo('Split view');
+    assert.equal(await demo.locator('#other-page').isVisible(), false);
+    await clickDemo('＋ New tab');
+    const search = demo.getByRole('searchbox');
+    await search.fill('boathouse');
+    await search.press('Enter');
+    await demo.locator('#headline').waitFor();
+    assert.equal(await demo.locator('#address').innerText(), 'trails.example');
+    await clickDemo('Summarise');
+    assert.match(await demo.locator('#reply').innerText(), /three hours/);
+    await clickDemo('Studio');
+    assert.match(await demo.locator('#reply').innerText(), /5:30/);
+    await clickDemo('Change background');
+    assert.match(await demo.locator('.desk').getAttribute('style'), /amber/);
+    await clickDemo('Travel');
+    assert.equal(await demo.locator('#headline').innerText(), 'Above the lake');
+    await clickDemo('Close reply');
+    const blocker = demo.locator('#shield');
+    assert.equal(await demo.locator('#sponsor').isVisible(), false);
+    await blocker.click();
+    assert.equal(await demo.locator('#sponsor').isVisible(), true);
+    await blocker.click();
+    assert.equal(await demo.locator('#sponsor').isVisible(), false);
+    await clickDemo('Next story');
+    assert.equal(await demo.locator('#headline').innerText(), 'The last ferry');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await clickDemo('＋ New tab');
+    await demo.screenshot({ path: `${evidence}/demo-mobile.png` });
+    await clickDemo('Studio');
+    assert.equal(await demo.locator('#address').innerText(), 'studio.example');
+    await page.setViewportSize({ width: 1440, height: 1050 });
+    const bench = page.locator('#benchmarks');
+    const charts = bench.locator('#workloads figure');
+    assert.equal(await charts.count(), 4);
+    assert.equal(await bench.locator('#workloads').isVisible(), true);
+    assert.deepEqual(await bench.getByRole('button').allTextContents(),
+      ['Chrome & Edge', 'Breezer vs Chrome', 'Release gains']);
+    const report = await readFile(resolve(root, 'docs/site-paint.md'), 'utf8');
+    const rows = report.split('\n').filter(line => /^\| [1-3] \| .* \| (article|gallery|table|list) \|/.test(line));
+    assert.equal(rows.length, 36);
+    for (const [index, key] of ['article', 'gallery', 'table', 'list'].entries()) {
+      const medians = ['Breezer', 'Google Chrome', 'Microsoft Edge'].map(browser => {
+        const values = rows.filter(line => line.includes(`| ${browser} | ${key} |`))
+          .flatMap(line => line.split('|')[4].split(',').map(Number)).sort((a, b) => a - b);
+        assert.equal(values.length, 15);
+        return values[7];
+      });
+      const chart = charts.nth(index);
+      assert.deepEqual(await chart.locator('strong').allTextContents(), medians.map(t => t.toFixed(1) + ' ms'));
+      assert.equal(await chart.locator('.actual strong').innerText(), Math.min(...medians).toFixed(1) + ' ms');
+    }
+    const comparison = bench.getByRole('combobox');
+    for (const reference of [2, 1]) {
+      await comparison.selectOption(String(reference));
+      for (const chart of await charts.all()) {
+        assert.equal(await chart.locator('small').innerText(), reference === 1 ? 'Breezer vs Chrome' : 'Breezer vs Edge');
+        const times = (await chart.locator('strong').allTextContents()).map(parseFloat);
+        const delta = Math.round(Math.abs(times[0] - times[reference]) / times[reference] * 100);
+        const direction = times[0] < times[reference] ? 'less' : 'more';
+        assert.equal(await chart.locator('b').innerText(), delta ? `${delta}% ${direction} time` : 'Within 1%');
+      }
+    }
+    await bench.scrollIntoViewIfNeeded();
+    await bench.locator('#timing-title.in').waitFor();
+    await bench.screenshot({ animations: 'disabled', path: `${evidence}/workloads.png` });
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await bench.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+    await page.setViewportSize({ width: 1440, height: 1050 });
+    await bench.getByRole('button', { name: 'Breezer vs Chrome' }).click();
+    assert.equal(await bench.locator('#workloads').isVisible(), false);
+    assert.equal(await bench.locator('#paired').isVisible(), true);
+    assert.deepEqual(await bench.locator('#paired strong').allTextContents(),
+      ['108.5 ms', '229.9 ms', '151.0 ms', '269.2 ms', '145.8 ms', '592.6 ms', '166.0 ms', '382.8 ms']);
+    assert.deepEqual(await bench.locator('#paired b').allTextContents(),
+      ['53% less time', '44% less time', '75% less time', '57% less time']);
+    await bench.scrollIntoViewIfNeeded();
+    await bench.locator('#timing-title.in').waitFor();
+    await bench.screenshot({ animations: 'disabled', path: `${evidence}/benchmarks.png` });
+    await bench.getByRole('button', { name: 'Release gains' }).click();
+    assert.equal(await bench.locator('#releases').isVisible(), true);
+    assert.deepEqual(await bench.locator('#releases b').allTextContents(),
+      ['83% less time', '37% less time', '45% less time', '43% less time', '67% less time', '51% fewer bytes']);
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await bench.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+    await bench.screenshot({ animations: 'disabled', path: `${evidence}/release-gains-mobile.png` });
+    await page.setViewportSize({ width: 1440, height: 1050 });
+    await bench.getByRole('button', { name: 'Chrome & Edge' }).click();
+    assert.equal(await bench.locator('#workloads').isVisible(), true);
     const tour = page.getByRole('region', { name: 'Look around Breezer' });
+    await tour.getByRole('button', { name: 'Product tour' }).click();
+    assert.equal(await demo.isVisible(), false);
     const screenshots = tour.locator('.app-view').getByRole('img');
     assert.equal(await screenshots.count(), 1);
     assert.match(await screenshots.first().getAttribute('alt'), /New Tab/);

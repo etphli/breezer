@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Browser setup · Breezer</title>
+  <link rel="stylesheet" href="browser-setup.css">
+  <script type="module" src="browser-setup.js"></script>
+</head>
+<body>
+<main>
+  <a href="workspace.html#/settings">‹ Settings</a>
+  <h1>Browser setup</h1>
+  <p>Choose a familiar starting point or adjust your current layout. Presets don’t import data or change your search engine.</p>
+  <form autocomplete="off">
+    <fieldset disabled>
+      <legend>Tabs and address bar</legend>
+      <div class="editor">
+        <div id="preview" aria-hidden="true">
+          <div class="tabs"><span>Coast</span><span>Maps</span><span>Notes</span></div>
+          <div class="window">
+            <div id="address"></div>
+            <div class="coast"></div>
+          </div>
+        </div>
+        <div class="choices">
+          <label>Starting point<select id="source"><option value="">Current layout</option></select></label>
+          <label>Tabs<select id="tabs">
+            <option value="top">Across the top</option>
+            <option value="expanded">Expanded sidebar</option>
+            <option value="compact">Compact sidebar</option>
+            <option value="autoHide">Auto-hide sidebar</option>
+          </select></label>
+          <label>Address position<select id="position">
+            <option value="center">Centered</option><option value="left">Left</option>
+          </select></label>
+          <label>Address display<select id="display">
+            <option value="short">Domain only</option><option value="full">Full URL</option>
+          </select></label>
+        </div>
+      </div>
+      <footer>
+        <span id="status" role="status">Reading your layout…</span>
+        <button disabled>Apply layout</button>
+      </footer>
+    </fieldset>
+  </form>
+  <section id="browsing" hidden>
+    <h2>Browsing preferences</h2>
+    <p>Changes here save immediately.</p>
+    <div id="controls"></div>
+  </section>
+</main>
+</body>
+</html>

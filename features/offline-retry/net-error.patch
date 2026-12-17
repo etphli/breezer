@@ -244,3 +244,202 @@
      assert(url);
      window.location.href = url;
    }
+--- a/components/neterror/resources/BUILD.gn
++++ b/components/neterror/resources/BUILD.gn
+@@ -11,6 +11,7 @@
+ 
+ ts_files = [
+   "constants.ts",
++  "field_guide.ts",
+   "neterror.ts",
+   "dino_game/background_el.ts",
+   "dino_game/cloud.ts",
+--- a/components/neterror/resources/neterror.ts
++++ b/components/neterror/resources/neterror.ts
+@@ -10,6 +10,7 @@
+ 
+ import {HIDDEN_CLASS} from './constants.js';
+ import {Runner} from './dino_game/offline.js';
++import {mountFieldGuide} from './field_guide.js';
+ 
+ declare global {
+   interface Window {
+@@ -70,6 +71,7 @@
+     cancelMsg: string,
+   };
+   isOfflineError?: boolean;
++  disabledEasterEgg?: string;
+   dinoGameA11yAriaLabel: string;
+   dinoGameInstructionsTouch: string;
+   dinoGameInstructionsKeyboard: string;
+@@ -239,6 +242,11 @@
+   return primaryControlOnLeft ? 'suggested-left' : 'suggested-right';
+ }
+ 
++function showFieldGuide(data: TemplateData): boolean {
++  return !isSubFrame && !!data.reloadButton && !!data.isOfflineError &&
++      data.errorCode === 'ERR_INTERNET_DISCONNECTED' && !data.disabledEasterEgg;
++}
++
+ // Use device capabilities to guess the most appropriate initial instruction.
+ function updateInitialInstruction(data: TemplateData) {
+   // This method can be called for various error types. Only errors that
+@@ -246,7 +254,7 @@
+   // in C++, such as net::ERR_INTERNET_DISCONNECTED) result in the dino game
+   // being shown. Other errors (e.g., 404, connection reset) do not have the
+   // dino game or the localized strings for it, so we skip this logic.
+-  if (!data.isOfflineError) {
++  if (!data.isOfflineError || showFieldGuide(data)) {
+     return;
+   }
+ 
+@@ -276,6 +284,11 @@
+   lastData = newData;
+   render(getHtml(lastData, showingDetails), getRequiredElement('content'));
+ 
++  if (showFieldGuide(newData)) {
++    mountFieldGuide(getRequiredElement('field-guide'));
++    return;
++  }
++
+   if (!isSubFrame && newData.iconClass === 'icon-offline') {
+     document.documentElement.classList.add('offline');
+ 
+@@ -355,6 +368,9 @@
+           </button>
+         ` : ''}
+       </div>
++      ${showFieldGuide(data) ? html`
++        <section id="field-guide" dir="ltr" lang="en" aria-label="Bird spotting"></section>
++      ` : ''}
+       ${data.suggestionsDetails ? html`
+         <div id="details">
+           ${data.suggestionsDetails.map(item => html`
+--- a/components/neterror/resources/neterror.css
++++ b/components/neterror/resources/neterror.css
+@@ -699,5 +699,125 @@
+   #main-frame-error.showing-details #main-content,
+   #main-frame-error.showing-details .runner-container {
+     display: none;
++  }
++}
++
++#main-frame-error:has(#field-guide) {
++  margin-block: clamp(16px, 5vh, 54px);
++}
++
++#main-frame-error:has(#field-guide) .icon-offline,
++#main-frame-error:has(#field-guide) #main-message > p,
++#field-guide [hidden] {
++  display: none;
++}
++
++#main-frame-error:has(#field-guide) #buttons {
++  box-shadow: none;
++  margin-block: 18px 24px;
++  padding: 0;
++  position: static;
++}
++
++#main-frame-error:has(#field-guide) #main-content {
++  padding-bottom: 0;
++}
++
++#field-guide {
++  clear: both;
++  color: light-dark(#173952, #e2edff);
++  font: 15px/1.45 system-ui, sans-serif;
++  text-align: left;
++}
++
++#field-guide h2 {
++  color: inherit;
++  font: 650 20px/1.3 system-ui, sans-serif;
++  margin: 0;
++}
++
++#field-guide h2 + div {
++  align-items: center;
++  display: flex;
++  gap: 10px;
++  margin-block: 6px 10px;
++}
++
++#field-guide h2 + div canvas {
++  background: #bce4ec;
++  border-radius: 50%;
++  width: 48px;
++}
++
++#field-guide .bird-habitat {
++  aspect-ratio: 2;
++  border-radius: 16px;
++  min-height: 218px;
++  overflow: hidden;
++  width: 100%;
++  position: relative;
++}
++
++#field-guide .bird-habitat > canvas {
++  border-radius: inherit;
++  height: 100%;
++  position: absolute;
++  width: 100%;
++}
++
++#field-guide .bird-habitat > div {
++  background: #132d46;
++  box-shadow: 0 1px #ffffff70;
++  height: 2px;
++  position: absolute;
++  width: 100%;
++}
++
++#field-guide .bird-habitat button {
++  all: unset;
++  aspect-ratio: 1;
++  border-radius: 50%;
++  cursor: pointer;
++  min-width: 44px;
++  position: absolute;
++  transform: translate(-50%, -84%);
++  width: 10%;
++}
++
++#field-guide .bird-habitat button canvas {
++  display: block;
++  filter: drop-shadow(0 0 1px #fff);
++  width: 100%;
++}
++
++#field-guide .bird-habitat button:disabled,
++#field-guide .bird-habitat button.miss {
++  cursor: default;
++}
++
++#field-guide .bird-habitat button.miss {
++  opacity: .38;
++}
++
++#field-guide .bird-habitat button.found,
++#field-guide .bird-habitat button:focus-visible {
++  background: #fff3ac;
++  box-shadow: 0 0 0 6px #173952;
++  outline: 3px solid white;
++}
++
++#field-guide [role='status'] {
++  margin-block: 10px;
++  min-height: 1.45em;
++}
++
++@media (prefers-reduced-motion: no-preference) {
++  #field-guide .bird-habitat button canvas {
++    transition: transform 140ms ease-out;
+   }
++
++  #field-guide .bird-habitat button:enabled:hover canvas,
++  #field-guide .bird-habitat button:focus-visible canvas {
++    transform: scale(1.14);
++  }
+ }

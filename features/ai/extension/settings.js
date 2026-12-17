@@ -6,12 +6,13 @@ import { localStorageChanges } from './storage-events.js';
 import {
   APPEARANCE_REV_KEY, MAX_SPACES, STORE_KEY, TONES, TONE_NAMES,
   addSpace, moveSpace, normalizeAppearance, normalizeStore, removeSpace, renameSpace, setPrefs, setSpaceTone,
-  validateAppearancePatch,
+  tabPreference, validateAppearancePatch,
 } from './workspace-store.js';
 import { mountPasswords } from './passwords.js';
 import { mountUsageSettings } from './usage-settings.js';
 import { mountContextSettings } from './context-settings.js';
 import { mountOnboarding } from './settings-onboarding.js';
+import { mountTabCost } from './tab-cost.js';
 import { mountSettingsNav } from './settings-nav.js';
 import { mountBrowserControls } from './browser-settings.js';
 import { mountSearchSettings } from './assistant-search.js';
@@ -200,6 +201,42 @@ function mountModelSettings(api) {
   }, { once: true });
 }
 
+function mountAutomation(api) {
+  const key = 'breezerBrowserControlEnabled';
+  const input = $('automation-enabled');
+  const error = $('automation-error');
+  let revision = 0;
+  const apply = value => {
+    input.checked = value !== false;
+    input.disabled = false;
+    error.hidden = true;
+  };
+  localStorageChanges(api).addListener(changes => {
+    if (changes[key]) { revision++; apply(changes[key].newValue); }
+  });
+  api.storage.local.get(key).then(values => {
+    if (!revision) apply(values[key]);
+  }).catch(() => {
+    if (revision) return;
+    error.textContent = 'Couldn’t read the browser control setting.';
+    error.hidden = false;
+  });
+  input.onchange = async () => {
+    const value = input.checked;
+    const current = ++revision;
+    input.disabled = true;
+    try {
+      await api.storage.local.set({ [key]: value });
+      if (current === revision) apply(value);
+    } catch {
+      if (current !== revision) return;
+      input.checked = !value;
+      input.disabled = false;
+      error.hidden = false;
+    }
+  };
+}
+
 export async function mountSettings({ api, workspace, callBridge, loadAppearance, applyAppearance, darkQuery }) {
   $('settings').hidden = false;
   document.title = 'Settings';
@@ -237,6 +274,10 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
   }
   if (HAS_NATIVE_HELPER && typeof api.runtime?.sendNativeMessage === 'function') mountModelSettings(api);
   if (HAS_NATIVE_HELPER) void mountSearchSettings(api, document);
+  mountAutomation(api);
+  const tabCost = $('tab-cost');
+  mountTabCost({ api, root: tabCost });
+  if (!tabCost.childElementCount) tabCost.closest('section').remove();
   nav = mountSettingsNav({ api });
   mountBrowserControls({ api, callBridge, container: $('browser-controls'), privacy: $('browser-privacy-controls'), onChange: nav.refreshAvailability });
   void featuresReady.then(() => nav.refreshAvailability());
@@ -470,7 +511,7 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
       (target && !target.disabled ? target : list.querySelector(`[data-space="${CSS.escape(restore.id)}"] input`))?.focus();
     }
     $('settings-add-space').hidden = store.spaces.length >= MAX_SPACES;
-    for (const group of document.querySelectorAll('.segmented[data-pref]')) setRadioValue(group, store.prefs[group.dataset.pref]);
+    for (const group of document.querySelectorAll('.segmented[data-pref]')) setRadioValue(group, tabPreference(store.prefs, group.dataset.pref));
   }
 
   function spaceItem(space, index) {
@@ -553,7 +594,7 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
       try {
         await workspace.update((draft) => setPrefs(draft, { [group.dataset.pref]: value }));
         store = await workspace.readStore();
-        setRadioValue(group, store.prefs[group.dataset.pref]);
+        setRadioValue(group, tabPreference(store.prefs, group.dataset.pref));
       } catch (failure) {
         showError(errorId, `Couldn’t save that change. ${errorText(failure)}`);
       }
