@@ -53,8 +53,9 @@
     return true;
   }
   // A pending scan is kept, so continuous page mutations cannot starve translation.
-  function schedule() {
-    if (active && !busy && !timer) timer = setTimeout(() => { timer = null; scan(); }, 200);
+  const mutationDelay = 200;
+  function schedule(delay) {
+    if (active && !busy && !timer) timer = setTimeout(() => { timer = null; scan(); }, delay);
   }
   function scan() {
     if (!active || busy || checkNavigation()) return;
@@ -140,7 +141,9 @@
       }
       observe(); busy = false;
       post({ type: 'status', state: 'loading', total, message: `Translated ${total} text sections…` });
-      schedule();
+      // Yield between batches. Only a page mutation invalidates the cursor
+      // during a request and calls for a debounced rescan.
+      schedule(walker ? 0 : mutationDelay);
     };
     void translate().catch(error => {
       if (run !== epoch) return;
@@ -149,7 +152,13 @@
   }
   function observe() {
     if (!dynamic || !active) return;
-    observer ||= new MutationObserver(() => { walker = null; schedule(); });
+    observer ||= new MutationObserver(() => {
+      // Replace a pending continuation once. With the cursor cleared, later
+      // mutations keep the same deadline even on a continuously changing page.
+      if (walker && timer) { clearTimeout(timer); timer = null; }
+      walker = null;
+      schedule(mutationDelay);
+    });
     observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'class', 'style', 'translate', 'contenteditable', 'aria-hidden'] });
   }
   chrome.runtime.onConnect.addListener(connection => {
@@ -164,7 +173,7 @@
       if (message.type === 'start') {
         if (!['text/html', 'application/xhtml+xml'].includes(document.contentType)) { post({ type: 'status', state: 'error', message: 'Only HTML pages are supported. PDFs and other documents cannot be translated.' }); return; }
         restore(); url = location.href; active = true; dynamic = message.dynamic === true;
-        observe(); schedule();
+        observe(); schedule(0);
       }
     });
     port.onDisconnect.addListener(() => { if (port === connection) { stop(); clearInterval(navigationTimer); port = null; } });
