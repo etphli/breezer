@@ -222,11 +222,12 @@ export function pageContext(operation, args = {}) {
     }
     const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
     const text = [];
+    const textLimit = 18000;
     let length = 0;
     let nodes = 0;
     let lastParent;
     let eligible;
-    while (walker.nextNode() && length < 18000 && nodes++ < 20000) {
+    while (walker.nextNode() && length < textLimit && nodes++ < 20000) {
       const node = walker.currentNode;
       const parent = node.parentElement;
       if (parent !== lastParent) { lastParent = parent; eligible = undefined; }
@@ -236,10 +237,17 @@ export function pageContext(operation, args = {}) {
       // These synchronous isolated-world DOM reads cannot run page callbacks.
       if (eligible === undefined) eligible = !!parent && !parent.closest('script,style,noscript,input,textarea,select,[contenteditable],[data-breezer-ai],[hidden],[aria-hidden="true"]') && visible(parent);
       if (!eligible) continue;
-      const value = (content ?? node.textContent).replace(/\s+/g, ' ').trim();
+      const raw = content ?? node.textContent;
+      // A trimmed prefix that fills the budget cannot change when more text
+      // follows. If whitespace collapsed too far, normalize the whole node.
+      const end = 2 * textLimit;
+      let value = (raw.length > end ? raw.slice(0, end) : raw).replace(/\s+/g, ' ').trim();
+      if (raw.length > end && length + value.length < textLimit) {
+        value = raw.replace(/\s+/g, ' ').trim();
+      }
       if (value) { text.push(value); length += value.length; }
     }
-    return { url: location.href, title: document.title, text: text.join(' ').slice(0, 18000), viewport: { width: innerWidth, height: innerHeight }, elements };
+    return { url: location.href, title: document.title, text: text.join(' ').slice(0, textLimit), viewport: { width: innerWidth, height: innerHeight }, elements };
   }
   if (operation === 'resolve') {
     const el = state.targets.get(args.elementId)?.deref();
