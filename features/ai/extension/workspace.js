@@ -1055,23 +1055,30 @@ function treeItems(tree) {
   return [...tree.querySelectorAll('[role="treeitem"]')].filter((node) => !node.classList.contains('leaving') && !node.closest('.folder-children[hidden]'));
 }
 
-function syncRovingFocus() {
+function syncTodayFocus() {
   const wanted = todayRows.get(state.focus.today) || activeToday || todayRows.values().next().value;
   if (focusedToday !== wanted) {
     if (focusedToday) focusedToday.tabIndex = -1;
     focusedToday = wanted;
     if (wanted) wanted.tabIndex = 0;
   }
+}
+
+let syncedFavoriteKey, pinnedTabStop;
+function syncRovingFocus() {
+  syncTodayFocus();
   const pinned = treeItems($('pinned'));
   const tiles = [...$('favorites').children].filter(node => !node.classList.contains('leaving'));
   for (const [items, key, selected] of [[pinned, state.focus.pinned, 'aria-selected'], [tiles, state.focus.favorites, 'aria-pressed']]) {
     const target = items.find(node => node.dataset.key === key)
       || items.find(node => node.getAttribute(selected) === 'true') || items[0];
+    if (items === pinned) pinnedTabStop = target;
     for (const node of items) {
       const index = node === target ? 0 : -1;
       if (node.tabIndex !== index) node.tabIndex = index;
     }
   }
+  syncedFavoriteKey = state.focus.favorites;
 }
 
 function focusItem(node) {
@@ -2534,7 +2541,12 @@ function onActivated({ tabId, windowId }) {
   if (rows?.every(Boolean)) {
     updateToday(rows[0], active);
     updateToday(rows[1], next);
-    syncRovingFocus();
+    // A favorite click can change its focus key before activation finishes.
+    // A folder exit animation can also remove the pinned tab stop after draw.
+    if (state.drag || state.renaming || state.focus.favorites !== syncedFavoriteKey
+        || (pinnedTabStop && !$('pinned').contains(pinnedTabStop))) {
+      syncRovingFocus();
+    } else syncTodayFocus();
   } else render();
   if (!space || space === state.activeSpaceId) {
     if (space) { state.lastActive[space] = tabId; saveWindowState(); }
