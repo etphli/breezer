@@ -195,3 +195,23 @@ test('individual child updates do not retire plans before the window snapshot ar
   }
   assert.deepEqual(calls.map(([, , move]) => move.index), [2, 3, 4]);
 });
+
+test('a window query cannot retire a sibling still joining the opener group', async () => {
+  const { state, today, tabs, calls, placement } = fixture({ newTabPosition: 'below' });
+  today[1].groupId = 8;
+  let release;
+  tabs.group = () => new Promise(resolve => { release = resolve; });
+  const first = { id: 5, index: 4, windowId: 7, openerTabId: 2 };
+  state.tabs.set(first.id, first);
+  placement.created(first);
+  const snapshot = placement.snapshot();
+  placement.refreshed(snapshot);
+  // A second query also started before the move finished, but returns later.
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  placement.refreshed(snapshot);
+  const second = { ...first, id: 6, index: 5, groupId: 8 };
+  state.tabs.set(second.id, second);
+  placement.created(second);
+  assert.deepEqual(calls, [['move', 5, { index: 2 }], ['move', 6, { index: 3 }]]);
+});

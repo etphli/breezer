@@ -9,6 +9,14 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
   // indices. Only retire pending moves on a complete window snapshot.
   const planned = new Map();
   let sequence = 0;
+  let settled = 0;
+  // A query can start during a group join and return after the move.
+  // Only retire moves that had finished before the query began.
+  function refreshed(through) {
+    for (const [id, plan] of planned) {
+      if (plan.settled <= through) planned.delete(id);
+    }
+  }
   const below = () => state.store?.prefs.belowCurrent;
   const firstToday = () => state.model?.today[0]?.index;
   const after = source => source.pinned ? firstToday() : source.index + 1;
@@ -48,7 +56,8 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
     const target = afterSiblings(source, tab);
     origins.set(tab.id, source.id);
     // Record the destination before any await so rapid siblings see it.
-    if (target !== undefined && state.tabs.has(tab.id)) planned.set(tab.id, { index: target, until: now() + 2000 });
+    const plan = { index: target, until: Infinity, settled: Infinity };
+    if (target !== undefined && state.tabs.has(tab.id)) planned.set(tab.id, plan);
     // Chromium may already have inherited the group. Joining an existing
     // group can append the tab, so correct its position afterwards.
     try {
@@ -58,9 +67,12 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
       if (target === undefined) return;
       await tabs.move(tab.id, { index: target });
     } catch {
-      planned.delete(tab.id);
+      if (planned.get(tab.id) === plan) planned.delete(tab.id);
       // A closed group, drag or detached tab can invalidate the destination.
       // Keep the newly created tab at Chromium's chosen position.
+    } finally {
+      plan.settled = ++settled;
+      plan.until = now() + 2000;
     }
   }
 
@@ -145,5 +157,5 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
     forget(id);
   }
 
-  return { newTab, created, activated, successor, removed, forget, refreshed: () => planned.clear(), visitRank: id => visits.get(id) || 0 };
+  return { newTab, created, activated, successor, removed, forget, snapshot: () => settled, refreshed, visitRank: id => visits.get(id) || 0 };
 }
