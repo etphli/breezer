@@ -1136,17 +1136,20 @@ a.item-title:hover { text-decoration-color: currentColor; }
 #command-settings p, #command-guide { color: var(--muted); font-size: 13px; margin: 8px 0 12px; }
 #command-settings label { display: flex; gap: 8px; align-items: baseline; margin-block: 6px; }
 #command-settings input { accent-color: var(--accent); margin: 0; }
-#command-site { display: grid; grid-template-columns: 1fr 2fr auto; gap: 8px; align-items: end; }
+#command-site { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: end; }
+#command-site .command-wide { grid-column: 1 / -1; }
+#command-site button[type="submit"] { justify-self: end; }
 #command-site label { display: grid; min-width: 0; margin: 0; }
 #command-site input:not([type="checkbox"]), #command-settings button {
   font: inherit; color: inherit; background: var(--hover); border: 1px solid var(--line);
   border-radius: 8px; padding: 7px 10px; min-width: 0;
 }
-#command-settings #command-source { display: flex; grid-column: 1 / -1; }
+#command-settings #command-source { display: flex; }
 #command-settings button { cursor: pointer; }
 #command-settings button:hover { background: var(--line); }
 #command-sites { padding: 0; }
 #command-sites li { display: flex; align-items: center; justify-content: space-between; overflow-wrap: anywhere; margin-top: 6px; gap: 6px; }
+#command-sites li button { flex-shrink: 0; white-space: nowrap; }
 #command-settings #command-done { display: block; margin-left: auto; color: var(--card); background: var(--ink); }
 #command-settings #command-error { color: var(--danger); }
 #command-guide { margin-inline: 12px; }

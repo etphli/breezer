@@ -91,7 +91,7 @@ function render(items) {
     const li = document.createElement('li');
     const title = item.title || new URL(item.url).hostname;
     let box;
-    if (!closed && !imported && typeof chrome.history.deleteUrl === 'function') {
+    if (!closed && !pending && (imported || typeof chrome.history.deleteUrl === 'function')) {
       box = document.createElement('input');
       box.type = 'checkbox';
       box.setAttribute('aria-label', 'Select ' + title);
@@ -110,7 +110,7 @@ function render(items) {
       button.append(element('strong', 'Restore'));
     }
     list.append(li);
-    rows.push({ button, box, url: item.url });
+    rows.push({ button, box, item });
   }
 }
 
@@ -246,7 +246,10 @@ function switchView(next) {
   $('archive').hidden = !imported;
   $('query').value = '';
   $('filters').hidden = true;
-  if (!imported) return refresh();
+  if (!imported) {
+    $('remove').disabled = false;
+    return refresh();
+  }
   $('range').value = '0';
   loadArchive();
 }
@@ -259,7 +262,7 @@ function archiveControls(busy) {
   $('choose').hidden = $('instructions').hidden = !!pending;
   $('erase').hidden = !!pending || !snapshot?.items.length;
   $('discard').hidden = $('save').hidden = !pending;
-  for (const id of ['choose', 'erase', 'discard', 'save']) $(id).disabled = busy;
+  for (const id of ['choose', 'erase', 'discard', 'save', 'remove']) $(id).disabled = busy;
 }
 
 async function loadArchive(message = '') {
@@ -270,6 +273,7 @@ async function loadArchive(message = '') {
   historyQuery = pending = snapshot = null;
   clearSelection();
   $('eraseDialog').close();
+  dialog.close();
   $('results').replaceChildren();
   $('filters').hidden = $('paging').hidden = $('allow').hidden = $('retry').hidden = true;
   $('summary').textContent = '';
@@ -325,16 +329,18 @@ async function reviewFile() {
   }
 }
 
-async function changeArchive(additions) {
+async function changeArchive(change) {
   const current = ++archiveGeneration;
   const revision = snapshot.revision;
   archiveControls(true);
   let message;
   try {
     const { archive } = await import('./history-view-import.js');
-    await archive(revision, additions);
+    await archive(revision, change);
     channel.postMessage('changed');
-    message = additions ? 'Imported ' + counted(additions.length, 'visit') + '.' : 'Cleared imported history.';
+    if (change.remove) message = 'Removed ' + counted(change.remove.length, 'imported visit') + '.';
+    else if (change.add) message = 'Imported ' + counted(change.add.length, 'visit') + '.';
+    else message = 'Cleared imported history.';
   } catch {
     message = 'Couldn’t update imported history. Check for changes or low storage and try again.';
   }
@@ -349,13 +355,13 @@ function connect() {
   $('choose').onclick = () => $('file').click();
   $('file').onchange = reviewFile;
   $('discard').onclick = () => switchView('imported');
-  $('save').onclick = () => pending && changeArchive(pending);
+  $('save').onclick = () => pending && changeArchive({ add: pending });
   $('erase').onclick = () => $('eraseDialog').showModal();
   $('keep').onclick = () => $('eraseDialog').close();
   $('eraseConfirm').onclick = () => {
     if (!$('eraseDialog').open || !imported || pending) return;
     $('eraseDialog').close();
-    changeArchive();
+    changeArchive({ clear: true });
   };
   $('retry').onclick = () => imported ? loadArchive() : refresh(0, historyQuery ? offset : null);
   $('newer').onclick = () => {
@@ -385,17 +391,25 @@ function connect() {
     $('confirm').onclick = null;
   };
   $('remove').onclick = () => {
-    const urls = rows.filter(row => row.box?.checked).map(row => row.url);
-    if (!urls.length) return;
-    $('addresses').replaceChildren(...urls.map(url => element('li', url)));
+    const selected = rows.filter(row => row.box?.checked).map(row => row.item);
+    if (!selected.length || pending || closed) return;
+    $('warning').textContent = imported ? 'Remove selected imported visits?' : 'Delete all visits to these addresses?';
+    $('scope').textContent = imported
+      ? 'Only these visits will be removed from this profile’s imported history. Your file and browsing history won’t change.'
+      : 'This includes visits outside the selected time range. You can’t undo this.';
+    $('confirm').textContent = imported ? 'Remove selected visits' : 'Delete all visits';
+    $('addresses').replaceChildren(...selected.map(item => element('li', imported
+      ? (item.title || item.url) + ' · ' + new Date(item.time).toLocaleString() + ' · ' + item.url
+      : item.url)));
     dialog.showModal();
     const current = generation;
     $('confirm').onclick = async function confirm() {
       if (!dialog.open || current !== generation || $('confirm').onclick !== confirm) return;
       dialog.close();
+      if (imported) return changeArchive({ remove: selected });
       $('remove').disabled = true;
       $('newer').disabled = $('older').disabled = true;
-      const results = await Promise.allSettled(urls.map(async url => chrome.history.deleteUrl({ url })));
+      const results = await Promise.allSettled(selected.map(async ({ url }) => chrome.history.deleteUrl({ url })));
       $('remove').disabled = false;
       if (current !== generation) return;
       await refresh();

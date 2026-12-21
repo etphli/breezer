@@ -237,7 +237,7 @@ test('review and save distinct older visits locally without history access, then
   assert.equal(await other.evaluate(async () => {
     const { archive } = await import('./history-view-import.js');
     try {
-      await archive(beforeClear.revision, beforeClear.items);
+      await archive(beforeClear.revision, { add: beforeClear.items });
       return false;
     } catch {
       return true;
@@ -259,4 +259,34 @@ test('malformed and excessive imports leave the archive empty', { skip }, async 
   await page.getByText(/Limit exceeded/).waitFor();
   assert.equal(await page.isVisible('#save'), false);
   assert.equal(await page.locator('.entry').count(), 0);
+});
+
+test('selection removes exact imported visits without touching native history or other visits to the URL', { skip }, async t => {
+  const page = await open(t, { denied: true });
+  await page.click('#imported');
+  await page.getByText('No imported visits yet.').waitFor();
+  const visits = [0, 1, 2].map(i => ({
+    url: urls[0], title: 'Visit ' + i, time_usec: Date.UTC(2017, 0, 1) * 1000 + i,
+  }));
+  await page.setInputFiles('#file', takeout(visits));
+  await page.click('#save');
+  await page.getByText('Imported 3 visits.').waitFor();
+  await page.locator('.entry').first().waitFor();
+  await page.focus('#query');
+  for (const key of ['ArrowDown', 'Space', 'Shift+ArrowDown']) await page.keyboard.press(key);
+  assert.equal(await page.locator(':checked[type=checkbox]').count(), 2);
+  await page.click('#remove');
+  assert.match(await page.textContent('#warning'), /imported visits/);
+  assert.equal(await page.locator('#addresses li').count(), 2);
+  await page.click('#cancel');
+  assert.equal(await page.locator('.entry').count(), 3);
+  await page.click('#remove');
+  await page.click('#confirm');
+  await page.getByText('Removed 2 imported visits.').waitFor();
+  await page.reload();
+  await page.click('#imported');
+  await page.getByText('1 imported visit', { exact: true }).waitFor();
+  await page.locator('.entry').first().waitFor();
+  assert.deepEqual(await page.locator('.entry span').allTextContents(), ['Visit 0']);
+  assert.deepEqual(await page.evaluate(() => [fx.requests, fx.deleted, fx.searches]), [[], [], []]);
 });

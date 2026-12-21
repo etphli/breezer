@@ -15,10 +15,47 @@ export function webUrl(value) {
   return null;
 }
 
-export function validSite({ keyword, template } = {}) {
-  if (typeof keyword !== 'string' || !/^[a-z0-9_-]{1,32}$/.test(keyword) || typeof template !== 'string' || template.length > 1024) return false;
-  // Only paths, queries and fragments may vary with what the user types.
-  return /^https:\/\/[^/?#{}\s]+(?:[/?#]|$)/i.test(template) && !!webUrl(template);
+// Only paths, queries and fragments may vary with what the user types.
+const fixedHost = value => /^https:\/\/[^/?#{}\s]+(?:[/?#]|$)/i.test(value) && !!webUrl(value);
+
+export function suggestionEndpoint(value) {
+  return typeof value === 'string' && value.length <= 1024 && value.includes('{q}') && fixedHost(value)
+    ? new URL(value.replaceAll('{q}', '')).origin : null;
+}
+
+// A keyword or a name identifies each saved row. Remote suggestions need a
+// keyword so ordinary typing is never sent to a suggestion service.
+export function validSite({ keyword, name, template, wikipedia, endpoint } = {}) {
+  if (keyword !== undefined && (typeof keyword !== 'string' || !/^[a-z0-9_-]{1,32}$/.test(keyword))) return false;
+  if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > 48)) return false;
+  if (keyword === undefined && name === undefined) return false;
+  if (typeof template !== 'string' || template.length > 1024 || !fixedHost(template)) return false;
+  if (wikipedia !== undefined && wikipedia !== true) return false;
+  if (endpoint !== undefined && !suggestionEndpoint(endpoint)) return false;
+  return !((wikipedia || endpoint) && (keyword === undefined || !template.includes('{q}') || (wikipedia && endpoint)));
+}
+
+export const siteKey = site => site.keyword || '#' + site.name.trim().toLowerCase();
+
+// OpenSearch replies are [query, [titles], ...]. Only titles are used, so a
+// service can suggest search terms but never a navigation address.
+export function suggestionTitles(data) {
+  return Array.isArray(data?.[1]) ? data[1].filter(title => typeof title === 'string' && title.trim() && title.length <= 200).slice(0, 4) : [];
+}
+
+// Named fixed addresses match by name, with or without a keyword. Named
+// templates without a keyword offer the typed text. The caller skips both while
+// a keyword, folder, tab or command prefix is active.
+export function customRows(query, sites) {
+  const text = query.trim();
+  if (!text) return { fixed: [], templates: [] };
+  const named = sites.filter(site => site.name);
+  const fixed = named.filter(site => !site.template.includes('{q}'))
+    .map(site => ({ site, contents: site.name, aliases: [site.keyword, new URL(site.template).host].join(' '), url: site.template }));
+  const templates = named.filter(site => site.keyword === undefined && site.template.includes('{q}')).slice(0, 2).map(site => ({
+    site, url: new URL(site.template.replaceAll('{q}', encodeURIComponent(text.toWellFormed()))).href,
+  }));
+  return { fixed: matching(fixed, text), templates };
 }
 
 export function siteQuery(text, sites) {

@@ -26,7 +26,7 @@
     "idle"
   ],
   "host_permissions": ["https://breezer-browser.vercel.app/*", "https://api.search.brave.com/*", "https://search.brave.com/*", "https://commons.wikimedia.org/*", "https://en.wikipedia.org/*"],
-  "optional_permissions": ["history", "declarativeNetRequestWithHostAccess"],
+  "optional_permissions": ["history", "management", "declarativeNetRequestWithHostAccess"],
   "optional_host_permissions": ["http://localhost/*", "https://libretranslate.com/*", "http://*/*", "https://*/*"],
   "background": {
     "service_worker": "background.js",

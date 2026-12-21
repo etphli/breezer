@@ -96,3 +96,52 @@ test('search and startup save independently of preset previews', { skip }, async
   await page.selectOption('#browser-startup', '1');
   assert.deepEqual(await page.evaluate(() => fx.calls), [['search', 'b'], ['session.restore_on_startup', 1]]);
 });
+
+test('setup code previews and replays choices with independent consent and repeat-safe favorites', { skip }, async t => {
+  const page = await open(t);
+  const saved = () => page.evaluate(() => fx.local['workspace.v1'].favorites);
+  const original = await saved();
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: async text => { window.copied = text; } },
+  }));
+  await page.selectOption('#source', 'Zen');
+  await page.getByLabel('GitHub').check();
+  await page.click('#copy-code');
+  const code = await page.evaluate(() => window.copied);
+  assert.equal(code, 'B1-210-0000100000');
+  await page.click('#reset-code');
+  assert.equal(await page.getByLabel('GitHub').isChecked(), false);
+  await page.fill('#setup-code', code + 'https://bad.test');
+  await page.click('#review-code');
+  await page.getByText('Check the setup code. No choices changed.').waitFor();
+  await page.fill('#setup-code', code);
+  await page.click('#review-code');
+  assert.equal(await page.inputValue('#tabs'), 'compact');
+  assert.equal(await page.getByLabel('GitHub').isChecked(), true);
+  assert.deepEqual(await saved(), original);
+  assert.deepEqual(await page.evaluate(() => fx.calls), []);
+  await page.click('#add-apps');
+  await page.getByText('Added 1 favorite.').waitFor();
+  await page.click('#add-apps');
+  await page.getByText('These apps are already in Favorites.').waitFor();
+  assert.deepEqual((await saved()).slice(0, -1), original);
+  assert.equal((await saved()).at(-1).url, 'https://github.com/');
+  assert.deepEqual(await page.evaluate(() => fx.calls), []);
+});
+
+test('a setup code cannot partially overwrite a full Favorites grid', { skip }, async t => {
+  const page = await open(t);
+  const saved = () => page.evaluate(() => fx.local['workspace.v1'].favorites);
+  const original = await saved();
+  await page.fill('#setup-code', 'B1-010-1111111111');
+  await page.click('#review-code');
+  await page.click('#add-apps');
+  await page.getByText(/Not enough room/).waitFor();
+  assert.deepEqual(await saved(), original);
+  await page.getByLabel('YouTube').uncheck();
+  await page.getByLabel('Spotify').uncheck();
+  await page.click('#add-apps');
+  await page.getByText('Added 8 favorites.').waitFor();
+  assert.deepEqual((await saved()).slice(0, original.length), original);
+  assert.equal((await saved()).length, 12);
+});
