@@ -7,6 +7,9 @@ source_set("webkit_host") {
   sources = [
     "BreezerWebKit.h",
     "BreezerWebKit.m",
+    "WebKitLifecycle.h",
+    "WebKitMenu.h",
+    "WebKitMenu.m",
   ]
   frameworks = [
     "Cocoa.framework",

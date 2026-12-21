@@ -205,8 +205,12 @@ static void CompileBlockList(NSArray<NSString *> *domains, void (^done)(WKConten
   NSButton *_forward;
   NSButton *_reload;
   NSURL *_initialURL;
-  BOOL _committed;
+  NSURL *_committedURL;
   NSUInteger _generation;
+}
+
++ (BOOL)canOpenURL:(NSURL *)url {
+  return Site(url) != nil;
 }
 
 + (void)confirmURL:(NSURL *)url inWindow:(NSWindow *)window engine:(NSString *)action
@@ -391,11 +395,17 @@ static void CompileBlockList(NSArray<NSString *> *domains, void (^done)(WKConten
 }
 
 - (NSURL *)currentURL {
-  return _committed && !_profile.retired && !_web.loading && Site(_web.URL) ? _web.URL : nil;
+  return !_profile.retired && !_web.loading && [_committedURL isEqual:_web.URL]
+      ? _committedURL : nil;
 }
 
 - (void)refresh {
-  _address.stringValue = _committed && Site(_web.URL) ? _web.URL.absoluteString : @"";
+  // A provisional load can change WKWebView.URL before replacing the
+  // document. Only follow same-document changes in committed history.
+  if (_committedURL && !_web.loading && Site(_web.URL) &&
+      [_web.backForwardList.currentItem.URL isEqual:_web.URL])
+    _committedURL = _web.URL;
+  _address.stringValue = _committedURL.absoluteString ?: @"";
   _back.enabled = _web.canGoBack;
   _forward.enabled = _web.canGoForward;
   _reload.enabled = !_profile.retired;
@@ -529,13 +539,12 @@ static void CompileBlockList(NSArray<NSString *> *domains, void (^done)(WKConten
 
 - (void)webView:(WKWebView *)webView didStartProvisionalNavigation:(WKNavigation *)navigation {
   ++_generation;
-  _committed = NO;
   _status.stringValue = @"Loading…";
   [self refresh];
 }
 
 - (void)webView:(WKWebView *)webView didCommitNavigation:(WKNavigation *)navigation {
-  _committed = YES;
+  _committedURL = Site(webView.URL) ? webView.URL : nil;
   _status.stringValue = @"";
   [self refresh];
 }
@@ -546,10 +555,12 @@ static void CompileBlockList(NSArray<NSString *> *domains, void (^done)(WKConten
 
 - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation
       withError:(NSError *)error {
-  if ([error.domain isEqual:NSURLErrorDomain] && error.code == NSURLErrorCancelled)
-    return;
-  _committed = NO;
-  _status.stringValue = @"Page couldn’t load. Check the address, site filters and connection, then reload.";
+  if ([error.domain isEqual:NSURLErrorDomain] && error.code == NSURLErrorCancelled) {
+    if ([_status.stringValue isEqual:@"Loading…"])
+      _status.stringValue = @"";
+  } else {
+    _status.stringValue = @"Page couldn’t load. Check the address, site filters and connection.";
+  }
   [self refresh];
 }
 
@@ -558,7 +569,7 @@ static void CompileBlockList(NSArray<NSString *> *domains, void (^done)(WKConten
 }
 
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView {
-  _committed = NO;
+  _committedURL = nil;
   _status.stringValue = @"The page stopped responding. Reload to try again.";
   [self refresh];
 }

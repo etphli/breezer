@@ -28,6 +28,7 @@
   fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #expr); exit(1); \
 } } while (0)
 
+static BOOL interactive = NO;
 static void Wait(BOOL (^ready)(void), int line) {
   NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:10];
   while (!ready()) {
@@ -36,7 +37,16 @@ static void Wait(BOOL (^ready)(void), int line) {
       exit(1);
     }
     @autoreleasepool {
-      [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+      NSDate *until = [NSDate dateWithTimeIntervalSinceNow:0.02];
+      if (interactive) {
+        NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:until
+            inMode:NSDefaultRunLoopMode dequeue:YES];
+        if (event)
+          [NSApp sendEvent:event];
+        [NSApp updateWindows];
+      } else {
+        [NSRunLoop.currentRunLoop runUntilDate:until];
+      }
     }
   }
 }
@@ -246,10 +256,12 @@ static void Features(BZWebKitProfile *temporary) {
   Await([Status(tab) containsString:@"Blocked"]);
   Check([tab.currentURL isEqual:Page(@"/changed")]);
   [Web(tab) loadRequest:[NSURLRequest requestWithURL:Page(@"/unsupported")]];
-  Await(!Web(tab).loading && !tab.currentURL);
+  Await(!Web(tab).loading && [tab.currentURL isEqual:Page(@"/changed")]);
+  Check([[[tab valueForKey:@"address"] stringValue] isEqual:Page(@"/changed").absoluteString]);
   Check(![Status(tab) isEqual:@"Loading…"]);
   [Web(tab) loadRequest:[NSURLRequest requestWithURL:Page(@"/redirect")]];
-  Await(!Web(tab).loading && !tab.currentURL);
+  Await(!Web(tab).loading && [tab.currentURL isEqual:Page(@"/changed")]);
+  Check([[[tab valueForKey:@"address"] stringValue] isEqual:Page(@"/changed").absoluteString]);
   Check(!Web(tab).URL.isFileURL);
   puts("PASS navigation history, script scheme block, unsupported response and redirect");
 
@@ -272,12 +284,19 @@ static void Features(BZWebKitProfile *temporary) {
   puts("PASS unprotected audio play and pause, unavailable PiP, media failure without handoff");
 }
 
+#include "MenuTests.inc"
+
 int main(int argc, char **argv) {
   @autoreleasepool {
     [NSApplication sharedApplication];
     [NSApp finishLaunching];
     setbuf(stdout, NULL);
     base = @(argv[1]);
+    if ([@(argv[3]) isEqual:@"menu"]) {
+      interactive = YES;
+      MenuTest();
+      return 0;
+    }
     BZWebKitProfile *restart = [[BZWebKitProfile alloc] initWithIdentifier:
         [[NSUUID alloc] initWithUUIDString:@(argv[2])]];
     BOOL seeding = [@(argv[3]) isEqual:@"seed"];

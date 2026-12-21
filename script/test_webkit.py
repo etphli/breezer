@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build and exercise the macOS host in a disposable AppKit bundle."""
 
+import argparse
 import http.server
 import io
 import os
@@ -69,6 +70,10 @@ class Fixture(http.server.BaseHTTPRequestHandler):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--menu', action='store_true',
+                        help='Show disposable AppKit windows and exercise native consent buttons')
+    args = parser.parse_args()
     (ROOT / 'build').mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='breezer-webkit-', dir=ROOT / 'build') as scratch, \
             http.server.ThreadingHTTPServer(('127.0.0.1', 0), Fixture) as server:
@@ -79,21 +84,23 @@ def main():
             'CFBundleExecutable': binary.name,
             'CFBundleIdentifier': 'io.github.breezer.WebKitTest.' + uuid.uuid4().hex,
             'CFBundlePackageType': 'APPL',
-            'LSBackgroundOnly': True,
+            'LSUIElement' if args.menu else 'LSBackgroundOnly': True,
             'NSAppTransportSecurity': {'NSAllowsLocalNetworking': True},
         }
         (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
         subprocess.run([
             'xcrun', 'clang', '-mmacosx-version-min=14.0', '-fobjc-arc', '-fmodules',
             '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter', '-Ifeatures/webkit',
-            'features/webkit/BreezerWebKit.m', 'tests/webkit/HostTests.m',
+            'features/webkit/BreezerWebKit.m', 'features/webkit/WebKitMenu.m',
+            # Exercise the same C linkage as the Chromium Objective-C++ caller.
+            '-x', 'objective-c++', 'tests/webkit/HostTests.m', '-lc++',
             '-framework', 'Cocoa', '-framework', 'WebKit', '-o', binary,
         ], cwd=ROOT, check=True)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             profile = str(uuid.uuid4())
             env = {**os.environ, 'CFFIXED_USER_HOME': scratch, 'HOME': scratch}
-            for stage in ('seed', 'verify'):
+            for stage in (('menu',) if args.menu else ('seed', 'verify')):
                 subprocess.run([binary, f'http://127.0.0.1:{server.server_port}', profile, stage],
                                check=True, timeout=100, env=env)
         finally:

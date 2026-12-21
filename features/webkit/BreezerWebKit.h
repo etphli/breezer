@@ -41,6 +41,8 @@ API_AVAILABLE(macos(14.0))
                          bundle:(nullable NSBundle *)bundle NS_UNAVAILABLE;
 - (instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
 
++ (BOOL)canOpenURL:(NSURL *)url;
+
 // Call only from a native user gesture. Review the full URL in an AppKit
 // sheet before creating the view. A nil result means cancel or unavailable.
 // Return YES from accept to attach and start the tab. No requests on refusal.
