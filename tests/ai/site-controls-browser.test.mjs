@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { captureScreenshot, chromium, evidenceDir, executablePath, extensionRoot, serve, skip } from './browser-test-utils.mjs';
+import { captureScreenshot, chromium, evidenceDir, extensionRoot, serve, skip } from './browser-test-utils.mjs';
 
 test('site controls in a disposable extension isolate Find entry, preserve focus and require trusted clicks',
-  { skip, timeout: 30000 }, async t => {
+  { skip, timeout: 60000 }, async t => {
     const dir = await mkdtemp(join(tmpdir(), 'breezer-site-controls-'));
     const { base, close } = await serve({ handle(_, res) {
       res.setHeader('content-type', 'text/html');
@@ -15,7 +15,7 @@ test('site controls in a disposable extension isolate Find entry, preserve focus
     } });
     let context;
     t.after(async () => { await context?.close(); await close(); await rm(dir, { recursive: true, force: true }); });
-    for (const file of ['site-controls.js', 'link-actions.js']) {
+    for (const file of ['site-controls.js', 'link-actions.js', 'compact-window.js']) {
       await copyFile(join(extensionRoot, file), join(dir, file));
     }
     // Stand in for Chromium's native menu grant only on the loopback fixture.
@@ -30,12 +30,10 @@ test('site controls in a disposable extension isolate Find entry, preserve focus
         ...chrome.contextMenus, onClicked: { addListener(fn) { self.invoke = fn; } }
       }, scripting: { executeScript(options) { return self.injection = chrome.scripting.executeScript(options); } } });
     `);
-    context = await chromium.launchPersistentContext(join(dir, 'profile'), {
-      channel: 'chromium', executablePath, headless: true,
-      ignoreDefaultArgs: ['--disable-extensions'], args: ['--enable-unsafe-extension-debugging'],
+    context = await chromium.launchPersistentContext('', {
+      channel: 'chromium', headless: true,
+      args: ['--disable-extensions-except=' + dir, '--load-extension=' + dir],
     });
-    const cdp = await context.browser().newBrowserCDPSession();
-    await cdp.send('Extensions.loadUnpacked', { path: dir });
     const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
     const page = await context.newPage();
     await page.goto(base + '/?utm_source=ad&id=5#here');

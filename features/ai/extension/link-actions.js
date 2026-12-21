@@ -1,3 +1,6 @@
+import { openCompact, toggleCompact } from './compact-window.js';
+export { toggleCompact };
+
 // Only remove known advertising parameters. Re-serializing URLSearchParams
 // changes escaping, repeated fields and flag-only arguments on real links.
 const tracking = /^(?:utm_(?:source|medium|campaign|term|content|id|source_platform|creative_format|marketing_tactic)|gclid|dclid|fbclid|msclkid|twclid|ttclid|gbraid|wbraid|mc_cid|mc_eid|igshid|igsh)$/i;
@@ -21,68 +24,10 @@ export function cleanLink(value) {
   return value.slice(0, start) + (keep.length ? '?' + keep.join('&') : '') + suffix;
 }
 
-const sizes = { type: 'popup', width: 620, height: 720, focused: true };
 const web = ['http://*/*', 'https://*/*'];
 const openId = 'breezer-compact-link';
 const moveId = 'breezer-compact-toggle';
 const copyId = 'breezer-clean-link';
-
-const originsKey = 'compactTabOrigins';
-const maxOrigins = 64;
-let pending = Promise.resolve();
-
-// Serialize the session read/modify/write across command and menu invocations.
-export function toggleCompact(api, tab) {
-  const transfer = pending.then(() => transferTab(api, tab));
-  pending = transfer.catch(() => {});
-  return transfer;
-}
-
-async function transferTab(api, tab) {
-  if (!Number.isInteger(tab?.id) || tab.incognito || !/^https?:\/\//.test(tab.url)) return;
-  const window = await api.windows.get(tab.windowId);
-  if (window.incognito || !['normal', 'popup'].includes(window.type)) return;
-  const session = api.storage?.session;
-  const saved = await session?.get(originsKey).catch(() => null);
-  const origins = saved?.[originsKey] ?? [];
-  const origin = window.type === 'popup' && origins.find(entry =>
-    entry.tabId === tab.id && entry.popupId === window.id);
-  const destination = origin && await api.windows.get(origin.windowId, { populate: true }).catch(() => null);
-  const live = await api.tabs.get(tab.id);
-  if (!live.active || live.windowId !== window.id || live.url !== tab.url) return;
-
-  // Transfer the existing WebContents, including form state and session history.
-  const remaining = origins.filter(entry => entry.tabId !== tab.id);
-  if (window.type === 'normal') {
-    const popup = await api.windows.create({ tabId: tab.id, ...sizes });
-    if (!saved || !Number.isInteger(popup?.id)) return;
-    remaining.push({ tabId: tab.id, popupId: popup.id, windowId: window.id, index: live.index });
-  } else {
-    let moved = false;
-    if (destination?.type === 'normal' && !destination.incognito) {
-      const tabs = destination.tabs;
-      let index = Math.min(origin.index, tabs.length);
-      // A group may now straddle the old position. Insert after it.
-      while (tabs[index]?.groupId >= 0 && tabs[index - 1]?.groupId === tabs[index].groupId) index++;
-      try {
-        await api.tabs.move(tab.id, { windowId: destination.id, index });
-        moved = true;
-      } catch {
-        // The destination may have closed during the move.
-        const current = await api.tabs.get(tab.id);
-        if (!current.active || current.windowId !== window.id || current.url !== tab.url) return;
-      }
-    }
-    if (moved) {
-      await api.tabs.update(tab.id, { active: true });
-      await api.windows.update(destination.id, { focused: true });
-    } else {
-      await api.windows.create({ tabId: tab.id, type: 'normal', focused: true });
-    }
-    if (!origin) return;
-  }
-  await session.set({ [originsKey]: remaining.slice(-maxOrigins) });
-}
 
 export function registerLinkActions(api) {
   api.runtime.onInstalled.addListener(() => {
@@ -108,7 +53,9 @@ export function registerLinkActions(api) {
     }
     if (!/^https?:\/\//i.test(info.linkUrl)) return;
     if (info.menuItemId === openId) {
-      void api.windows.create({ ...sizes, url: info.linkUrl }).catch(() => {});
+      return openCompact(api, info.linkUrl, {
+        windowId: tab.windowId, index: tab.index + 1,
+      }).catch(() => {});
     } else if (info.menuItemId === copyId) {
       void api.scripting.executeScript({
         target: { tabId: tab.id },

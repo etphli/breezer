@@ -1,4 +1,4 @@
-import { compilePattern, groupTargets, isGroupTarget, resolveRoute, ROUTING_KEY } from './link-routing.js';
+import { compilePattern, groupTargets, isGroupTarget, resolveRoute, ROUTING_KEY, shadowedRules } from './link-routing.js';
 import { WorkspaceStore, STORE_KEY, normalizeStore } from './workspace-store.js';
 
 const $ = selector => document.querySelector(selector);
@@ -12,6 +12,7 @@ let spaces;
 let targets;
 let groups = new Map();
 let refreshId = 0;
+let noteId = 0;
 
 function groupLabel(target) {
   const name = target.slice(6);
@@ -38,8 +39,24 @@ function clearResult() {
   $('.match')?.classList.remove('match');
 }
 
+const currentRules = () => [...list.children].map(row => ({
+  pattern: row.querySelector('input').value.trim(), source: row.querySelector('.source').value,
+}));
+
+// Flag rules that an earlier rule always beats, such as anything after a
+// catch-all for the same source. They stay saved but never take effect.
+function updateNotes() {
+  const shadowed = shadowedRules(currentRules());
+  [...list.children].forEach((row, i) => {
+    const note = row.querySelector('.note');
+    note.hidden = shadowed[i] < 0;
+    note.textContent = note.hidden ? '' : 'Never used: rule ' + (shadowed[i] + 1) + ' always matches first.';
+  });
+}
+
 function changed() {
   clearResult();
+  updateNotes();
   status.textContent = 'Unsaved changes';
   $('#save').disabled = false;
 }
@@ -51,6 +68,7 @@ function updateOrder() {
     up.disabled = i === 0;
     down.disabled = i === list.children.length - 1;
   });
+  updateNotes();
 }
 
 function addRule(rule = {}) {
@@ -58,6 +76,7 @@ function addRule(rule = {}) {
   const input = row.querySelector('input');
   input.value = rule.pattern || '';
   input.oninput = () => input.setCustomValidity('');
+  input.setAttribute('aria-describedby', (row.querySelector('.note').id = 'note-' + ++noteId));
   row.querySelector('.source').value = rule.source || '';
   destinations(row.querySelector('.target'), rule.target);
   const [up, down, remove] = row.querySelectorAll('button');
@@ -84,7 +103,7 @@ function readEditor() {
   const rules = [...list.children].map(row => {
     const input = row.querySelector('input');
     const pattern = input.value.trim();
-    input.setCustomValidity(compilePattern(pattern) ? '' : 'Enter a host, *.domain or an HTTP or HTTPS prefix.');
+    input.setCustomValidity(compilePattern(pattern) ? '' : 'Enter a host, *.domain, an HTTP or HTTPS prefix or * for every link.');
     return { pattern, source: row.querySelector('.source').value, target: row.querySelector('.target').value };
   });
   return $('#editor').reportValidity() ? { rules, fallback: fallback.value } : null;
@@ -165,14 +184,21 @@ async function init() {
       output.value = 'Enter an HTTP or HTTPS link without sign-in details.';
       return;
     }
-    const { index, target } = route;
+    const { index, target, overlaps, unavailable } = route;
     (list.children[index] || $('#fallback')).classList.add('match');
     let label = targets.get(target);
     if (isGroupTarget(target)) {
       label = groupLabel(target);
       if (groups.get(target) == null) label += ' — link won’t open';
     }
-    output.value = (index < 0 ? 'Fallback' : 'Rule ' + (index + 1)) + ' → ' + label;
+    const notes = [];
+    if (unavailable >= 0) notes.push('Rule ' + (unavailable + 1) + ' matched, but its space is unavailable');
+    if (overlaps.length) {
+      notes.push('Also matches rule' + (overlaps.length > 1 ? 's ' : ' ') + overlaps.map(i => i + 1).join(', ')
+        + ', which ' + (overlaps.length > 1 ? 'are' : 'is') + ' skipped');
+    }
+    output.value = (index < 0 ? 'Fallback' : 'Rule ' + (index + 1)) + ' → ' + label
+      + notes.map(note => '. ' + note).join('') + (notes.length ? '.' : '');
   };
 }
 

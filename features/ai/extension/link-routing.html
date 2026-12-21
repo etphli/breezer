@@ -14,13 +14,14 @@
   <p>Right-click a web link in Breezer and choose <strong>Open link with rules</strong>. Ordinary clicks stay unchanged.</p>
   <form id="editor">
     <header><h2>First match wins</h2><button id="add" type="button">+ Add rule</button></header>
-    <p>Use an exact host like example.org, subdomains like *.example.org or a URL prefix like https://example.org/docs/. Breezer is the only known source app for this command.</p>
+    <p>Use an exact host like example.org, subdomains like *.example.org, a URL prefix like https://example.org/docs/ or * for every link. Breezer is the only known source app for this command.</p>
     <div class="sheet">
       <ol id="rules"></ol>
       <div id="fallback"><label for="otherwise">If nothing matches</label><select id="otherwise"></select></div>
     </div>
     <p>Tab groups match by name in the window where you click the link. If no group or several groups have that name, the link won’t open.</p>
     <p>Spaces share this Chromium profile and its sign-ins. If a space disappears, its rule uses the fallback. A missing fallback space opens a new tab.</p>
+    <p>Links clicked in a compact window open in the window it came from. When you switch a routed compact popup to a full window, it returns next to the tab where you clicked the link.</p>
     <footer><span id="status" role="status"></span><button class="primary" id="save">Save rules</button></footer>
   </form>
   <form id="tester">
@@ -44,6 +45,7 @@
       <button type="button" aria-label="Move down">↓</button>
       <button type="button" aria-label="Remove rule">×</button>
     </div>
+    <small class="note" hidden></small>
   </li>
 </template>
 </body>

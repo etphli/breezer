@@ -54,3 +54,4 @@ output { display: block; margin-top: 12px; overflow-wrap: anywhere; }
   .source, .target { grid-column: 2 / -1; }
   h2 { font-size: 17px; }
 }
+#rules .note { grid-column: 2 / -1; color: var(--quiet); font-size: 13px; }
