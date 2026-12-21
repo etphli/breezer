@@ -384,6 +384,7 @@ test('Firefox jsonlz4 backups import, and malformed backups invalidate the whole
   const compressed = mozLz4(good);
   const tweak = (offset, value) => { const copy = Buffer.from(compressed); copy[offset] = value; return copy; };
   for (const [name, bad] of [
+    ['b.json', firefoxFile(first, { type: 'text/x-moz-place-separator', children: [first] })],
     ['b.json', firefoxFile(first, null)], ['b.json', firefoxFile(first, { type: 'text/x-moz-place', title: 'x', uri: 4 })],
     ['b.json', firefoxFile(first, { type: 'text/x-moz-unknown' })], ['b.json', firefoxFile(first, { ...first, index: 'a' })],
     ['b.json', firefoxFile(first, { ...first, title: {} })], ['b.json', firefoxFile(box('x', 'X', {}))],

@@ -120,9 +120,9 @@ function readFirefox(root, add) {
       if ('index' in child && !Number.isSafeInteger(child.index)) throw new Error(invalid);
       if (child.title != null && typeof child.title !== 'string') throw new Error(invalid);
     }
-    // Backups list children in index order already; sort only when every child says otherwise.
+    // Trust index order only when every sibling provides one.
     if (!children.every(child => 'index' in child)) return children;
-    return children.map((child, at) => [child, at]).sort((a, b) => a[0].index - b[0].index || a[1] - b[1]).map(([child]) => child);
+    return children.sort((a, b) => a.index - b.index);
   }
   function visit(node, path, depth) {
     if (node.type === 'text/x-moz-place') {
@@ -133,10 +133,10 @@ function readFirefox(root, add) {
       if (depth >= 24) throw new Error(tooLarge);
       // Tag folders repeat bookmarks already filed elsewhere.
       if (node.root === 'tagsFolder' || node.guid === 'tags________') return;
-      const name = depth ? label(placesRoots[node.guid] ?? node.title ?? '', 80) : '';
+      const name = depth ? label(Object.hasOwn(placesRoots, node.guid) ? placesRoots[node.guid] : node.title ?? '', 80) : '';
       const next = name ? [...path, name] : path;
       for (const child of ordered(node.children)) visit(child, next, depth + 1);
-    } else if (node.type !== 'text/x-moz-place-separator') {
+    } else if (node.type !== 'text/x-moz-place-separator' || 'children' in node || 'uri' in node) {
       throw new Error(invalid);
     }
   }
