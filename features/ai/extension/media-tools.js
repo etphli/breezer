@@ -48,8 +48,12 @@ function registerAutoPip(api) {
   const refresh = () => run(() => reconcileAutoPip(api));
   // What the menu last displayed. Chrome shows one global checkbox, so after a
   // fast tab or window switch it can still show another site's label and state
-  // until the next update lands. A click then reflects the old site.
-  let shown = null;
+  // until the next update lands. Each update also limits the menu to the
+  // labelled site's pages and hides it elsewhere, so Chrome itself never shows
+  // one site's label on another. The menu ID stays fixed and names no site.
+  // undefined: this worker has not updated the menu since it started, and the
+  // browser's own scoping is the only record. null: the last update failed.
+  let shown;
   let syncing = 0;
   const sync = () => {
     syncing++;
@@ -61,16 +65,17 @@ function registerAutoPip(api) {
         const checked = !!key && (await api.storage.local.get(key))[key] === true;
         const state = { site, checked };
         if (!api.contextMenus.update) return resolve();
-        api.contextMenus.update(autoMenu, {
-          checked, title: site ? 'Float ' + new URL(site).hostname + ' videos when I switch tabs' : 'Float this site’s videos when I switch tabs',
-        }, () => {
+        api.contextMenus.update(autoMenu, site ? {
+          checked, visible: true, documentUrlPatterns: [site + '/*'],
+          title: 'Float ' + new URL(site).hostname + ' videos when I switch tabs',
+        } : { checked: false, visible: false }, () => {
           shown = api.runtime.lastError ? null : state;
           resolve();
         });
       })().catch(() => { shown = null; resolve(); });
     })).finally(() => { syncing--; });
   };
-  api.runtime.onStartup?.addListener(refresh);
+  api.runtime.onStartup?.addListener(() => { refresh(); sync(); });
   api.runtime.onInstalled?.addListener(refresh);
   api.permissions.onRemoved?.addListener(() => { refresh(); sync(); });
   api.storage.onChanged?.addListener((changes, area) => {
@@ -91,7 +96,7 @@ function registerAutoPip(api) {
       api.contextMenus.remove(autoMenu, () => {
         void api.runtime.lastError;
         api.contextMenus.create({
-          id: autoMenu, type: 'checkbox', checked: false, title: 'Float this site’s videos when I switch tabs',
+          id: autoMenu, type: 'checkbox', checked: false, visible: false, title: 'Float this site’s videos when I switch tabs',
           contexts: ['video', 'page'], documentUrlPatterns: ['http://*/*', 'https://*/*'],
         }, () => { void api.runtime.lastError; sync(); });
       });
@@ -103,8 +108,10 @@ function registerAutoPip(api) {
       const site = tab?.active && !tab.incognito && !(info.frameId > 0) && info.pageUrl === tab.url && autoPipSite(tab.url);
       // Act only on a checkbox that showed this site's own state. Otherwise
       // the user agreed to another site's label, so redraw and ask again.
-      const fresh = site && !syncing && shown?.site === site &&
-        (typeof info.wasChecked === 'boolean' ? info.wasChecked === shown.checked : info.checked !== shown.checked);
+      // After a worker restart Chrome kept the menu scoped to the site it
+      // names, so a click from this site's page saw this site's label.
+      const fresh = site && !syncing && (shown === undefined || (shown?.site === site &&
+        (typeof info.wasChecked === 'boolean' ? info.wasChecked === shown.checked : info.checked !== shown.checked)));
       if (!fresh) return sync();
       const key = AUTO_PIP_PREFIX + site;
       approvals.delete(tab.id);
