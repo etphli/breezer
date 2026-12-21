@@ -28,6 +28,10 @@ export function mountDemoControls(parent, { finish, transition }) {
           <div class="seg" role="radiogroup" aria-labelledby="dc-side" data-field="side">
             <button type="button" role="radio" data-value="left">Left</button><button type="button" role="radio" data-value="right">Right</button>
           </div></div>
+        <div class="demo-row" data-only="sidebar"><span id="dc-address">Address bar</span>
+          <div class="seg" role="radiogroup" aria-labelledby="dc-address" data-field="address">
+            <button type="button" role="radio" data-value="top">Top</button><button type="button" role="radio" data-value="sidebar">Sidebar</button>
+          </div></div>
         <div class="demo-row"><label for="dc-look">Look</label>
           <select id="dc-look" data-field="look">${LOOK_ORDER.map(id => `<option value="${id}">${LOOKS[id].name}</option>`).join('')}</select></div>
         <div class="demo-row"><span id="dc-mode">Appearance</span>
@@ -131,7 +135,7 @@ export function mountDemoControls(parent, { finish, transition }) {
         radio.tabIndex = on ? 0 : -1;
       }
     }
-    el.querySelector('[data-only="sidebar"]').hidden = state.tabs !== 'sidebar';
+    for (const row of el.querySelectorAll('[data-only="sidebar"]')) row.hidden = state.tabs !== 'sidebar';
     el.querySelector('#dc-look').value = state.look;
     const ai = el.querySelector('[data-act="ai"]');
     const aiText = el.querySelector('[data-ai-text]');

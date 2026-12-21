@@ -96,6 +96,7 @@ export function createWindow(container, { interactive = true } = {}) {
       <div class="bz-strip" data-region="strip"></div>
       <nav class="bz-side" data-region="side" aria-label="Tabs and spaces"></nav>
       <section class="bz-main" aria-label="Page">
+        <div class="bz-edge" aria-hidden="true"></div>
         <div class="bz-toolbar" data-region="toolbar"></div>
         <div class="bz-marks" data-region="marks"></div>
         <div class="bz-view" data-region="view"></div>
@@ -137,7 +138,8 @@ export function createWindow(container, { interactive = true } = {}) {
     }
     const info = tabInfo(activeId, s);
     const aiOpen = aiOn && (interactive ? s.aiOpen : previewHints.aiOpen === true);
-    return { s, aiOn, imported, sidebar, space, activeId, info, aiOpen };
+    const addressInSide = sidebar && state.address === 'sidebar';
+    return { s, aiOn, imported, sidebar, space, activeId, info, aiOpen, addressInSide };
   }
 
   // -------------------------------------------------------------- regions
@@ -182,6 +184,7 @@ export function createWindow(container, { interactive = true } = {}) {
     const dots = SPACES.map(x => `<button class="space-dot" data-act="space" data-id="${x.id}" data-key="space:${x.id}" aria-pressed="${x.id === d.s.space}" aria-label="${esc(x.name)} space" title="${esc(x.name)}" style="--c:${TONES[x.tone]}"><i></i></button>`).join('');
     el.innerHTML = `
       <div class="side-top"><span class="side-top-actions">${aiButton(d)}</span></div>
+      ${d.addressInSide ? `<div class="side-address" style="view-transition-name:bz-address">${addressMarkup(d)}</div>` : ''}
       <div class="favs">${favs}</div>
       <div class="space-head"><span class="space-name" style="--c:${TONES[spaceDef.tone]}">${esc(spaceDef.name)}</span><i></i></div>
       <div class="tablist">
@@ -212,15 +215,21 @@ export function createWindow(container, { interactive = true } = {}) {
       <button class="icon-btn strip-new" data-act="newtab" data-key="newtab" aria-label="New tab" title="New tab">${icon('plus', { size: 16 })}</button>`;
   }
 
-  function renderToolbar(state, d) {
-    const el = region('toolbar');
+  // The address field lives in the toolbar, or at the top of the sidebar when
+  // "Address bar: In the sidebar" is chosen. One name lets it fly between them.
+  function addressMarkup(d) {
     const info = d.info;
     const shown = info.kind === 'newtab' ? '' : info.kind === 'settings' ? 'Settings' : info.host;
-    const address = editingAddress && interactive
+    return editingAddress && interactive
       ? `<input class="address-input" data-key="address-input" aria-label="Address" value="${esc(info.kind === 'newtab' ? '' : info.host)}" placeholder="Search or enter address" spellcheck="false" autocomplete="off">`
       : `<button class="address-field" data-act="address" data-key="address" aria-label="Address: ${esc(shown || 'Search or enter address')}">
           ${info.kind === 'newtab' ? `<span class="address-placeholder">Search or enter address</span>` : `${info.kind === 'settings' ? '' : icon('lock', { size: 12, className: 'address-lock' })}<span>${esc(shown)}</span>`}
         </button>`;
+  }
+
+  function renderToolbar(state, d) {
+    const el = region('toolbar');
+    const address = d.addressInSide ? '' : `<div class="address-slot" style="view-transition-name:bz-address">${addressMarkup(d)}</div>`;
     el.innerHTML = `
       <span class="nav-btns">
         <button class="icon-btn" disabled aria-label="Back">${icon('back', { size: 16 })}</button>
@@ -351,7 +360,7 @@ export function createWindow(container, { interactive = true } = {}) {
       return [
         ...tabs.slice(0, 3).map(t => ({ type: 'tab', id: t.id, title: t.title, detail: 'Switch to tab', info: t })),
         ...favs.slice(0, 2).map(f => ({ type: 'fav', id: f.id, title: f.title, detail: 'Favorite', info: { letter: f.letter, color: f.color } })),
-      ];
+      ].slice(0, 4);
     }
     const hit = t => `${t.title} ${t.host ?? ''}`.toLowerCase().includes(query);
     return [
@@ -365,10 +374,10 @@ export function createWindow(container, { interactive = true } = {}) {
     const items = floatItems(q, d);
     floatPick = Math.min(floatPick, Math.max(0, items.length - 1));
     return items.map((item, i) => {
-      const mark = item.type === 'search' ? `<span class="fav fav-m fav-icon">${icon('search', { size: 12 })}</span>`
-        : `<span class="fav fav-m" style="--c:${item.info.color}">${esc(item.info.letter)}</span>`;
+      const mark = item.type === 'search' ? icon('search', { size: 17 })
+        : `<span class="fav fav-s" style="--c:${item.info.color}">${esc(item.info.letter)}</span>`;
       return `<li role="option" id="float-opt-${i}" class="float-opt" data-act="float-pick" data-type="${item.type}" data-id="${esc(item.id)}" aria-selected="${i === floatPick}">
-        ${mark}<span class="float-title">${esc(item.title)}</span><small>${esc(item.detail)}</small></li>`;
+        <span class="float-mark">${mark}</span><span class="float-title">${esc(item.title)}</span><span class="float-detail">${esc(item.detail)}</span></li>`;
     }).join('');
   }
 
@@ -379,16 +388,18 @@ export function createWindow(container, { interactive = true } = {}) {
     if (!open) { el.innerHTML = ''; return; }
     if (el.querySelector('.bz-float')) return; // keep the input and caret while open
     floatPick = 0;
+    // The setup preview shows the bar mid-search, as it looks in use.
+    const sample = interactive ? '' : 'alfama';
     el.innerHTML = `
       <div class="bz-float-scrim" data-act="float-dismiss"></div>
       <div class="bz-float" role="dialog" aria-label="Floating bar">
         <div class="float-field">
           <span class="float-ico">${icon('search', { size: 17 })}</span>
           <input class="float-input" data-key="float-input" role="combobox" aria-expanded="true" aria-controls="float-list" aria-autocomplete="list"
-            aria-activedescendant="float-opt-0" aria-label="Search or enter address" placeholder="Search or enter address" autocomplete="off" spellcheck="false">
+            aria-activedescendant="float-opt-0" aria-label="Search or enter address" placeholder="Search or enter address" autocomplete="off" spellcheck="false" value="${sample}">
           <kbd class="float-esc">esc</kbd>
         </div>
-        <ul class="float-list" id="float-list" role="listbox" aria-label="Suggestions">${floatList('', d)}</ul>
+        <ul class="float-list" id="float-list" role="listbox" aria-label="Suggestions">${floatList(sample, d)}</ul>
       </div>`;
   }
 
@@ -477,6 +488,7 @@ export function createWindow(container, { interactive = true } = {}) {
     root.dataset.scheme = scheme;
     root.dataset.tabs = state.tabs;
     root.dataset.side = state.side;
+    root.dataset.address = state.tabs === 'sidebar' && state.address === 'sidebar' ? 'sidebar' : 'top';
     root.style.setProperty('--bz-air', tokens.air);
     root.style.setProperty('--bz-card', tokens.card);
     root.style.setProperty('--bz-ink', tokens.ink);

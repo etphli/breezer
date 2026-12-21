@@ -73,6 +73,7 @@ const pages = {
     <div class="setting-group">
       ${segmented('tabs', 'Tabs', 'Choose where your tabs appear.', { sidebar: 'Sidebar', top: 'Across the top' })}
       ${segmented('side', 'Sidebar side', 'Place the sidebar on either edge of the window.', { left: 'Left', right: 'Right' })}
+      ${segmented('address', 'Address bar', 'In the sidebar moves address search into the sidebar. Hover at the top edge to show the toolbar.', { top: 'At the top', sidebar: 'In the sidebar' })}
     </div>`,
   assistant: () => `
     <div class="setting-group">
@@ -165,7 +166,7 @@ export function mountSettings(container, { section = 'general', onSectionChange 
   function update(state, prev = {}) {
     if (active === 'assistant' && state.ai !== prev.ai) updateAssistant(panel, state.ai, prev.ai);
     if (active === 'layout' && state.tabs !== prev.tabs) {
-      panel.querySelector('[data-key="side"]').closest('.setting-row').hidden = state.tabs !== 'sidebar';
+      for (const key of ['side', 'address']) panel.querySelector(`[data-key="${key}"]`).closest('.setting-row').hidden = state.tabs !== 'sidebar';
     }
     for (const group of panel.querySelectorAll('[data-key]')) {
       const key = group.dataset.key;

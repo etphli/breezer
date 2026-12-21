@@ -81,6 +81,14 @@ function template() {
               <span class="card-name">Right</span>
             </button>
           </div>
+          <div class="mode-row">
+            <span id="address-label">Address bar</span>
+            <div class="seg" role="radiogroup" aria-labelledby="address-label" data-group="address">
+              <button type="button" role="radio" data-value="top" aria-checked="false" tabindex="-1">At the top</button>
+              <button type="button" role="radio" data-value="sidebar" aria-checked="false" tabindex="-1">In the sidebar</button>
+            </div>
+          </div>
+          <p class="look-desc" data-address-note></p>
         </section>
 
         <section class="step" data-step="import" aria-labelledby="h-import" hidden>
@@ -260,7 +268,7 @@ export function mountSetup(container, { go, finish, transition }) {
     const radio = group.querySelector(`[data-value="${value}"]`);
     if (store.get()[field] !== value) choose({ [field]: value }, radio);
   };
-  for (const [field, columns] of [['look', 5], ['mode', 0], ['tabs', 0], ['side', 0]]) {
+  for (const [field, columns] of [['look', 5], ['mode', 0], ['tabs', 0], ['side', 0], ['address', 0]]) {
     const group = $(`[data-group="${field}"]`);
     wireRadios(group, { columns, onSelect: pick(group, field), onConfirm: () => next() });
   }
@@ -395,7 +403,7 @@ export function mountSetup(container, { go, finish, transition }) {
     const modeText = { system: 'matches your system', light: 'light', dark: 'dark' }[state.mode];
     const rows = [
       ['look', 'Look', `${look.name}, ${modeText}`],
-      ['tabs', 'Tabs', state.tabs === 'top' ? 'Across the top' : `Sidebar on the ${state.side}`],
+      ['tabs', 'Tabs', state.tabs === 'top' ? 'Across the top' : `Sidebar on the ${state.side}, address bar ${state.address === 'sidebar' ? 'in the sidebar' : 'at the top'}`],
       ['tabs', 'New Tab', state.prefs.floatingBar ? 'Floating bar over the current page' : 'Opens a tab'],
     ];
     const source = state.imported ? IMPORT_SOURCES.find(s => s.id === state.imported.from) : null;
@@ -463,6 +471,10 @@ export function mountSetup(container, { go, finish, transition }) {
     syncRadios($('[data-group="mode"]'), state.mode);
     syncRadios($('[data-group="tabs"]'), state.tabs);
     syncRadios($('[data-group="side"]'), state.side);
+    syncRadios($('[data-group="address"]'), state.address);
+    $('[data-address-note]').textContent = state.address === 'sidebar'
+      ? 'Moves address search into the sidebar. Hover at the top edge to show the toolbar.'
+      : 'The address bar stays above the page, like most browsers.';
     syncRadios($('[data-group="import"]'), state.importFrom);
     $('[data-act="float"]').setAttribute('aria-checked', String(state.prefs.floatingBar));
     const look = LOOKS[state.look];
@@ -536,6 +548,8 @@ export function mountSetup(container, { go, finish, transition }) {
     root,
     preview,
     focusStep,
+    // Leaving setup stops a running import before the exit transition starts.
+    cancelImport() { importToken++; },
     previewRect: () => preview.root.getBoundingClientRect(),
     destroy() {
       importToken++;

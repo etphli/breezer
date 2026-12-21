@@ -1,7 +1,7 @@
 // The shell: which phase is on screen (setup, Breezer, a simulated restart),
 // browser history for every step, and the view transitions that tie them.
 
-import { store, prefersReducedMotion, resolvedScheme, runSetupAgain, STEP_IDS } from './store.js';
+import { store, prefersReducedMotion, resolvedScheme, runSetupAgain } from './store.js';
 import { mountSetup, stepsFor, LABELS } from './setup.js';
 import { createWindow, session } from './browser.js';
 import { mountDemoControls } from './demo-controls.js';
@@ -75,7 +75,7 @@ export function transition(update, nav = 'none', { origin } = {}) {
     vt.ready.then(() => {
       html.animate({
         clipPath: [`circle(0px at ${reveal.x}px ${reveal.y}px)`, `circle(${reveal.r}px at ${reveal.x}px ${reveal.y}px)`],
-      }, { duration: 760, easing: 'cubic-bezier(.45, 0, .1, 1)', pseudoElement: '::view-transition-new(root)', fill: 'both' });
+      }, { duration: 760, easing: 'cubic-bezier(.45, 0, .1, 1)', pseudoElement: '::view-transition-new(root)' });
     }).catch(() => {});
   }
   vt.finished.finally(() => {
@@ -89,7 +89,7 @@ export function transition(update, nav = 'none', { origin } = {}) {
 // Which choreography a change in Breezer itself should get.
 function navFor(state, prev, meta) {
   if (state.look !== prev.look || resolvedScheme(state) !== resolvedScheme(prev)) return 'reveal';
-  if (state.tabs !== prev.tabs || state.side !== prev.side || state.ai.status !== prev.ai.status) return 'morph';
+  if (state.tabs !== prev.tabs || state.side !== prev.side || state.address !== prev.address || state.ai.status !== prev.ai.status) return 'morph';
   if (meta.layout || meta.morph) return 'morph';
   return null;
 }
@@ -110,15 +110,16 @@ function go(target, { fromHistory = false } = {}) {
     store.set({ step: to, furthest });
     setup?.focusStep(to);
   }, dir);
-  if (!fromHistory) history.pushState({ step: to }, '', `#/setup/${to}`);
+  if (!fromHistory) pushEntry(`#/setup/${to}`);
   announce(`${LABELS[to]}, step ${index + 1} of ${steps.length}`);
 }
 
 function finish() {
+  setup?.cancelImport();
   const state = store.get();
   const patch = { phase: 'browser' };
   if (!state.ai.choice) patch.ai = { ...state.ai, choice: 'skip' };
-  history.pushState({ phase: 'browser' }, '', '#/breezer');
+  pushEntry('#/breezer');
   transition(() => store.set(patch, { opened: true }), 'open');
 }
 
@@ -164,14 +165,12 @@ function renderPhase(state, prev = {}, meta = {}) {
 
 store.subscribe((state, prev, meta) => {
   if (meta.reset) {
-    history.replaceState(null, '', '#/setup/look');
+    replaceEntry('#/setup/look');
     transition(() => { applyRoot(state); renderPhase(state, prev, meta); }, 'close');
     return;
   }
   if (state.phase !== prev.phase) {
-    if (meta.setupAgain) history.pushState(null, '', '#/setup/look');
-    // History moved during the restart; Breezer is what's on screen.
-    if (prev.phase === 'restarting' && location.hash !== '#/breezer') history.replaceState(null, '', '#/breezer');
+    if (meta.setupAgain) pushEntry('#/setup/look');
     const nav = state.phase === 'setup' ? 'close'
       : state.phase === 'restarting' ? 'power-off'
       : prev.phase === 'restarting' ? 'power-on' : 'none';
@@ -197,20 +196,35 @@ function fromHash() {
   return match[3] ? { phase: 'browser' } : { phase: 'setup', step: match[2] };
 }
 
-addEventListener('popstate', () => {
+// Each entry the demo writes carries its position, so a history step knows
+// whether it went back or forward.
+let pos = Number.isInteger(history.state?.pos) ? history.state.pos : 0;
+let lastPos = pos; // the newest entry known to exist after this one
+let ignorePop = false;
+function pushEntry(url) { pos += 1; lastPos = pos; history.pushState({ pos }, '', url); }
+function replaceEntry(url) { history.replaceState({ pos }, '', url); }
+
+addEventListener('popstate', (event) => {
+  const to = Number.isInteger(event.state?.pos) ? event.state.pos : 0;
+  const dir = to < pos ? -1 : 1;
+  pos = to;
+  if (ignorePop) { ignorePop = false; return; }
   const target = fromHash();
   const state = store.get();
-  if (!target || state.phase === 'restarting') return;
+  if (!target) return;
+  // A restart can't be navigated away from; step back to where it started.
+  if (state.phase === 'restarting') { ignorePop = true; history.go(-dir); return; }
   if (target.phase === 'browser') {
     if (state.phase === 'setup') transition(() => store.set({ phase: 'browser', ai: state.ai.choice ? state.ai : { ...state.ai, choice: 'skip' } }), 'open');
     return;
   }
   const steps = stepsFor(state);
   // An entry for a step that no longer applies (Side after choosing top tabs)
-  // is skipped in the direction the person was moving.
+  // is passed over in the direction of travel. At either end of the demo's
+  // history the address shows the step on screen instead.
   if (state.phase === 'setup' && !steps.includes(target.step)) {
-    history.replaceState(null, '', `#/setup/${state.step}`);
-    history.go(STEP_IDS.indexOf(target.step) < STEP_IDS.indexOf(state.step) ? -1 : 1);
+    if (dir < 0 ? pos > 0 : pos < lastPos) history.go(dir);
+    else replaceEntry(`#/setup/${state.step}`);
     return;
   }
   const step = steps.includes(target.step) ? target.step : steps[Math.max(0, steps.indexOf(state.step))];
@@ -236,7 +250,7 @@ function boot() {
     store.set({ phase: 'browser', ai: state.ai.choice ? state.ai : { ...state.ai, choice: 'skip' } });
   }
   const now = store.get();
-  history.replaceState(null, '', now.phase === 'setup' ? `#/setup/${now.step}` : '#/breezer');
+  replaceEntry(now.phase === 'setup' ? `#/setup/${now.step}` : '#/breezer');
   renderPhase(now);
   mountDemoControls(document.body, { finish, transition });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {

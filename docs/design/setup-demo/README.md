@@ -4,11 +4,11 @@ A proposal for a redesigned first run, and a working Breezer window to try the r
 
 ## What it shows
 
-- **Setup, in this order:** look (ten looks plus Match system, Light or Dark, with a live preview), then tabs (Sidebar or Across the top). The Tabs step also has **Floating bar for New Tab** with the production wording; when it's on, the preview shows the bar over a page. Only Sidebar asks **Left or Right**. Then import (simulated), Breezer AI, Name (only when installing AI), and a Ready summary with a Change button on each row.
+- **Setup, in this order:** look (ten looks plus Match system, Light or Dark, with a live preview), then tabs (Sidebar or Across the top). The Tabs step also has **Floating bar for New Tab** with the production wording; when it's on, the preview shows the bar over a page. Only Sidebar asks **Left or Right**, along with **Address bar: At the top or In the sidebar** (production's "Address search in the sidebar", where the toolbar appears when you hover the top edge). Then import (simulated), Breezer AI, Name (only when installing AI), and a Ready summary with a Change button on each row.
 - **Breezer AI is optional:** "Install Breezer AI" runs a clearly labelled simulated install of a small local pack. Nothing is downloaded. "Continue without AI" skips the Name step, the AI tips and Ask. You can install it later in Settings under Assistant, and New Tab, the sidebar and ⌘K adapt.
 - **Organato is off by default:** it appears only under Settings → Experiments.
 - **The finished Breezer window** is filled with sample spaces, folders, tabs, favorites and pages. You can open, close and switch tabs, use the floating bar, open Settings, ask the AI (sample replies), and run a simulated restart.
-- **Demo controls** (the yellow pill): switch tabs and side, look, appearance, the floating bar, AI install or removal, restart, run setup again, reduce motion, and reset. Yellow always marks something that exists only in the demo.
+- **Demo controls** (the yellow pill): switch tabs, side and address bar, look, appearance, the floating bar, AI install or removal, restart, run setup again, reduce motion, and reset. Yellow always marks something that exists only in the demo.
 
 ## Motion
 

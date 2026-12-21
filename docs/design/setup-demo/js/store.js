@@ -17,6 +17,9 @@ export function defaults() {
     mode: 'system',
     tabs: 'sidebar',
     side: 'left',
+    // With sidebar tabs, address search can stay at the top or move into the
+    // sidebar (production: "Address search in the sidebar").
+    address: 'top',
     importFrom: null, // 'chrome' | 'safari' | 'firefox' | 'none'
     importItems: { bookmarks: true, history: true },
     imported: null, // { from, bookmarks, history } once the simulated import ran
