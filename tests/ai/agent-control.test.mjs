@@ -234,6 +234,30 @@ test('calls serialize across clients and disconnect abandons only that client’
   assert.equal(f.native.sent.at(-1).result.data.current, 't1');
 });
 
+test('resuming a human login never replays paused redirects or an unsolicited tab list', async t => {
+  const f = await fixture(t);
+  await f.connect();
+  await f.reply('once');
+  await f.call('new-tab', { url: 'https://example.test' });
+  await f.call('handoff', { reason: 'login' });
+  const tab = f.tabs.get(1);
+  const navigate = url => {
+    tab.url = url;
+    f.api.tabs.onUpdated.emit(tab.id, { url }, { ...tab });
+  };
+  navigate('https://example.test/callback?code=private-code');
+  f.engine.debuggerEvent({ tabId: 1 }, 'Page.downloadWillBegin', { guid: 'private-download' });
+  navigate('https://example.test/done#private-fragment');
+  const resumed = await f.reply('resume');
+  assert.equal(resumed.result.effect, 'applied');
+  assert.equal(resumed.result.browser_state, undefined);
+  navigate('https://example.test/home');
+  const status = await f.call('status');
+  assert.deepEqual(status.result.browser_state.state_changes,
+    [{ type: 'navigated', tab_id: 't1', url: tab.url }]);
+  assert.doesNotMatch(JSON.stringify(f.native.sent), /private-/);
+});
+
 for (const decision of ['resume', 'deny']) test('handoff pauses all clients until ' + decision, async t => {
   const f = await fixture(t);
   await f.connect();

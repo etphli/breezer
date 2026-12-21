@@ -281,6 +281,12 @@ class Session {
     this.idle = setTimeout(() => this.stop('stopped'), 15 * 60 * 1000);
   }
 
+  recordChange(event) {
+    // During a human handoff the session still tracks tab ownership, but
+    // callbacks and other private events must never enter the client log.
+    if (!this.paused) this.changes.push(event);
+  }
+
   notify(event) {
     for (const client of this.clients) if (client.granted) client.post({ type: 'agent.event', event });
   }
@@ -332,8 +338,8 @@ class Session {
     if (this.current === id) this.current = this.tabs.keys().next().value;
     if (!this.tabs.size) this.group = undefined;
     const event = { type: 'tab_closed', tab_id: tool.shortId };
-    this.changes.push(event);
-    this.notify(event);
+    this.recordChange(event);
+    if (!this.paused) this.notify(event);
   }
 
   async adopt(tab, shared = false) {
@@ -344,7 +350,7 @@ class Session {
     tool.shortId = 't' + this.nextTab++;
     this.ids.set(tool.shortId, tab.id);
     this.tabs.set(tab.id, tool);
-    this.changes.push({ type: 'tab_opened', tab_id: this.tabName(tab.id) });
+    this.recordChange({ type: 'tab_opened', tab_id: this.tabName(tab.id) });
     this.grouping = this.grouping.then(async () => {
       this.check();
       const groupId = await this.api.tabs.group({ tabIds: [tab.id], ...(this.group === undefined ? {} : { groupId: this.group }) });
@@ -467,6 +473,8 @@ class Session {
     if (method === 'handoff') {
       if (!isWebURL(tool.tab.url)) fail('policy_refused');
       this.paused = true;
+      // A pending change would also attach a fresh inventory to Resume.
+      this.changes = [];
       this.notify({ type: 'human_needed', tab_id });
       try {
         await this.api.tabs.update(id, { active: true });
@@ -825,7 +833,7 @@ export function installAgentControl(api, host) {
     if (!s) return;
     const tool = s.tabs.get(id);
     tool.tab = tab;
-    if (changes.url) s.changes.push({ type: 'navigated', tab_id: s.tabName(id), url: changes.url });
+    if (changes.url) s.recordChange({ type: 'navigated', tab_id: s.tabName(id), url: changes.url });
     if (changes.groupId !== undefined && s.group !== undefined && changes.groupId !== s.group && !tool.closing) {
       s.stop('stopped');
       return;
@@ -841,13 +849,13 @@ export function installAgentControl(api, host) {
       if (!s) return;
       const tool = s.tabs.get(source.tabId);
       if (method === 'Page.downloadWillBegin') {
-        s.changes.push({ type: 'download_started', tab_id: s.tabName(source.tabId), id: params.guid });
+        s.recordChange({ type: 'download_started', tab_id: s.tabName(source.tabId), id: params.guid });
       } else if (method === 'Page.downloadProgress' && params.state !== 'inProgress') {
-        s.changes.push({ type: params.state === 'completed' ? 'download_completed' : 'download_failed', tab_id: s.tabName(source.tabId), id: params.guid });
+        s.recordChange({ type: params.state === 'completed' ? 'download_completed' : 'download_failed', tab_id: s.tabName(source.tabId), id: params.guid });
       }
       if (method === 'Page.javascriptDialogOpening') {
         tool.dialog = params;
-        s.changes.push({ type: 'dialog_opened', tab_id: s.tabName(source.tabId) });
+        s.recordChange({ type: 'dialog_opened', tab_id: s.tabName(source.tabId) });
         for (const interrupt of tool.dialogWaiters) interrupt();
       }
       if (method === 'Page.javascriptDialogClosed') tool.dialog = undefined;
