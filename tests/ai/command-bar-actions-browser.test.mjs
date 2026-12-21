@@ -107,7 +107,15 @@ test('tab commands need a verb, close tabs and bring other-window tabs here', { 
   }
   await page.waitForFunction(() => fx.actions.length === 3);
   await input.fill('> close inbox');
-  await page.evaluate(() => { chrome.tabs.get = async () => ({ id: 4, windowId: 1, url: 'https://changed.test/' }); });
+  await page.evaluate(() => {
+    const target = chrome.tabs.get;
+    let navigated = false;
+    chrome.tabs.getCurrent = async () => {
+      navigated = true;
+      return { id: 7, windowId: 1 };
+    };
+    chrome.tabs.get = id => navigated ? Promise.resolve({ id, windowId: 1, url: 'https://changed.test/' }) : target(id);
+  });
   await input.press('Enter');
   await page.waitForFunction(() => document.body.textContent.includes('Tab changed. Search again.'));
   assert.deepEqual(await page.evaluate(() => fx.actions), [

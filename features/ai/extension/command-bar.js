@@ -406,8 +406,8 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
       if (closing ? !api.tabs.remove : !api.tabs.move || tab.windowId === current.windowId ||
           tab.groupId >= 0 || tab.splitViewId >= 0 || tab.pinned) continue;
       const run = async () => {
-        const live = await api.tabs.get(tab.id).catch(() => null);
         const here = await api.tabs.getCurrent();
+        const live = await api.tabs.get(tab.id).catch(() => null);
         if (!live || live.incognito || live.pendingUrl || live.url !== tab.url ||
             live.windowId !== tab.windowId || !here || here.windowId !== destination ||
             (!closing && (live.groupId >= 0 || live.splitViewId >= 0 || live.pinned))) {
