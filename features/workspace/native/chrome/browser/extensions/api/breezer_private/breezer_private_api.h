@@ -47,6 +47,26 @@ class BreezerPrivateFunction : public ExtensionFunction {
   BrowserWindowInterface* GetCommandBrowser();
 };
 
+class BreezerPrivateGetRecentlyClosedIdsFunction final
+    : public BreezerPrivateFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("breezerPrivate.getRecentlyClosedIds", UNKNOWN)
+
+ private:
+  ~BreezerPrivateGetRecentlyClosedIdsFunction() override = default;
+  ResponseAction RunFunction() override;
+};
+
+class BreezerPrivateClearRecentlyClosedFunction final
+    : public BreezerPrivateFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("breezerPrivate.clearRecentlyClosed", UNKNOWN)
+
+ private:
+  ~BreezerPrivateClearRecentlyClosedFunction() override = default;
+  ResponseAction RunFunction() override;
+};
+
 class BreezerPrivateGetAppearanceFunction final
     : public BreezerPrivateFunction {
  public:

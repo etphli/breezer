@@ -30,7 +30,8 @@ nav button { border: none; border-radius: 0; background: transparent; color: var
 #query { flex: 1 1 190px; }
 #selection { position: sticky; top: 0; background: var(--mint); padding: 8px; border-radius: 8px; }
 #count { margin-right: auto; }
-#remove, #confirm { color: light-dark(#a02730, #ffa9ad); }
+#clearClosed { margin-top: 12px; }
+#remove, #confirm, #confirmClosed { color: light-dark(#a02730, #ffa9ad); }
 p, time, small { color: var(--quiet); font-size: 14px; }
 ol { margin: 0; padding: 0; background: var(--paper); border: 1px solid var(--edge); border-radius: 12px; }
 ol li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; scroll-margin-top: 110px; }

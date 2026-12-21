@@ -290,3 +290,70 @@ test('selection removes exact imported visits without touching native history or
   assert.deepEqual(await page.locator('.entry span').allTextContents(), ['Visit 0']);
   assert.deepEqual(await page.evaluate(() => [fx.requests, fx.deleted, fx.searches]), [[], [], []]);
 });
+
+test('Recently closed clears only the confirmed profile snapshot with no history permission', { skip }, async t => {
+  const page = await open(t, { denied: true });
+  await page.waitForSelector('#allow');
+  await page.click('#closed');
+  await page.waitForSelector('.entry');
+  assert.equal(await page.isVisible('#clearClosed'), false, 'hidden on earlier builds');
+  await page.evaluate(() => {
+    fx.closedIds = [14, 12, 8];
+    fx.cleared = [];
+    const read = chrome.sessions.getRecentlyClosed;
+    chrome.sessions.getRecentlyClosed = () => fx.closedIds.length ? read() : [];
+    chrome.breezerPrivate = {
+      getRecentlyClosedIds: async () => [...fx.closedIds],
+      clearRecentlyClosed: async ids => {
+        if (JSON.stringify(ids) !== JSON.stringify(fx.closedIds)) throw Error('List changed');
+        fx.cleared.push(ids);
+        fx.closedIds = [];
+      },
+    };
+  });
+  await page.click('#visited');
+  await page.click('#closed');
+  await page.fill('#query', 'missing');
+  await page.getByText('No matches. Try another search.').waitFor();
+  await page.click('#clearClosed');
+  await page.getByText('Clear 3 recently closed items in this profile?').waitFor();
+  await page.setViewportSize({ width: 350, height: 620 });
+  assert.ok(await page.evaluate(() => document.activeElement.id === 'keepClosed'));
+  await captureScreenshot(page, { path: evidenceDir() + '/recently-closed-confirmation.png' });
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#closedDialog', { state: 'hidden' });
+  assert.deepEqual(await page.evaluate(() => fx.cleared), []);
+  await page.click('#clearClosed');
+  await page.evaluate(() => fx.closedIds.unshift(17));
+  await page.click('#confirmClosed');
+  await page.getByText(/Couldn’t clear the list/).waitFor();
+  assert.deepEqual(await page.evaluate(() => fx.cleared), []);
+  await page.click('#retry');
+  await page.fill('#query', '');
+  await page.waitForSelector('.entry');
+  await page.click('#clearClosed');
+  await page.getByText('Clear 4 recently closed items in this profile?').waitFor();
+  await page.click('#confirmClosed');
+  await page.getByText('No recently closed web tabs.').waitFor();
+  assert.deepEqual(await page.evaluate(() => [fx.cleared, fx.deleted, fx.requests, fx.restored]), [[[17, 14, 12, 8]], [], [], []]);
+  await page.click('#imported');
+  assert.equal(await page.isVisible('#clearClosed'), false);
+});
+
+test('a late review cannot reopen after leaving Recently closed', { skip }, async t => {
+  const page = await open(t);
+  await page.evaluate(() => {
+    chrome.breezerPrivate = {
+      getRecentlyClosedIds: () => new Promise(resolve => { fx.reply = resolve; }),
+      clearRecentlyClosed: () => fx.deleted.push('unexpected'),
+    };
+  });
+  await page.click('#closed');
+  await page.click('#clearClosed');
+  await page.waitForFunction(() => !!fx.reply);
+  await page.click('#visited');
+  await page.evaluate(() => fx.reply([22]));
+  await page.waitForSelector('.entry');
+  assert.equal(await page.isVisible('#closedDialog'), false);
+  assert.deepEqual(await page.evaluate(() => fx.deleted), []);
+});

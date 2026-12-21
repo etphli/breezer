@@ -166,6 +166,8 @@ async function refresh(delay = 0, pageOffset = null) {
   clearTimeout(timer);
   const current = ++generation;
   dialog.close();
+  $('clearClosed').hidden = true;
+  $('closedDialog').close();
   $('addresses').replaceChildren();
   $('results').replaceChildren();
   rows = [];
@@ -210,6 +212,8 @@ async function refresh(delay = 0, pageOffset = null) {
       : await loadPage(historyQuery, current);
     if (current !== generation) return;
     render(items);
+    $('clearClosed').hidden = !closed || !chrome.breezerPrivate?.getRecentlyClosedIds ||
+      !chrome.breezerPrivate?.clearRecentlyClosed;
     let message = closed ? 'Select a tab to restore it in this profile.' : 'Use ↑ and ↓ to move between entries.';
     if (pending) message = 'Review only. Import includes all new visits, even those outside your search.';
     if (rows[0]?.box) message += ' Press Space to select or Shift-click a checkbox to select a range.';
@@ -238,6 +242,8 @@ async function refresh(delay = 0, pageOffset = null) {
 
 function switchView(next) {
   archiveGeneration++;
+  $('clearClosed').hidden = true;
+  $('closedDialog').close();
   snapshot = pending = null;
   $('eraseDialog').close();
   closed = next === 'closed';
@@ -350,7 +356,47 @@ async function changeArchive(change) {
   loadArchive(message);
 }
 
+// The native list also includes groups, splits and closed windows that
+// chrome.sessions can omit. Review one snapshot and reject a changed list.
+async function reviewClosed() {
+  const current = generation;
+  const button = $('clearClosed');
+  const prompt = $('closedDialog');
+  button.disabled = true;
+  try {
+    const ids = await chrome.breezerPrivate.getRecentlyClosedIds();
+    if (current !== generation || !closed) return;
+    if (!ids.length) {
+      $('status').textContent = 'Nothing to clear in this profile.';
+      return;
+    }
+    $('closedTitle').textContent = 'Clear ' + counted(ids.length, 'recently closed item') + ' in this profile?';
+    $('confirmClosed').onclick = async () => {
+      if (!prompt.open || current !== generation || !closed) return;
+      prompt.close();
+      button.disabled = true;
+      try {
+        await chrome.breezerPrivate.clearRecentlyClosed(ids);
+        if (current === generation) await refresh();
+      } catch {
+        if (current === generation) {
+          $('status').textContent = 'Couldn’t clear the list. Refresh and review it again.';
+          $('retry').hidden = false;
+        }
+      } finally { button.disabled = false; }
+    };
+    prompt.showModal();
+  } catch {
+    if (current === generation) $('status').textContent = 'Couldn’t review recently closed items. Try again.';
+  } finally { button.disabled = false; }
+}
+
 function connect() {
+  $('clearClosed').onclick = reviewClosed;
+  $('keepClosed').onclick = () => $('closedDialog').close();
+  $('closedDialog').onclose = () => {
+    if (!$('closedDialog').open) $('confirmClosed').onclick = null;
+  };
   for (const id of ['visited', 'closed', 'imported']) $(id).onclick = () => switchView(id);
   $('choose').onclick = () => $('file').click();
   $('file').onchange = reviewFile;
@@ -422,7 +468,7 @@ function connect() {
     if (!closed && !imported && permissions?.includes('history')) switchView('visited');
   });
   document.addEventListener('keydown', event => {
-    if (dialog.open || $('eraseDialog').open || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (dialog.open || $('eraseDialog').open || $('closedDialog').open || event.altKey || event.ctrlKey || event.metaKey) return;
     const index = rows.findIndex(({ button, box }) => button === event.target || box === event.target);
     if (event.key === '/' && event.target !== $('query') && !$('filters').hidden) {
       event.preventDefault();
