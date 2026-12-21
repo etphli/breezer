@@ -73,6 +73,33 @@ for (const mode of ['once', 'timed', 'always', 'deny']) test('grant ' + mode, as
   else assert.equal(f.native.sent.at(-1).grant.id, answer.grant.id);
 });
 
+test('revoking during an approval never restores the old grant', async t => {
+  const f = await fixture(t);
+  await f.connect('signed');
+  const old = (await f.reply('always')).grant;
+  await f.send('connect', { connection: 'b', peer: { program: { name: 'Test', kind: 'signed', id: 'other' } } });
+  const write = f.api.storage.local.set;
+  let release;
+  const delayed = new Promise(resolve => { release = resolve; });
+  f.api.storage.local.set = async values => {
+    if (values[GRANTS]?.length === 2) await delayed;
+    await write(values);
+  };
+  const approval = f.reply('always');
+  await tick();
+  let response;
+  const sender = { id: f.api.runtime.id, url: f.api.runtime.getURL('workspace.html#/settings/privacy'), frameId: 0 };
+  f.api.runtime.onMessage.emit({ type: 'agent.revoke', all: true }, sender, value => { response = value; });
+  release();
+  await approval;
+  await tick();
+  assert.ok(!f.local[GRANTS].some(g => g.id === old.id));
+  assert.deepEqual(f.local[GRANTS], []);
+  assert.equal(response?.ok, true);
+  await f.connect('signed', 'c');
+  assert.equal(f.prompts.length, 3);
+});
+
 test('unsigned always denied and consent expires after 60 seconds', async t => {
   const f = await fixture(t);
   await f.connect();
@@ -100,7 +127,7 @@ test('both switches gate hello and disconnect', async t => {
 test('background tabs, adoption, switch, removal, batch failure and revoke', async t => {
   const f = await fixture(t);
   await f.connect();
-  await f.reply('timed');
+  const { grant } = await f.reply('timed');
   const first = await f.call('new-tab', { url: 'https://example.test' });
   assert.equal(first.result.tab_id, 't1');
   assert.equal(f.tabs.get(1).active, false);
@@ -124,7 +151,13 @@ test('background tabs, adoption, switch, removal, batch failure and revoke', asy
   assert.equal(batch.error.data.code, 'policy_refused');
   assert.equal(batch.error.data.skipped, 1);
   assert.equal(batch.error.data.results.length, 1);
-  await f.api.storage.local.set({ [GRANTS]: [] });
+  const message = { type: 'agent.revoke', id: grant.id };
+  const sender = { id: f.api.runtime.id, url: f.api.runtime.getURL('workspace.html') };
+  f.api.runtime.onMessage.emit(message, { ...sender, url: 'https://example.test/' }, assert.fail);
+  await tick();
+  assert.equal(f.local[GRANTS].length, 1);
+  await new Promise(resolve => f.api.runtime.onMessage.emit(message, sender, resolve));
+  assert.deepEqual(f.local[GRANTS], []);
   assert.equal(f.native.sent.at(-1).event.type, 'revoked');
   assert.equal((await f.call('status')).error.data.code, 'stopped');
   assert.ok(f.calls.some(c => c[0] === 'detach'));

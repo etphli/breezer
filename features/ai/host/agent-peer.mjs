@@ -63,8 +63,12 @@ export async function resolvePeer(socket) {
   if (!file) return { verified: false, ancestry: [], program: { name: 'Unknown program', id: '', kind: 'unknown' } };
   if (!file.isFile() || file.mode & 0o022 || ![0, process.getuid()].includes(file.uid)) throw Error('Unsafe peer helper');
   return new Promise((resolve, reject) => {
+    // Node pauses streams passed as child stdio. The helper only inspects
+    // socket metadata, so keep the bridge reading subsequent CLI requests.
+    const flowing = socket.readableFlowing;
     const probe = spawn(helper, [], { stdio: ['ignore', 'pipe', 'ignore', socket],
       env: {}, timeout: 3000, killSignal: 'SIGKILL' });
+    if (flowing) socket.resume();
     let size = 0;
     const chunks = [];
     probe.stdout.on('data', chunk => {

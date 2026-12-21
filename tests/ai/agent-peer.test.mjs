@@ -56,7 +56,12 @@ test('macOS probes live socket clients and ignores ad hoc signing claims', {
     const client = net.connect(path);
     const [socket] = await accepted;
     try {
+      socket.resume();
       const peer = await resolvePeer(socket);
+      assert.equal(socket.isPaused(), false, 'the next CLI command must reach the bridge after approval');
+      const nextCommand = once(socket, 'data');
+      client.write('tabs');
+      assert.equal((await nextCommand)[0].toString(), 'tabs');
       assert.equal(peer.pid, process.pid);
       assert.equal(peer.program.id, '');
       assert.notEqual(peer.program.kind, 'signed');

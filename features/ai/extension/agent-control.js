@@ -577,6 +577,15 @@ export function installAgentControl(api, host) {
   const consentURL = request => api.runtime.getURL('agent-consent.html?request=' + request);
   api.runtime.onMessage.addListener((message, sender, reply) => {
     const { type, request, decision } = message || {};
+    if (type === 'agent.revoke') {
+      if (sender.id !== api.runtime.id || sender.frameId > 0 || sender.tab?.incognito ||
+          sender.url?.split(/[?#]/)[0] !== api.runtime.getURL('workspace.html')) return;
+      if (message.all !== true && !message.id) return;
+      // Approvals and revocations must read and write the grant list in order.
+      editGrants(list => message.all === true ? [] : list.filter(g => g.id !== message.id))
+        .then(() => reply({ ok: true }), () => reply({ ok: false }));
+      return true;
+    }
     if (![CONSENT_GET, CONSENT_REPLY].includes(type) || sender.id !== api.runtime.id ||
         sender.url !== consentURL(request) || sender.frameId > 0) return;
     if (type === CONSENT_GET) return reply(pendingConsent(request) || null);

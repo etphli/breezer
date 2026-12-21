@@ -249,10 +249,10 @@ function mountAgentControls(api) {
   let timer;
   let revision = 0;
 
-  async function save(values) {
+  async function save(action) {
     error.hidden = true;
     try {
-      await api.storage.local.set(await values());
+      await action();
     } catch {
       error.textContent = 'Couldn’t save external program permissions.';
       error.hidden = false;
@@ -261,9 +261,13 @@ function mountAgentControls(api) {
   }
   input.onchange = () => {
     input.disabled = true;
-    save(() => ({ [enabled]: input.checked }));
+    save(() => api.storage.local.set({ [enabled]: input.checked }));
   };
-  all.onclick = () => save(() => ({ [grants]: [] }));
+  const revokeGrant = options => save(async () => {
+    const result = await api.runtime.sendMessage({ type: 'agent.revoke', ...options });
+    if (!result?.ok) throw Error('Revocation failed');
+  });
+  all.onclick = () => revokeGrant({ all: true });
 
   async function refresh() {
     const current = ++revision;
@@ -290,10 +294,7 @@ function mountAgentControls(api) {
       const info = el('small');
       label.append(el('span', '', { text: grant.program.name }), info);
       const revoke = el('button', 'button danger', { text: 'Revoke', 'aria-label': 'Revoke ' + grant.program.name });
-      revoke.onclick = () => save(async () => {
-        const latest = await api.storage.local.get(grants);
-        return { [grants]: (latest[grants] || []).filter(item => item.id !== grant.id) };
-      });
+      revoke.onclick = () => revokeGrant({ id: grant.id });
       row.append(label, revoke);
       return row;
     });

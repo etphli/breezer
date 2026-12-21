@@ -13,6 +13,8 @@ async function prompt(kind = 'signed', colorScheme = 'light') {
   await page.addInitScript(kind => {
     window.messages = [];
     window.close = () => { window.closedByPrompt = true; };
+    // Playwright's headless shell omits the Chrome extension namespace.
+    window.chrome ??= {};
     chrome.runtime = { async sendMessage(message) {
       messages.push(message);
       if (message.type === 'agent.consent.get') return {
@@ -80,6 +82,14 @@ for (const colorMode of ['light', 'dark']) {
     const page = await (await suite.browser()).newPage({ colorScheme: colorMode });
     await page.addInitScript(installFixture, { colorMode, theme: 'mint', initialLocal: { breezerBrowserControlEnabled: false } });
     await page.goto(`${await suite.base()}/workspace.html#/settings/privacy`);
+    await page.evaluate(() => {
+      chrome.runtime.sendMessage = async message => {
+        if (message.type !== 'agent.revoke') return;
+        const grants = fx.local.breezerAgentGrants;
+        await chrome.storage.local.set({ breezerAgentGrants: message.all ? [] : grants.filter(g => g.id !== message.id) });
+        return { ok: true };
+      };
+    });
     const input = page.locator('#agent-enabled');
     await page.locator('#agent-empty').waitFor();
     assert.ok(await input.isDisabled());
