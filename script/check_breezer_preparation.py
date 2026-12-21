@@ -159,7 +159,7 @@ class NativeOverlayHookTests(unittest.TestCase):
 from pathlib import Path
 if '--fingerprint' in sys.argv:
  path = Path(__file__)
- letters = {'apply_breezer_workspace': 'a', 'apply_breezer_ai_ui': 'b',
+ letters = {'apply_breezer_workspace': 'a', 'apply_breezer_webkit': '7', 'apply_breezer_ai_ui': 'b',
             'apply_breezer_sync': 'd', 'apply_breezer_offline_retry': 'f'}
  letter = letters[path.stem] if path.stem in letters else 'c' if 'passwords' in path.parts else 'e'
  print(letter*64);sys.exit(0)
@@ -167,7 +167,7 @@ tree=Path(sys.argv[-1])
 with (tree/'calls').open('a') as out:out.write(Path(__file__).stem+(' check\\n' if '--check' in sys.argv else ' apply\\n'))
 if '--check' in sys.argv and os.environ.get('FAIL_CHECK'):sys.exit(1)
 '''
-            for name in ('workspace', 'ai_ui', 'sync', 'offline_retry'):
+            for name in ('workspace', 'webkit', 'ai_ui', 'sync', 'offline_retry'):
                 (scripts / f'apply_breezer_{name}.py').write_text(fake)
             password_script = root / 'features/passwords/native-ui/apply.py'
             password_script.parent.mkdir(parents=True)
@@ -182,7 +182,7 @@ if '--check' in sys.argv and os.environ.get('FAIL_CHECK'):sys.exit(1)
                 return subprocess.run(['bash', '-c', shell], env={**env, **(extra or {})}, capture_output=True)
             first = run()
             self.assertEqual(first.returncode, 0, first.stderr.decode())
-            fingerprints = {'workspace': 'a' * 64, 'ai-ui': 'b' * 64, 'passwords': 'c' * 64,
+            fingerprints = {'workspace': 'a' * 64, 'webkit': '7' * 64, 'ai-ui': 'b' * 64, 'passwords': 'c' * 64,
                             'sync': 'd' * 64, 'code-sign-clones': 'e' * 64, 'offline-retry': 'f' * 64}
             for name, fingerprint in fingerprints.items():
                 self.assertEqual((tree / f'.breezer-{name}-prepared').read_text().strip(), fingerprint)

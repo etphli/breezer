@@ -87,7 +87,7 @@ class CheckpointFingerprintTest(unittest.TestCase):
         for script in ('script/apply_breezer_omnibox.py', 'script/apply_breezer_workspace.py',
                        'script/apply_breezer_ai_ui.py', 'features/passwords/native-ui/apply.py',
                        'script/apply_breezer_sync.py', 'features/storage/code-sign-clones/apply.py',
-                       'script/apply_breezer_offline_retry.py'):
+                       'script/apply_breezer_webkit.py', 'script/apply_breezer_offline_retry.py'):
             with self.subTest(script=script):
                 self.assertIn(f'{script}" --fingerprint', SCRIPT)
                 found = self.read_inputs(load(script).fingerprint)
