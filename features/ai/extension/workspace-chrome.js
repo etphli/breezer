@@ -305,6 +305,7 @@ function mountDownloads(api, sidebar) {
     name.title = filename;
 
     const running = item.state === 'in_progress';
+    const interrupted = item.state === 'interrupted';
     const ready = Boolean(item.filename) && READY_DOWNLOADS.has(item.danger);
     const speed = ready ? downloadSpeed(samples, item, performance.now()) : '';
     if (!ready) samples.delete(id);
@@ -320,6 +321,8 @@ function mountDownloads(api, sidebar) {
       else if (item.bytesReceived >= 1024) status += ` · ${Math.floor(item.bytesReceived / 1024).toLocaleString()} KB`;
       else if (item.bytesReceived > 0) status += ` · ${item.bytesReceived} B`;
       if (speed) status += ` · ${speed}`;
+    } else if (interrupted && ready) {
+      status = 'Interrupted';
     } else if (!item.filename) {
       status = 'Waiting to start';
     } else if (ready && !item.exists) {
@@ -328,9 +331,9 @@ function mountDownloads(api, sidebar) {
     const detail = row.querySelector('.download-status');
     if (detail.textContent !== status) detail.textContent = status;
     const transfer = row.querySelector('[data-action="transfer"]');
-    const action = item.paused ? 'Resume' : 'Pause';
+    const action = item.paused || interrupted ? 'Resume' : 'Pause';
     if (transfer.textContent !== action) transfer.textContent = action;
-    transfer.hidden = !running || !ready || (item.paused && !item.canResume);
+    transfer.hidden = !ready || (!running && !interrupted) || (action === 'Resume' && !item.canResume);
     const available = item.state === 'complete' && ready && item.exists;
     row.querySelector('[data-action="open"]').hidden = !available || !downloads.open;
     const show = row.querySelector('[data-action="show"]');
@@ -368,14 +371,18 @@ function mountDownloads(api, sidebar) {
       while (queued && !stopped && !document.hidden) {
         queued = false;
         const endedAfter = new Date((openedAt ?? Date.now()) - RECENT_DOWNLOAD_MS).toISOString();
-        const [active, completed] = await Promise.all([
+        const [active, recent] = await Promise.all([
           downloads.search({ state: 'in_progress' }),
-          downloads.search({ state: 'complete', endedAfter }),
+          downloads.search({ endedAfter }),
         ]);
         if (queued || stopped || document.hidden) continue;
         const items = new Map();
-        for (const item of [...active, ...completed]) {
-          if (!item.incognito) items.set(item.id, item);
+        for (const item of active) if (!item.incognito) items.set(item.id, item);
+        for (const item of recent) {
+          if (item.incognito || !Number.isFinite(Date.parse(item.endTime))) continue;
+          if (item.state === 'complete' || (item.state === 'interrupted' && item.error !== 'USER_CANCELED')) {
+            items.set(item.id, item);
+          }
         }
         const open = panel.matches(':popover-open');
         for (const [id, row] of rows) {
@@ -400,7 +407,7 @@ function mountDownloads(api, sidebar) {
           // Chromium's onChanged skips byte counts.
           if (active.some(item => !item.incognito && !item.paused)) timer = setTimeout(refresh, 1000);
         } else if (items.size > count) {
-          const lastEnd = Math.max(...[...items.values()].filter(item => item.state === 'complete')
+          const lastEnd = Math.max(...[...items.values()].filter(item => item.state !== 'in_progress')
             .map(item => Date.parse(item.endTime)));
           timer = setTimeout(refresh, Math.max(1, lastEnd + RECENT_DOWNLOAD_MS - Date.now() + 1));
         }

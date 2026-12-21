@@ -253,7 +253,7 @@ test('the downloads footer follows browser state and keeps actions on eligible d
       chrome.downloads = {
         showDefaultFolder: () => fx.calls.push(['folder']),
         search: async ({ state, endedAfter }) => items.filter(item =>
-          item.state === state && (!endedAfter || item.endTime > endedAfter)),
+          (!state || item.state === state) && (!endedAfter || item.endTime > endedAfter)),
         onCreated: event('created'), onChanged: event('changed'), onErased: event('erased'),
         pause: id => fx.calls.push(['pause', id]),
         resume: id => fx.calls.push(['resume', id]),
@@ -302,6 +302,20 @@ test('the downloads footer follows browser state and keeps actions on eligible d
     assert.equal(await streaming.locator('progress').isVisible(), false);
 
     const endTime = await page.evaluate(() => new Date().toISOString());
+    const interrupted = { ...known, state: 'interrupted', endTime, exists: false, canResume: true };
+    await show([interrupted, { ...interrupted, id: 2, filename: unknown.filename, canResume: false },
+      { ...interrupted, id: 3, filename: blocked.filename, danger: 'file' },
+      { ...interrupted, id: 9, filename: '/test/canceled.txt', error: 'USER_CANCELED' },
+      { ...interrupted, id: 4, filename: privateItem.filename, incognito: true }]);
+    await sample.getByText('Interrupted', { exact: true }).waitFor({ timeout: 1500 });
+    assert.equal(await item('canceled.txt').count(), 0);
+    assert.equal(await trigger.getAttribute('aria-label'), 'Downloads');
+    assert.equal(await item('private.txt').count(), 0);
+    assert.equal(await item('review.txt').getByRole('button').count(), 0);
+    assert.equal(await streaming.getByRole('button').count(), 0);
+    assert.deepEqual(await sample.getByRole('button').allTextContents(), ['Resume']);
+    if (process.env.BREEZER_RESUME_EVIDENCE) await panel.screenshot({ path: process.env.BREEZER_RESUME_EVIDENCE });
+    await sample.getByRole('button', { name: 'Resume' }).click();
     const complete = { ...known, state: 'complete', endTime };
     await show([complete, { ...unknown, state: 'complete', endTime, exists: false }]);
     await sample.getByRole('button', { name: 'Show in folder' }).click();
@@ -309,7 +323,7 @@ test('the downloads footer follows browser state and keeps actions on eligible d
     assert.equal(await streaming.getByText('File missing').isVisible(), true);
     assert.equal(await streaming.getByRole('button').count(), 0);
     assert.deepEqual((await page.evaluate(() => fx.calls)).filter(([name]) =>
-      ['pause', 'resume', 'show', 'open'].includes(name)), [['pause', 1], ['resume', 1], ['show', 1], ['open', 1]]);
+      ['pause', 'resume', 'show', 'open'].includes(name)), [['pause', 1], ['resume', 1], ['resume', 1], ['show', 1], ['open', 1]]);
     const bounds = await panel.boundingBox();
     const buttonBounds = await trigger.boundingBox();
     assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 230);
