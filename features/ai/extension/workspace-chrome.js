@@ -256,15 +256,18 @@ function mountDownloads(api, sidebar) {
   const recentKey = 'breezer.sidebar.interrupted.v1';
   try {
     const cached = JSON.parse(sessionStorage.getItem(recentKey) || '[]');
-    sessionStorage.removeItem(recentKey);
     const now = Date.now();
     for (const [id, time] of cached.slice(-32)) {
       if (Number.isInteger(id) && Number.isFinite(time) && time <= now && time > now - RECENT_DOWNLOAD_MS) {
         interruptions.set(id, time);
+        // These were previously verified. Preserve them if another reload
+        // interrupts validation. Rendering still requires a fresh lookup.
+        eligible.add(id);
       }
     }
   } catch { /* Session storage may be unavailable. */ }
   function changed(delta) {
+    if (delta?.state) eligible.delete(delta.id);
     if (delta?.state?.current === 'interrupted') {
       interruptions.set(delta.id, Date.now());
       if (interruptions.size > 32) interruptions.delete(interruptions.keys().next().value);
@@ -479,6 +482,8 @@ function mountDownloads(api, sidebar) {
       eligible.has(id) && time > Date.now() - RECENT_DOWNLOAD_MS);
     if (recent.length) {
       try { sessionStorage.setItem(recentKey, JSON.stringify(recent)); } catch {}
+    } else {
+      try { sessionStorage.removeItem(recentKey); } catch {}
     }
     clearTimeout(timer);
     for (const [event, listener] of events) event.removeListener(listener);

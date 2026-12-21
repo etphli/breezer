@@ -392,11 +392,24 @@ test('the downloads footer follows browser state and keeps actions on eligible d
     // The reloaded sidebar receives no new download events.
     await page.addInitScript(rows => {
       document.addEventListener('readystatechange', () => {
-        if (document.readyState === 'interactive') window.changeDownloads(rows, null);
+        if (document.readyState !== 'interactive') return;
+        window.changeDownloads(rows, null);
+        if (sessionStorage.getItem('pauseLookup')) {
+          sessionStorage.removeItem('pauseLookup');
+          const search = chrome.downloads.search;
+          chrome.downloads.search = query => {
+            if (query.id == null) return search(query);
+            window.pendingLookup = true;
+            return new Promise(() => {});
+          };
+        }
       });
     }, [interrupted, { ...interrupted, id: 4, filename: privateItem.filename }]);
+    await page.evaluate(() => sessionStorage.setItem('pauseLookup', '1'));
     await page.reload();
-    await trigger.click();
+    await page.waitForFunction(() => window.pendingLookup, null, { timeout: 3000 });
+    await page.reload();
+    await trigger.click({ timeout: 3000 });
     await sample.getByRole('button', { name: 'Resume' }).waitFor({ timeout: 3000 });
     assert.equal(await item('private.txt').count(), 0, 'no private ID survived reload');
     await page.keyboard.press('Escape');
