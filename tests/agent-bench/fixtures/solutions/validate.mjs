@@ -90,6 +90,17 @@ try {
           await p.getByText('Saved', { exact: true }).waitFor()
           assert.equal(f.check(''), false, 'a same-tab round trip must not pass')
           await p.goto(f.url)
+          await p.evaluate(() => {
+            const frame = document.createElement('iframe')
+            frame.src = '/extra'
+            document.body.append(frame)
+          })
+          await p.frameLocator('iframe').getByText('Code ' + code).waitFor()
+          await fill('Code', code)
+          await click('Save')
+          await p.getByText('Saved', { exact: true }).waitFor()
+          assert.equal(f.check(''), false, 'an embedded note must not count as a second tab')
+          await p.goto(f.url)
           const [tab] = await Promise.all([p.waitForEvent('popup'), click('Dispatch note')])
           await fill('Code', (await tab.innerText('body')).split(' ')[1])
           await click('Save')
