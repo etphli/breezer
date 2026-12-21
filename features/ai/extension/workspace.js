@@ -302,6 +302,7 @@ async function refreshTabs() {
   const tabs = await api.tabs.query({ windowId: state.windowId });
   if (version !== tabQueryVersion) return;
   if (events !== tabEventVersion) { scheduleRefresh(); return; }
+  placement.refreshed();
   // A query may only confirm changes already drawn by the event handlers.
   // Keep the existing references used by the model and row actions in that case.
   if (state.drawn && !queryDrawDirty && !pendingTabAttachments

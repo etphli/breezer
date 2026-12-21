@@ -5,8 +5,8 @@ import { tabPreference, visibleTabs } from './workspace-store.js';
 export function createTabPlacement({ state, tabs, createTab, activeTab, activate, now = Date.now }) {
   const origins = new Map();
   const visits = new Map();
-  // Moves issued but not yet reflected in the cached snapshot. A refresh that
-  // sees a reorder replaces the tab object, which retires the plan.
+  // A single tab update can arrive while its neighbours still have stale
+  // indices. Only retire pending moves on a complete window snapshot.
   const planned = new Map();
   let sequence = 0;
   const below = () => state.store?.prefs.belowCurrent;
@@ -26,7 +26,7 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
     const others = seen.filter(tab => tab.windowId === source.windowId && tab.id !== child.id)
       .sort((a, b) => a.index - b.index || order.get(b.id) - order.get(a.id));
     for (const [id, plan] of planned) {
-      if (state.tabs.get(id) !== plan.tab || plan.until < now()) { planned.delete(id); continue; }
+      if (!state.tabs.has(id) || plan.until < now()) { planned.delete(id); continue; }
       const at = others.findIndex(tab => tab.id === id);
       if (at >= 0) others.splice(Math.min(plan.index, others.length - 1), 0, ...others.splice(at, 1));
     }
@@ -48,8 +48,7 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
     const target = afterSiblings(source, tab);
     origins.set(tab.id, source.id);
     // Record the destination before any await so rapid siblings see it.
-    const cached = state.tabs.get(tab.id);
-    if (cached && target !== undefined) planned.set(tab.id, { tab: cached, index: target, until: now() + 2000 });
+    if (target !== undefined && state.tabs.has(tab.id)) planned.set(tab.id, { index: target, until: now() + 2000 });
     // Chromium may already have inherited the group. Joining an existing
     // group can append the tab, so correct its position afterwards.
     try {
@@ -59,6 +58,7 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
       if (target === undefined) return;
       await tabs.move(tab.id, { index: target });
     } catch {
+      planned.delete(tab.id);
       // A closed group, drag or detached tab can invalidate the destination.
       // Keep the newly created tab at Chromium's chosen position.
     }
@@ -145,5 +145,5 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
     forget(id);
   }
 
-  return { newTab, created, activated, successor, removed, forget, visitRank: id => visits.get(id) || 0 };
+  return { newTab, created, activated, successor, removed, forget, refreshed: () => planned.clear(), visitRank: id => visits.get(id) || 0 };
 }

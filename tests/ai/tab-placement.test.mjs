@@ -184,3 +184,14 @@ test('children of a pinned opener start at the first Today tab and keep order', 
   }
   assert.deepEqual(calls, [['move', 5, { index: 1 }], ['move', 6, { index: 2 }]]);
 });
+
+test('individual child updates do not retire plans before the window snapshot arrives', () => {
+  const { state, calls, placement } = fixture({ newTabPosition: 'below' });
+  for (const id of [5, 6, 7]) {
+    const tab = { id, windowId: 7, index: id - 1, openerTabId: 2 };
+    state.tabs.set(id, tab);
+    placement.created(tab);
+    state.tabs.set(id, { ...tab, index: id - 3, title: 'Updated' });
+  }
+  assert.deepEqual(calls.map(([, , move]) => move.index), [2, 3, 4]);
+});
