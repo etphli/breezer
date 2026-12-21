@@ -598,7 +598,7 @@ function openOrganizationMenu(anchor) {
     const run = action => () => tools.run(action);
     const entries = [
       { label: 'Switch tabs…', icon: 'window', run: () => void switchTabs() },
-      ...splitPairActions({ state, api, createTab, callBridge, showToast, openMenu, anchor }),
+      ...splitPairActions({ state, api, createTab, callBridge: changeSplit, showToast, openMenu, anchor }),
       ...(favoriteFolders?.canCreate?.() ? [
         { label: 'New favorite folder…', icon: 'folder', run: () => favoriteFolders.create() },
       ] : []),
@@ -928,7 +928,7 @@ function reconcile(container, items) {
     else if (unseen) child.remove();
   }
   let previous = null;
-  for (const item of items) {
+  for (const [index, item] of items.entries()) {
     let node = existing.get(item.key);
     if (!node || node.dataset.kind !== item.kind) {
       node = item.create();
@@ -938,6 +938,14 @@ function reconcile(container, items) {
     }
     existing.delete(item.key);
     item.update(node);
+    if (node.dataset.split !== undefined || node.dataset.pane !== undefined) {
+      const id = item.tab?.splitViewId;
+      const pane = !inSplit(item.tab) ? null
+        : items[index - 1]?.tab?.splitViewId === id ? 'second'
+        : items[index + 1]?.tab?.splitViewId === id ? 'first' : null;
+      if (!pane) delete node.dataset.pane;
+      else if (node.dataset.pane !== pane) node.dataset.pane = pane;
+    }
     const next = previous ? previous.nextSibling : container.firstChild;
     if (next !== node) container.insertBefore(node, next);
     previous = node;
@@ -961,6 +969,28 @@ function rowNode() {
   return row;
 }
 
+// Keep both native tab targets in the tree for keyboard, drag and close.
+// A pane in a different section (e.g. a favorite) retains a split glyph.
+function inSplit(tab) {
+  return Number.isInteger(tab?.splitViewId) && tab.splitViewId >= 0;
+}
+
+function markSplit(node, split) {
+  if (!split) {
+    if (node.dataset.split !== undefined) {
+      delete node.dataset.split;
+      node.querySelector('.split-marker')?.remove();
+    }
+    return;
+  }
+  if (node.dataset.split === undefined) {
+    node.dataset.split = '';
+    node.append(icon('split', 'split-marker'));
+  }
+  node.title += '\nSplit View';
+  node.setAttribute('aria-label', node.getAttribute('aria-label') + ', Split View');
+}
+
 const rowPresentation = new WeakMap();
 let indicators;
 // Match the compact container rule. Wider sidebars never need disambiguation.
@@ -968,8 +998,9 @@ const compactRail = matchMedia('(0px < width <= 150px)');
 let compactLabelsDirty = true;
 function updateRow(row, { title, tab, url, active, asleep, actionLabel, actionIcon, selected }) {
   const src = faviconFor(tab, url), page = urlOf(tab) || url;
+  const split = inSplit(tab);
   const presentation = [title, src, page, Boolean(asleep), tab?.status, Boolean(tab?.discarded),
-    Boolean(tab?.audible), Boolean(tab?.mutedInfo?.muted), actionLabel, actionIcon, state.renaming?.key === row.dataset.key, indicators?.revision, tab?.id, tab?.title, tab?.pictureInPicture];
+    Boolean(tab?.audible), Boolean(tab?.mutedInfo?.muted), actionLabel, actionIcon, state.renaming?.key === row.dataset.key, indicators?.revision, tab?.id, tab?.title, tab?.pictureInPicture, split];
   const previous = rowPresentation.get(row);
   row.classList.toggle('active', Boolean(active));
   if (row.getAttribute('aria-selected') !== String(Boolean(selected))) row.setAttribute('aria-selected', String(Boolean(selected)));
@@ -987,6 +1018,7 @@ function updateRow(row, { title, tab, url, active, asleep, actionLabel, actionIc
   row.title = title;
   indicators?.row(row, page, tab);
   row.setAttribute('aria-label', [title, asleep || tab?.discarded ? 'asleep' : '', tab?.audible ? 'playing audio' : ''].filter(Boolean).join(', '));
+  markSplit(row, split);
   const audible = Boolean(tab && (tab.audible || tab.mutedInfo?.muted));
   sound.hidden = !audible;
   if (audible) {
@@ -1004,7 +1036,7 @@ function entryRow(item, key) {
   const { entry, tab } = item;
   return {
     key,
-    kind: 'entry',
+    kind: 'entry', tab,
     create: rowNode,
     update(row) {
       updateRow(row, {
@@ -1151,6 +1183,7 @@ function paintSidebar() {
         tile.classList.toggle('live', Boolean(item.tab));
         tile.classList.toggle('active', Boolean(item.tab?.active));
         indicators?.tile(tile, item.tab, urlOf(item.tab) || item.entry.url);
+        markSplit(tile, inSplit(item.tab));
       },
     };
   });
@@ -1215,7 +1248,7 @@ function paintSidebar() {
   for (const tab of model.today) {
     const key = `t:${tab.id}`;
     todayItems.push({
-      key, kind: 'tab', create: rowNode,
+      key, kind: 'tab', tab, create: rowNode,
       update(row) {
         state.items.set(key, { type: 'tab', tab });
         todayRows.set(key, row);
@@ -2329,6 +2362,12 @@ async function inspectNetwork(id, url) {
   } catch (error) { showToast(errorText(error)); }
 }
 
+async function changeSplit(method, ...ids) {
+  await callBridge(method, ...ids);
+  // Adjacent tabs can join or leave a split without a tab move.
+  scheduleRefresh();
+}
+
 function splitViewEntries(tab) {
   if (!tab || typeof api.breezerPrivate?.toggleSplitView !== 'function') return [];
   const split = Number.isInteger(tab.splitViewId) && tab.splitViewId >= 0;
@@ -2337,7 +2376,7 @@ function splitViewEntries(tab) {
   const report = error => showToast(errorText(error));
   if (sibling && typeof api.breezerPrivate.editSplitView === 'function') {
     const action = (label, name) => ({
-      label, run: () => callBridge('editSplitView', tab.id, sibling.id, name).catch(report),
+      label, run: () => changeSplit('editSplitView', tab.id, sibling.id, name).catch(report),
     });
     return [
       { label: 'Split layout', icon: 'split', children: [
@@ -2352,7 +2391,7 @@ function splitViewEntries(tab) {
   return [{
     label: split ? 'Exit Split View' : 'Split View',
     icon: 'split',
-    run: () => callBridge('toggleSplitView', tab.id).catch(report),
+    run: () => changeSplit('toggleSplitView', tab.id).catch(report),
   }];
 }
 
@@ -2618,7 +2657,7 @@ async function performDrop(source, target) {
   const entryId = item.type === 'folder' ? item.folder.id : item.entry?.id;
   try {
     if (target.zone === 'split') {
-      await callBridge('createSplitView', target.active, target.partner);
+      await changeSplit('createSplitView', target.active, target.partner);
       return;
     }
     if (source.copy) {
