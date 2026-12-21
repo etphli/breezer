@@ -172,7 +172,11 @@ store.subscribe((state, prev, meta) => {
   if (state.phase !== prev.phase) {
     if (meta.setupAgain) pushEntry('#/setup/look');
     if (state.phase === 'restarting') restartPos = pos;
-    if (prev.phase === 'restarting') restartPos = null;
+    // History moved during the restart: return to the entry it began on, once.
+    if (prev.phase === 'restarting') {
+      if (restartPos !== null && pos !== restartPos) history.go(restartPos - pos);
+      restartPos = null;
+    }
     const nav = state.phase === 'setup' ? 'close'
       : state.phase === 'restarting' ? 'power-off'
       : prev.phase === 'restarting' ? 'power-on' : 'none';
@@ -203,9 +207,9 @@ function fromHash() {
 // session, so it survives a reload.
 const LAST_KEY = 'breezer-setup-demo.last-entry';
 let pos = Number.isInteger(history.state?.pos) ? history.state.pos : 0;
-let lastPos = Math.max(pos, Number(sessionStorage.getItem(LAST_KEY)) || 0);
+let lastPos = pos;
+try { lastPos = Math.max(pos, Number(sessionStorage.getItem(LAST_KEY)) || 0); } catch { /* storage blocked */ }
 let restartPos = null; // where a restart began; history returns there
-let ignorePop = false;
 function setLast(value) { lastPos = value; try { sessionStorage.setItem(LAST_KEY, String(value)); } catch { /* ignore */ } }
 function pushEntry(url) { pos += 1; setLast(pos); history.pushState({ pos }, '', url); }
 function replaceEntry(url) { history.replaceState({ pos }, '', url); }
@@ -215,15 +219,11 @@ addEventListener('popstate', (event) => {
   const dir = to < pos ? -1 : 1;
   pos = to;
   if (pos > lastPos) setLast(pos);
-  if (ignorePop) { ignorePop = false; return; }
   const target = fromHash();
   const state = store.get();
   if (!target) return;
-  // A restart can't be navigated away from; return to the entry it began on.
-  if (state.phase === 'restarting') {
-    if (restartPos !== null && restartPos !== pos) { ignorePop = true; history.go(restartPos - pos); }
-    return;
-  }
+  // A restart can't be navigated away from; power-on returns to its entry.
+  if (state.phase === 'restarting') return;
   if (target.phase === 'browser') {
     if (state.phase === 'setup') {
       setup?.cancelImport();
