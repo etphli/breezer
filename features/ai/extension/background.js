@@ -96,6 +96,8 @@ return createDashboardCache;
 import { modelProviders } from './model-catalog.js';
 import { prepareResearch, researchSelection } from './research-policy.js';
 import { publicSearchQuery, SEARCH_KEY, searchPublicWeb, sourceExcerpt, validGeneratedImage, validSearchKey } from './assistant-search.js';
+import { ASSISTANT_BUILD } from './assistant-build.js';
+import { COMPONENT_KEY, assistantState, connectAssistant } from './assistant-component.js';
 import { installReleaseNotes } from './release-notes.js';
 import { installWorkspaceSync } from './workspace-sync.js';
 import { installUsage } from './usage.js';
@@ -255,7 +257,7 @@ export const WARM_RETRY_MS = 30_000;
 // Starts one local helper and reads its model catalog while someone writes a New
 // Tab question. Only the chat page that replaces one of those New Tabs can take it
 // over. It holds no chat and no page data, and an unclaimed helper always exits.
-function createAskWarmer(api) {
+function createAskWarmer(api, assistant) {
   let warm = null, retryAt = 0;
   const owners = new Map(); // Each New Tab that selected Ask, with its open port or null while it navigates.
   let handoffTimer;
@@ -274,7 +276,7 @@ function createAskWarmer(api) {
   const start = () => {
     if (warm || Date.now() < retryAt) return;
     let native;
-    try { native = api.runtime.connectNative(NATIVE_HOST); }
+    try { native = connectAssistant(api, assistant); }
     catch { retryAt = Date.now() + WARM_RETRY_MS; return; }
     const helper = { native, status: null, timer: setTimeout(() => { if (warm === helper) release(); }, WARM_LIFETIME_MS) };
     warm = helper;
@@ -600,7 +602,43 @@ export function installBackground(api) {
     installCommands(api);
     return;
   }
-  const askWarmer = createAskWarmer(api);
+  let active;
+  const enable = assistant => {
+    if (!assistant || active) return;
+    active = installAssistantBackground(api, assistant, dashboardCache);
+    void api.sidePanel.setOptions?.({ path: 'panel.html', enabled: true }).catch(() => {});
+    void api.action.enable?.().catch(() => {});
+    void api.action.setTitle?.({ title: 'Ask Breezer' }).catch(() => {});
+  };
+  installCommands(api, tab => active?.toggle(tab));
+  api.action.onClicked.addListener(tab => active?.toggle(tab));
+  if (!ASSISTANT_BUILD) {
+    if (!api.extension?.inIncognitoContext) enable({ source: true });
+    return active;
+  }
+  // Register synchronously so a cold worker can finish checking the payload
+  // before a restored panel or Settings opens its port.
+  const ready = assistantState(api, { migrate: true }).then(enable);
+  api.runtime.onMessage.addListener((message, sender, respond) => {
+    if (message?.type !== 'assistant-ready' || sender.id !== api.runtime.id || sender.tab?.incognito) return;
+    void ready.then(async () => {
+      if (!active) enable(await assistantState(api));
+      respond(Boolean(active));
+    });
+    return true;
+  });
+  api.storage.local.onChanged.addListener(changes => {
+    if (changes[COMPONENT_KEY]?.newValue) void assistantState(api).then(enable);
+  });
+  void ready.then(() => {
+    if (active) return;
+    void api.action.disable().catch(() => {});
+    void api.sidePanel.setOptions({ enabled: false }).catch(() => {});
+  });
+}
+
+function installAssistantBackground(api, assistant, dashboardCache) {
+  const askWarmer = createAskWarmer(api, assistant);
   const panels = new Set();
   const runs = new Map();
   const replyWrites = new Map();
@@ -692,6 +730,7 @@ export function installBackground(api) {
     }
   });
   const contextMemory = installContextBackground(api, {
+    assistant,
     isPermitted(tab) {
       try { return tab?.incognito === false && tools.grants.get(tab.id) === new URL(tab.url).origin; }
       catch { return false; }
@@ -783,7 +822,7 @@ export function installBackground(api) {
     if (panel.native) return panel.native;
     const release = dashboardCache.hold();
     let native;
-    try { native = warmed ?? api.runtime.connectNative(NATIVE_HOST); } catch (error) { release(); throw error; }
+    try { native = warmed ?? connectAssistant(api, assistant); } catch (error) { release(); throw error; }
     panel.releaseCache = release;
     panel.native = native;
     native.onMessage.addListener(message => {
@@ -1135,7 +1174,7 @@ export function installBackground(api) {
               || typeof message.id !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(message.id)) return;
           const request = { type: 'recallos-preview', id: message.id };
           let reply;
-          try { reply = await api.runtime.sendNativeMessage(NATIVE_HOST, request); } catch { /* The helper may be unavailable. */ }
+          try { reply = await api.runtime.sendNativeMessage(NATIVE_HOST, assistant.payload ? { ...request, assistant: assistant.payload } : request); } catch { /* The helper may be unavailable. */ }
           if (!panel.closed && panel.visible) {
             post(port, reply?.type === 'recallos-preview-result' && reply.id === request.id ? reply : {
               ...request, type: 'recallos-preview-result', ok: false, error: 'The Breezer native helper could not open the RecallOS connection.',
@@ -1176,7 +1215,7 @@ export function installBackground(api) {
     });
   });
   const toggle = tab => {
-    if (!tab?.id) return;
+    if (!tab?.id || tab.incognito) return;
     tools.authorize(tab);
     void contextMemory.observeGranted(tab);
     const panel = [...panels].find(item => !item.fullChat && item.windowId === tab.windowId && !item.closed && item.visible);
@@ -1189,8 +1228,6 @@ export function installBackground(api) {
       void api.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
     }
   };
-  installCommands(api, toggle);
-  api.action.onClicked.addListener(toggle);
   api.sidePanel.onClosed?.addListener(info => {
     for (const panel of panels) if (!panel.fullChat && panel.windowId === info.windowId) hidePanel(panel, 'Panel closed. Select source tabs again.');
   });
@@ -1270,7 +1307,7 @@ export function installBackground(api) {
     if (run?.session?.tab.id === source.tabId) void cancel(run, 'Browser control stopped because the debugger detached.');
   });
   api.debugger.onEvent.addListener((source, method, params) => tools.debuggerEvent(source, method, params));
-  return { tools, panels, cancel: () => Promise.all([...runs.values()].map(run => cancel(run))) };
+  return { tools, panels, toggle, cancel: () => Promise.all([...runs.values()].map(run => cancel(run))) };
 }
 
 if (typeof chrome !== 'undefined' && chrome.runtime?.onConnect) installBackground(chrome);

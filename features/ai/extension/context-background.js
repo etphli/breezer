@@ -1,6 +1,6 @@
 import { CONTEXT_KEY, ContextMemory } from './context-memory.js';
 
-const NATIVE_HOST = 'io.github.etphli.breezer.ai';
+import { connectAssistant } from './assistant-component.js';
 const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(id);
 const post = (port, message) => { try { port.postMessage(message); } catch {} };
 
@@ -13,10 +13,10 @@ function trustedSettings(api, port) {
   } catch { return false; }
 }
 
-function summaryTransport(api, request, { signal }) {
+function summaryTransport(api, request, { signal }, assistant) {
   return new Promise((resolve, reject) => {
     if (signal.aborted) { reject(new Error('Context summary cancelled.')); return; }
-    const native = api.runtime.connectNative(NATIVE_HOST);
+    const native = connectAssistant(api, assistant);
     const id = `context_${crypto.randomUUID().replaceAll('-', '')}`;
     let done = false, result;
     const finish = (error, value) => {
@@ -55,7 +55,7 @@ function summaryTransport(api, request, { signal }) {
   });
 }
 
-export function installContextBackground(api, { isPermitted = () => false, now = Date.now } = {}) {
+export function installContextBackground(api, { isPermitted = () => false, now = Date.now, assistant = {} } = {}) {
   const memory = new ContextMemory(api.storage.local, { now });
   const ports = new Set();
   let disposed = false;
@@ -95,7 +95,7 @@ export function installContextBackground(api, { isPermitted = () => false, now =
           case 'consent': value = await memory.setProviderConsent(message.consent); changed(); break;
           case 'clear': value = await memory.clear(); changed(); break;
           case 'cancel': memory.cancel(); value = { cancelled: true }; break;
-          case 'summarize': value = await memory.summarize((request, options) => summaryTransport(api, request, options)); break;
+          case 'summarize': value = await memory.summarize((request, options) => summaryTransport(api, request, options, assistant)); break;
           default: throw new Error('Unknown context settings action.');
         }
         if (ports.has(port)) post(port, { id: message.id, ok: true, value });

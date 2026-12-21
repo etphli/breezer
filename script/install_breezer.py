@@ -2,6 +2,7 @@
 """Install a verified Breezer Apple Silicon artifact from an explicit GitHub run."""
 
 import argparse
+import assistant_component as assistant
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import fcntl
@@ -222,7 +223,13 @@ def verify_app(app):
     relative = resources.relative_to(app.resolve())
     verify_arm64(bundled_file(app, relative.parent / "Breezer Framework", executable=True))
     ai = relative / "breezer_ai"
-    for filename in ("main.mjs", "cli.mjs", "claude.mjs", "controller.mjs", "protocol.mjs", "codex.mjs"):
+    if (app / ai / "host/assistant.mjs").exists():
+        archive = bundled_file(app, ai / "host" / assistant.ARCHIVE)
+        assistant.unpack(archive)
+        modules = ("main.mjs", "assistant.mjs", "protocol.mjs")
+    else:
+        modules = ("main.mjs", "cli.mjs", "claude.mjs", "controller.mjs", "protocol.mjs", "codex.mjs")
+    for filename in modules:
         bundled_file(app, ai / "host" / filename)
     bundled_file(app, ai / "host/launch.sh", executable=True)
     manifest = json.loads(bundled_file(app, ai / "io.github.etphli.breezer.ai.json").read_text())

@@ -13,7 +13,7 @@ test('shortcut settings read real extension commands and refresh after editing',
     await rm(dir, { recursive: true, force: true });
   });
   for (const file of ['shortcut-guide.html', 'shortcut-guide.css', 'shortcut-guide.js',
-    'shortcut-guide-page.js', 'numbered-slots.js', 'link-routing.css', 'platform.js']) {
+    'shortcut-guide-page.js', 'assistant-build.js', 'assistant-component.js', 'numbered-slots.js', 'link-routing.css', 'platform.js']) {
     await copyFile(join(extensionRoot, file), join(dir, file));
   }
   const { commands } = JSON.parse(await readFile(join(extensionRoot, 'manifest.json')));

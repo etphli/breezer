@@ -43,6 +43,9 @@ test('Windows keeps the first-party assistant and sends Organato requests to the
   assert.equal(existsSync(join(assets, 'panel.html')), true);
 
   const { api, tab, native, calls } = fakeChrome();
+  api.storage.local.onChanged = event();
+  api.action.disable = async () => {};
+  api.sidePanel.setOptions = async options => calls.push(['panel', options]);
   native.postMessage = (message) => queueMicrotask(() => native.onMessage.emit({
     id: message.id, ok: true, value: { enabled: true, dashboardEnabled: true, connected: false },
   }));
@@ -66,6 +69,7 @@ test('Windows keeps the first-party assistant and sends Organato requests to the
   api.storage.local.get = async keys => ({ ...await read(keys), breezerAgentControlEnabled: true });
   installBackground(api);
   await tick();
+  assert.ok(calls.some(([method, options]) => method === 'panel' && !options.enabled));
   assert.equal(calls.some(call => call[0] === 'native'), false, 'Windows has no external agent transport');
   const view = await requestView(api, { timeoutMs: 1000 });
   assert.deepEqual(view.topSites, await api.topSites.get());
@@ -117,18 +121,18 @@ test('Windows settings, setup and new tab expose the supported features', { skip
 
   await page.goto(`${base}/workspace.html#/welcome`);
   await page.locator('#welcome[data-ready="true"]').waitFor();
-  assert.equal(await page.locator('#wl-stage-count').innerText(), 'Step 1 of 10');
+  assert.equal(await page.locator('#wl-stage-count').innerText(), 'Step 1 of 9');
   const next = page.locator('#wl-next');
-  for (const step of ['you', 'layout', 'theme', 'browsing', 'import', 'assistant', 'organato', 'tour']) {
+  for (const step of ['layout', 'theme', 'browsing', 'import', 'assistant', 'organato', 'tour']) {
     await (step === 'tour' ? page.locator('#wl-organato-later') : next).click();
     await page.locator(`.wl-step[data-step="${step}"]`).waitFor();
   }
-  for (const shortcut of ['Ctrl+T', 'Ctrl+Shift+1–4', 'Alt+F', 'Ctrl+Shift+K', 'esc']) {
+  for (const shortcut of ['Ctrl+T', 'Ctrl+Shift+1–4', 'Alt+F']) {
     assert.ok((await page.locator('#wl-tour-keys').innerText()).includes(shortcut));
     await next.click();
   }
   await page.locator('.wl-step[data-step="done"]').waitFor();
-  assert.match(await page.locator('#wl-summary').innerText(), /Breezer AI/);
+  assert.doesNotMatch(await page.locator('#wl-summary').innerText(), /Breezer AI/);
   assert.equal(await page.evaluate(() => Boolean(window.fx.ports['breezer-updates'])), false);
 
   const newtab = await browser.newContext({ reducedMotion: 'reduce' });

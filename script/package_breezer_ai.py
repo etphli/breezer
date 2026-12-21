@@ -13,6 +13,7 @@ import subprocess
 import tarfile
 import tempfile
 import urllib.request
+import assistant_component as assistant
 from breezer_release import release_version
 
 
@@ -129,13 +130,28 @@ def verify_memory_host(app, packet):
         raise ValueError('Unexpected native host resource set in memory packet')
     host = framework_resources(app) / 'breezer_ai/host'
     checked = {}
+    archive = host / assistant.ARCHIVE
+    packed = {}
+    if archive.is_symlink():
+        raise ValueError('Unexpected assistant archive link')
+    if archive.exists():
+        if not archive.resolve().is_relative_to(app.resolve()):
+            raise ValueError('Assistant archive must remain inside the app')
+        packed = assistant.unpack(archive)
     for name in sorted(names):
         if hashlib.sha256((packet / ('host-' + name)).read_bytes()).hexdigest() != resources[name]:
             raise ValueError('Host memory packet checksum mismatch: ' + name)
         installed = host / name
         if installed.is_symlink() or not installed.resolve().is_relative_to(app.resolve()):
             raise ValueError('Native host resource must remain inside the app')
-        if hashlib.sha256(installed.read_bytes()).hexdigest() != resources[name]:
+        if name in packed:
+            if installed.exists():
+                raise ValueError('Unexpected loose assistant module: ' + name)
+            content = packed[name].encode()
+            installed = archive
+        else:
+            content = installed.read_bytes()
+        if hashlib.sha256(content).hexdigest() != resources[name]:
             raise ValueError('Packaged native host does not match the tested memory change: ' + name)
         checked[name] = {'resource': str(installed), 'sha256': resources[name]}
     return {'resources': checked}
@@ -197,6 +213,7 @@ def package(app, architecture, cache, memory_packet=None, rust_local_host=None):
         staged = Path(temporary) / "breezer_ai"
         staged.mkdir()
         copy_tracked_host(staged / "host")
+        assistant.pack(staged / "host")
         build_agent_peer(staged / "host", architecture)
         shutil.copyfile(FEATURE / "integration/native-host-manifest.json", staged / "io.github.etphli.breezer.ai.json")
         (staged / "host/launch.sh").chmod(0o755)

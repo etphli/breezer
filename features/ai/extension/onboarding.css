@@ -65,6 +65,7 @@ body.route-welcome {
   margin-inline: -4px;
 }
 
+#wl-install button { margin-top: 16px; min-height: 40px; padding-inline: 16px; }
 .wl-start-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .wl-start-actions .button { min-height: 44px; padding-inline: 20px; }
 .wl-nav[hidden] { display: none; }

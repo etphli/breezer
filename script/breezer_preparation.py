@@ -53,7 +53,11 @@ def ai_source_id(root=ROOT, prepared_extension=None):
     digest = hashlib.sha256()
     for logical_name, path in sorted(files, key=lambda entry: Path(entry[0])):
         digest.update(logical_name.encode() + b"\0")
-        digest.update(hashlib.sha256(path.read_bytes()).digest())
+        data = path.read_bytes()
+        if prepared_extension is None and logical_name == 'features/ai/extension/assistant-build.js':
+            from assistant_component import build_config
+            data = build_config(root)
+        digest.update(hashlib.sha256(data).digest())
     return digest.hexdigest()
 
 

@@ -5,6 +5,7 @@ import { installShortcutAdder } from './shortcut-add.js';
 import { ShortcutPreferences, installShortcutActions, HIDDEN_SITES_KEY, CUSTOM_SITES_KEY } from './top-sites.js';
 import { startPanelTheme } from './panel-theme.js';
 import { startThemeArtwork } from './browser-theme.js';
+import { COMPONENT_KEY, assistantState } from './assistant-component.js';
 import { HAS_NATIVE_HELPER } from './platform.js';
 import { PERSONALITIES, glassMode, handoffKey, listChats, openChatKey, readExperiments, recentChats, watchExperiments, wireClearChats, CHAT_INDEX_KEY, CONVERSATION_PREFIX, FULL_CHAT_PATH, FULL_CHAT_PREFIX, MAX_RECENT_CHATS, MAX_SAVED_CHATS } from './experiments.js';
 // Breezer new tab: one row of frequently visited sites and what's coming up in
@@ -460,6 +461,7 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
     'composer', 'composer-form', 'composer-input', 'composer-modes', 'composer-send', 'composer-status', 'composer-style', 'composer-suggestions',
     'composer-suggestion-count', 'composer-sites', 'recent-chats', 'recent-chats-list', 'recent-chats-more', 'recent-chats-clear',
   ].map((id) => root.getElementById(id));
+  let installed = false;
   const canAsk = HAS_NATIVE_HELPER && typeof api?.tabs?.update === 'function' && typeof api?.runtime?.getURL === 'function';
   const query = (text) => win.matchMedia?.(text) ?? { matches: false, addEventListener() {}, removeEventListener() {} };
   const fullscreenQuery = query('(display-mode: fullscreen)');
@@ -493,12 +495,12 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
   layout();
 
   const say = (text, state = '') => { status.textContent = text; status.dataset.state = state; };
-  const askable = () => canAsk && experiments?.newTabComposer;
+  const askable = () => installed && canAsk && experiments?.newTabComposer;
 
   const active = () => mode === 'search' && !openingChat;
   const guide = root.getElementById('command-guide');
   const commands = installCommandBar({
-    api, root, input, listen, subscribe, say, active,
+    api, root, input, listen, subscribe, say, active, askable,
     refresh(restore = true) {
       suggestions.close({ restore });
       setMode(mode);
@@ -885,8 +887,17 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
   start();
   focusSearch();
   cleanups.push(watchExperiments(api, apply));
+  let revision = 0;
+  const refreshAssistant = async () => {
+    const stamp = ++revision;
+    const state = await assistantState(api);
+    if (disposed || revision !== stamp) return;
+    installed = Boolean(state);
+    if (experiments) apply(experiments);
+  };
+  subscribe(localStorageChanges(api), changes => { if (changes[COMPONENT_KEY]) void refreshAssistant(); });
   const ready = Promise.all([
-    readExperiments(api),
+    readExperiments(api), refreshAssistant(),
     Promise.resolve(api?.tabs?.getCurrent?.()).then((tab) => { windowId = tab?.windowId ?? null; tabId = tab?.id ?? null; }, () => {}),
   ]).then(([value]) => {
     if (disposed) return;

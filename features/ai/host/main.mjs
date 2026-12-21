@@ -87,11 +87,31 @@ if (process.argv.length === 3 && process.argv[2] === '--discover') {
     loadingController = undefined;
     throw error;
   });
-  let first = true, bridge, starting;
+  let first = true, bridge, starting, activating;
   const close = () => { closed = true; bridge?.close(); controller?.close(); };
   async function receive(message) {
     const initial = first;
     first = false;
+    if (initial && message?.type === 'assistant-package') {
+      try { send((await import('./assistant.mjs')).component()); }
+      catch { send({ type: 'error', error: 'Could not verify the bundled assistant.' }); }
+      return;
+    }
+    if (initial && message?.assistant !== undefined) {
+      activating = import('./assistant.mjs').then(({ activate }) => activate(message.assistant));
+    }
+    if (activating) {
+      try { await activating; }
+      catch {
+        send({ type: 'error', error: 'Reinstall Breezer AI in Assistant settings.' });
+        close();
+        process.stdin.destroy();
+        return;
+      }
+      activating = undefined;
+      if (message.type === 'assistant-activate') return;
+      delete message.assistant;
+    }
     if (initial && ['agent.hello', 'agent.bridge', '--agent-bridge'].includes(message?.type)) {
       starting = import('./agent-bridge.mjs').then(({ startBridge }) => startBridge(message, send))
         .then(value => { bridge = value; if (closed) bridge.close(); })

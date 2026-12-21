@@ -72,7 +72,7 @@ function clearChatsRow(api) {
   return row;
 }
 
-export async function mountExperimentSettings({ container, api, appearanceReady }) {
+export async function mountExperimentSettings({ container, api, appearanceReady, assistant = HAS_NATIVE_HELPER }) {
   const supportReady = appearanceReady ? appearanceReady.then(({ nativeGlass }) => ({ native: nativeGlass })) : glassSupport(api);
   const [support, initial] = await Promise.all([supportReady, readExperiments(api)]);
   let value = initial;
@@ -109,11 +109,13 @@ export async function mountExperimentSettings({ container, api, appearanceReady 
     if (group.id === 'experiments') section.id = 'experiments-section';
     const list = el('div', 'setting-group experiment-group');
     for (const row of group.rows) {
+      if (!assistant && row.flag === 'newTabRecentChats') continue;
+      const searchOnly = !assistant && row.flag === 'newTabComposer';
       const id = `experiment-${row.flag}`;
-      const node = el('div', `setting-row${row.parent ? ' experiment-child' : ''}`, { 'data-search-terms': row.terms, 'data-experiment-row': row.flag });
+      const node = el('div', `setting-row${row.parent ? ' experiment-child' : ''}`, { 'data-search-terms': searchOnly ? 'new tab search box' : row.terms, 'data-experiment-row': row.flag });
       const text = el('label', 'setting-label', { for: id });
-      const small = el('small', '', { text: row.description(support) });
-      const name = el('span', '', { text: row.label });
+      const small = el('small', '', { text: searchOnly ? 'Use a compact New Tab layout with web search.' : row.description(support) });
+      const name = el('span', '', { text: searchOnly ? 'Search box' : row.label });
       text.append(name, small);
       const input = el('input', 'toggle', { id, type: 'checkbox' });
       input.dataset.experiment = row.flag;
@@ -149,7 +151,7 @@ export async function mountExperimentSettings({ container, api, appearanceReady 
   lookStatus.hidden = true;
   personalityGroup.append(personalityRow, personalityNote, lookStatus, clearChatsRow(api));
   assistantSection.append(personalityGroup, assistantError);
-  if (HAS_NATIVE_HELPER) place('assistant-style-settings', assistantSection);
+  if (assistant) place('assistant-style-settings', assistantSection);
 
   for (const [host, nodes] of placed) host.replaceChildren(...nodes);
   if (!placed.has(container)) container.replaceChildren();
@@ -226,11 +228,6 @@ export async function mountExperimentSettings({ container, api, appearanceReady 
     });
   };
   wireRadioGroup(choices, choose);
-  if (!HAS_NATIVE_HELPER) {
-    // Builds without the local assistant have nothing for these to change.
-    inputs.get('newTabRecentChats')?.closest('.setting-row').remove();
-    inputs.delete('newTabRecentChats');
-  }
   const stop = watchExperiments(api, (next) => { value = next; render(); });
   render();
   return { dispose: stop };

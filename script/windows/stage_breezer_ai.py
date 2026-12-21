@@ -11,6 +11,7 @@ import tempfile
 from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import assistant_component as assistant
 from apply_breezer_ai import replace
 from package_breezer_ai import FEATURE, download_runtime, verify_archive
 
@@ -31,7 +32,8 @@ def host_files():
 
 
 def package_files():
-    return {LAUNCHER, NODE, LICENSE, MANIFEST, *host_files()}
+    core = {name for name in host_files() if name.name not in assistant.MODULES}
+    return {LAUNCHER, NODE, LICENSE, MANIFEST, *core, PAYLOAD / 'host' / assistant.ARCHIVE}
 
 
 def linked(path):
@@ -74,6 +76,8 @@ def stage(output, cache, root=None):
         for name, original in cp.items():
             (staged / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(original, staged / name)
+        assistant.pack(staged / PAYLOAD / 'host')
+        files = package_files() - {LAUNCHER}
         (staged / NODE).parent.mkdir(parents=True, exist_ok=True)
         with ZipFile(archive) as source:
             for name in (NODE, LICENSE):
@@ -81,9 +85,9 @@ def stage(output, cache, root=None):
                 with source.open(member) as data, (staged / name).open("wb") as target:
                     shutil.copyfileobj(data, target)
         verify_archive(staged / NODE, distribution["exe_sha256"])
-        for name in (*cp, NODE, LICENSE):
+        for name in files:
             check_destination(output, name)
-        for name in (*cp, NODE, LICENSE):
+        for name in files:
             target = output / name
             if target.is_file() and filecmp.cmp(staged / name, target, shallow=False):
                 continue

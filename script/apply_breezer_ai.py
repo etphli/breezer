@@ -58,6 +58,9 @@ def resources(tree, platform='mac'):
         destination = target / file
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source / file, destination)
+    if 'assistant-build.js' in files:
+        from assistant_component import build_config
+        (target / 'assistant-build.js').write_bytes(build_config(ROOT))
     if platform == 'windows':
         replace(tree, 'components/breezer_ai/platform.js', "PLATFORM = 'mac'", "PLATFORM = 'windows'")
     inputs = '\n'.join(f'    "{file}",' for file in files)
@@ -168,7 +171,7 @@ def apply_assistant_command(tree, platform):
           '    {ui::VKEY_K, ui::EF_CONTROL_DOWN | ui::EF_SHIFT_DOWN, IDC_TOGGLE_BREEZER_AI},')
     r('chrome/browser/ui/browser_command_controller.cc',
       '#include "extensions/browser/extension_registry.h"',
-      '#include "extensions/browser/extension_registry.h"\n#include "extensions/browser/permissions/active_tab_permission_granter.h"')
+      '#include "extensions/browser/extension_registry.h"\n#include "chrome/browser/extensions/api/side_panel/side_panel_service.h"\n#include "extensions/browser/permissions/active_tab_permission_granter.h"')
     r('chrome/browser/ui/browser_command_controller.cc',
       '    case IDC_FOCUS_SEARCH:', f'''    case IDC_TOGGLE_BREEZER_AI: {{
       if (profile()->IsOffTheRecord()) {{
@@ -178,7 +181,9 @@ def apply_assistant_command(tree, platform):
                                   ->enabled_extensions().GetByID(
                                       "{EXTENSION_ID}");
       auto* contents = browser_->tab_strip_model()->GetActiveWebContents();
-      if (extension && contents) {{
+      auto* service = extensions::SidePanelService::Get(profile());
+      if (extension && contents && service &&
+          service->GetOptions(*extension, std::nullopt).enabled.value_or(false)) {{
         if (auto* granter = extensions::ActiveTabPermissionGranter::FromWebContents(contents)) {{
           granter->GrantIfRequested(extension);
         }}

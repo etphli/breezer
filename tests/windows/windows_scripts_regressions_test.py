@@ -29,6 +29,8 @@ class StagingLinkTest(unittest.TestCase):
         self.feature = self.work / 'feature'
         (self.feature / 'host').mkdir(parents=True)
         (self.feature / 'windows').mkdir()
+        for name in stage_breezer_ai.assistant.MODULES:
+            (self.feature / 'host' / name).write_text('fixture module')
         (self.feature / 'host/main.mjs').write_text('fixture host')
         (self.feature / 'windows/native-host-manifest.json').write_text('{}')
         self.node = b'dummy runtime'

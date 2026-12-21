@@ -35,7 +35,7 @@ OVERLAY_SCRIPTS = (
     "script/apply_breezer_offline_retry.py",
 )
 OVERLAY_FILES = (
-    "script/apply_breezer_ai.py", "script/apply_breezer_ai_windows_host.py", "script/apply_breezer_branding.py",
+    "script/assistant_component.py", "script/apply_breezer_ai.py", "script/apply_breezer_ai_windows_host.py", "script/apply_breezer_branding.py",
     "script/windows/apply_breezer_windows.py", "script/windows/stage_breezer_ai.py",
     "features/passwords/native-ui/windows-import.patch",
 )
