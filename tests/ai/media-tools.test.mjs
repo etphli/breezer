@@ -153,3 +153,107 @@ test('the page menu requests one site inside the click and registers only approv
   assert.equal(registered, null);
   assert.deepEqual(log.filter(([kind]) => kind === 'menu').at(-1), ['menu', false]);
 });
+
+// The page menu's checkbox for automatic floating, with a Chrome menu whose
+// redraws can be held back to model a fast tab switch.
+function menuFixture() {
+  const event = () => ({ listeners: [], addListener(fn) { this.listeners.push(fn); this.fire = (...args) => this.listeners.map(fn => fn(...args)); } });
+  const fixture = {
+    active: { id: 1, url: 'https://first.test/watch', active: true, incognito: false },
+    requests: [], menus: [], held: null,
+  };
+  const api = {
+    runtime: { id: 'extension', onInstalled: event(), onStartup: event(), onMessage: event() },
+    tabs: { onUpdated: event(), onRemoved: event(), onActivated: event(), async get() { return fixture.active; }, async query() { return [fixture.active]; } },
+    windows: { onFocusChanged: event() },
+    storage: {
+      onChanged: event(), session: { async get() { return {}; }, async set() {}, async remove() {} },
+      local: { onChanged: event(), async getKeys() { return []; }, async get() { return {}; }, async set() {}, async remove() {} },
+    },
+    permissions: { onRemoved: event(), async contains() { return false; }, request({ origins }) { fixture.requests.push(...origins); return Promise.resolve(false); } },
+    scripting: { async getRegisteredContentScripts() { return []; }, async registerContentScripts() {} },
+    contextMenus: {
+      onClicked: event(), remove(id, done) { done(); },
+      create(item, done) { fixture.menus.push(['create', item.id, item]); done?.(); },
+      update(id, value, done) { fixture.menus.push(['update', id, value]); if (fixture.held) fixture.held.push(done); else done(); },
+    },
+  };
+  registerMediaTools(api);
+  fixture.api = api;
+  fixture.click = (tab = fixture.active, wasChecked = false) => api.contextMenus.onClicked.fire(
+    { menuItemId: 'breezer-media-autopip', checked: !wasChecked, wasChecked, frameId: 0, pageUrl: tab.url }, tab)[0];
+  // Switch to a tab and leave Chrome's redraw pending until release().
+  fixture.switchTo = async (url, id = 2) => {
+    fixture.held = [];
+    fixture.active = { id, url, active: true, incognito: false };
+    api.tabs.onActivated.fire({ tabId: id });
+    await settleMenu();
+  };
+  fixture.release = async () => {
+    const held = fixture.held || [];
+    fixture.held = null;
+    held.forEach(done => done());
+    await settleMenu();
+  };
+  return fixture;
+}
+const settleMenu = () => new Promise(resolve => setTimeout(resolve, 20));
+
+test('after a worker restart the first click on the menu Chrome kept is honoured', async () => {
+  const fixture = menuFixture();
+  const pending = fixture.click();
+  assert.deepEqual(fixture.requests, ['https://first.test/*'], 'requested inside the gesture with no menu update in this worker');
+  await pending;
+  assert.deepEqual(fixture.menus.filter(([kind]) => kind === 'create'), [], 'a restart reuses the existing menu');
+});
+
+test('the page menu starts hidden, is scoped to one site per update and keeps a fixed ID', async () => {
+  const fixture = menuFixture();
+  fixture.api.runtime.onInstalled.fire();
+  await settleMenu();
+  const ours = fixture.menus.filter(([, id]) => id === 'breezer-media-autopip');
+  const create = ours.find(([kind]) => kind === 'create');
+  const update = ours.find(([kind]) => kind === 'update');
+  assert.equal(create[2].visible, false);
+  assert.deepEqual([update[2].visible, update[2].documentUrlPatterns], [true, ['https://first.test/*']]);
+  await fixture.switchTo('file:///movie', 3);
+  await fixture.release();
+  assert.deepEqual(fixture.menus.at(-1)[2], { checked: false, visible: false });
+  assert.deepEqual([...new Set(fixture.menus.map(([, id]) => id))].sort(), ['breezer-media-autopip', 'breezer-media-tools'], 'no menu ID names a site');
+});
+
+test('a stale page-menu checkbox after fast cross-site switches never requests the newly active site', async () => {
+  const fixture = menuFixture();
+  const { requests } = fixture;
+  fixture.api.runtime.onInstalled.fire();
+  await settleMenu();
+
+  // The menu still shows first.test when the user reaches the second tab.
+  fixture.active = { id: 2, url: 'https://second.test/watch', active: true, incognito: false };
+  await fixture.click();
+  assert.deepEqual(requests, [], 'the label named another site');
+  await settleMenu();
+
+  // The switch is known but Chrome has not applied the redraw yet.
+  await fixture.switchTo('https://second.test/watch');
+  await Promise.race([fixture.click(), settleMenu()]);
+  assert.deepEqual(requests, [], 'a pending redraw makes the shown state unknown');
+  await fixture.release();
+
+  // A checkbox that showed a different state from the stored one is stale too.
+  await fixture.click(undefined, true);
+  assert.deepEqual(requests, []);
+  await settleMenu();
+
+  await fixture.click();
+  assert.deepEqual(requests, ['https://second.test/*'], 'the redrawn checkbox for this site is honoured');
+
+  // Rapid switches between sites: a click during each pending redraw is refused.
+  for (const url of ['https://first.test/a', 'https://third.test/b', 'https://first.test/c']) {
+    await fixture.switchTo(url, 9);
+    await Promise.race([fixture.click(), settleMenu()]);
+    await fixture.release();
+  }
+  assert.deepEqual(requests, ['https://second.test/*']);
+  assert.deepEqual(fixture.menus.at(-1)[2].documentUrlPatterns, ['https://first.test/*']);
+});
