@@ -91,7 +91,7 @@ export async function startBridge(hello, send, identify = resolvePeer) {
           if (closed || socket.destroyed || socket.readableEnded) return;
           if (typeof params.label === 'string') peer.displayLabel = params.label.slice(0, 100);
           announced = true;
-          send({ type: 'agent.connect', connection, peer, session, token });
+          send({ type: 'agent.connect', connection, peer, session, token, resumeOnly: params.resumeOnly === true });
         }).catch(() => socket.destroy());
         return;
       }

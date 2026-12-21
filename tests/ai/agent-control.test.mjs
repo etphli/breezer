@@ -26,9 +26,13 @@ async function fixture(t, enabled = true) {
     return tab;
   };
   api.tabs.get = async id => tabs.get(id);
-  api.tabs.group = async args => { calls.push(['group', args]); return 11; };
+  api.tabs.group = async args => {
+    calls.push(['group', args]);
+    for (const id of args.tabIds) tabs.get(id).groupId = 11;
+    return 11;
+  };
   api.tabs.ungroup = async ids => calls.push(['ungroup', ids]);
-  api.tabs.remove = async id => api.tabs.onRemoved.emit(id);
+  api.tabs.remove = async id => { tabs.delete(id); api.tabs.onRemoved.emit(id); };
   api.tabGroups = { onRemoved: event(), update: async (...args) => calls.push(['title', ...args]) };
   const engine = installAgentControl(api, 'host');
   await tick();
@@ -294,4 +298,40 @@ test('claim requires a separate trusted choice and never hands out an unselected
   assert.equal((await f.call('close-tab', { tab: 't1' })).error.data.code, 'policy_refused');
   await f.call('close-session');
   assert.equal(f.tabs.get(1), tab);
+});
+
+test('session cleanup closes only tabs still owned by the agent', async t => {
+  const f = await fixture(t);
+  await f.connect();
+  await f.reply('once');
+  for (let i = 0; i < 4; i++) await f.call('new-tab', {});
+  f.tabs.get(2).pinned = true;
+  f.tabs.get(3).groupId = -1;
+  f.tabs.get(4).windowId = 8;
+  await f.api.tabs.create({ groupId: 11 });
+  await f.call('close-session');
+  assert.deepEqual([...f.tabs.keys()], [2, 3, 4, 5]);
+});
+
+test('stopping chat during tab creation cannot orphan a new tab', async t => {
+  const f = await fixture(t, false);
+  const chat = f.engine.startChat(3, () => {});
+  const create = f.api.tabs.create;
+  f.api.tabs.create = async options => { await chat.stop(); return create(options); };
+  const result = await chat.execute('agent_new_tab', { url: 'https://example.test/' });
+  assert.equal(result.code, 'stopped');
+  assert.equal(f.tabs.size, 0);
+});
+
+test('MCP cleanup never prompts for a missing session or closes a replacement', async t => {
+  const f = await fixture(t);
+  await f.connect();
+  await f.reply('once');
+  const response = await f.send('connect', {
+    connection: 'cleanup', resumeOnly: true, token: 'a'.repeat(64),
+    peer: { program: { name: 'Test', id: 'test', kind: 'unsigned' } },
+  });
+  assert.equal(response.error.data.code, 'stopped');
+  assert.equal(f.prompts.length, 1);
+  assert.equal((await f.call('tabs')).result.ok, true);
 });

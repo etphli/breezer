@@ -1,6 +1,6 @@
 import { localStorageChanges } from './storage-events.js';
 import { ResearchSources, maskSecrets } from './research-sources.js';
-import { readableSourceURL, renderSearchSources, renderSourcePreviews } from './assistant-search.js';
+import { searchIcon, readableSourceURL, renderSearchSources, renderSourcePreviews } from './assistant-search.js';
 import { renderMessage, createMessageStream } from './render-message.js';
 import { appendGeneratedImage, appendImageGallery, appendSearchFallback, renderReplyWidget, validGeneratedImage } from './reply-widgets.js';
 import { MODEL_CHOICE_KEY, MODEL_KEY, rememberModel, connectedModel, modelProviders, preferredModel, providerLabel, selectModel } from './model-catalog.js';
@@ -13,6 +13,7 @@ import { PLATFORM } from './platform.js';
 import { CHAT_ID_PREFIX, CHAT_INDEX_KEY, EXPERIMENTS_KEY, FULL_CHAT_PATH, FULL_CHAT_PREFIX, HANDOFF_TTL_MS, handoffKey, loadChat, normalizeExperiments, openChatKey, readChatEpoch, readExperiments, saveChat, startPersonalityLook, validChatId } from './experiments.js';
 
 const BROWSER_TASKS = {
+  agent: { label: 'Use new tabs', placeholder: 'What should Breezer do in new tabs?', prompt: '', sharing: 'New tabs close after this reply' },
   search: { label: 'Web search', placeholder: 'What should Breezer look up?', prompt: '', sharing: 'Public queries go to Brave or Wikimedia' },
   stats: { label: 'Browser stats', placeholder: 'Ask about your tabs or memory…', prompt: 'How many tabs are open, and how much memory are they using?', sharing: 'Tab titles and memory figures' },
   theme: { label: 'Theme design', placeholder: 'Describe a theme, background, or animation…', prompt: '', sharing: 'Page sharing off' },
@@ -118,7 +119,6 @@ const themeCards = new Set();
 let firstShownMessage = 0;
 let scheduledRender = false;
 let modelChangeObserved = false;
-let workingTimer;
 
 function notify(text) {
   $('notice-text').textContent = text;
@@ -262,7 +262,7 @@ function updateControls() {
   $('research-open').disabled = running || restricted;
   $('open-chat-tab').hidden = fullChat || !chrome.tabs?.create;
   $('browser-task-image').hidden = !supportsImageGeneration();
-  $('browser-task-clear').hidden = !task;
+  $('browser-task-clear').hidden = !task || (running && task === BROWSER_TASKS.agent);
   $('browser-task-clear').disabled = running;
   $('browser-task-clear').textContent = task ? `${task.label} ×` : '';
   if (task) $('browser-task-clear').setAttribute('aria-label', `Clear ${task.label}`);
@@ -891,14 +891,14 @@ function offerRetry(run, failed = true) {
     prompt.focus();
     prompt.setSelectionRange(prompt.value.length, prompt.value.length);
     if (original.recallOSOnly) reviewRecallOSRetry();
-    if (run.control && !state.control) notify('Browser control is off. Turn it on again before sending if Breezer should act in this tab.');
+    if (run.control && run.browserTask !== 'agent' && !state.control) notify('Browser control is off. Turn it on again before sending if Breezer should act in this tab.');
   });
   article.append(button);
   button.scrollIntoView({ block: 'nearest' });
 }
 
 function activityLabel(label) {
-  const sharing = BROWSER_TASKS[state.running?.browserTask]?.label ?? (state.control ? 'Browser control' : research.size ? 'Source tabs' : state.includeContext ? state.page?.pdf ? 'PDF view' : 'Page + screenshot' : '');
+  const sharing = state.running?.browserTask === 'agent' ? '' : BROWSER_TASKS[state.running?.browserTask]?.label ?? (state.control ? 'Browser control' : research.size ? 'Source tabs' : state.includeContext ? state.page?.pdf ? 'PDF view' : 'Page + screenshot' : '');
   const activity = $('activity-label');
   activity.textContent = sharing ? `${sharing} · ${label}` : label;
   if (fullChat && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -911,31 +911,94 @@ function startActivity() {
   const run = state.running;
   $('activity').hidden = false;
   activityLabel(run.browserTask === 'image' ? 'Creating your image' : run.control ? 'Getting ready to help' : 'Thinking');
-  startWorkingStatus(run);
   updateControls();
 }
 
-function stopWorkingStatus() {
-  if (workingTimer !== undefined) clearInterval(workingTimer);
-  workingTimer = undefined;
+function mountProgress(node) {
+  const body = messageNodes.get(state.running.assistantId);
+  if (!body || node.parentNode === body.parentNode) return;
+  const conversation = $('conversation');
+  const following = conversation.scrollHeight - conversation.scrollTop - conversation.clientHeight < 100;
+  body.before(node);
+  if (following) requestAnimationFrame(scrollToBottom);
 }
 
-function startWorkingStatus(run) {
-  if (!fullChat || run.browserTask || run.message.text) return;
-  const phrases = ['Finding a tailwind…', 'Sorting the pieces…', 'Putting it together…'];
-  let next = 0;
-  const show = () => {
-    if (state.running !== run || run.message.text) { stopWorkingStatus(); return; }
-    if (next < phrases.length) activityLabel(phrases[next++]);
-    else stopWorkingStatus();
-  };
-  show();
-  workingTimer = setInterval(show, 2700);
+function siteLogo({ site, icon }) {
+  const badge = el('span', 'site-logo', site[0]?.toUpperCase());
+  badge.title = site;
+  badge.setAttribute('aria-label', site);
+  const image = el('img');
+  image.alt = '';
+  image.referrerPolicy = 'no-referrer';
+  const source = searchIcon(icon);
+  image.onload = () => badge.replaceChildren(image);
+  if (source) {
+    image.crossOrigin = 'anonymous';
+    image.src = source;
+  } else if (site.length <= 253 && /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(site) && !/\.(test|invalid|localhost|local|internal)$/i.test(site)) {
+    // Only public result hostnames go to the icon service. Never send
+    // a tab title, query string, URL path, referrer, or credentials.
+    void fetch('https://icons.duckduckgo.com/ip3/' + site + '.ico', {
+      credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(3000),
+    }).then(async response => {
+      if (!response.ok || !response.headers.get('content-type')?.startsWith('image/')) return;
+      const blob = await response.blob();
+      if (blob.size > 65536 || !badge.isConnected) return;
+      const url = URL.createObjectURL(blob);
+      try { image.src = url; await image.decode(); }
+      finally { URL.revokeObjectURL(url); }
+    }).catch(() => {});
+  }
+  return badge;
+}
+
+function searchProgress(message) {
+  const progress = $('search-progress');
+  state.running.searching = true;
+  state.running.searchWritten = false;
+  mountProgress(progress);
+  const { sites, queries, label } = message;
+  const count = sites.length;
+  const total = count === 1 ? '1 site' : count + ' sites';
+  const headline = label === 'Wikipedia only' ? 'Checking Wikipedia · limited results'
+    : label === 'No results' ? 'No results found'
+      : count ? 'Searching ' + total + '…' : label === 'Searching' ? 'Searching the web…' : label;
+  progress.querySelector('strong').textContent = headline;
+  const logos = progress.querySelector('.site-logos');
+  for (const site of sites.slice(logos.childElementCount, 5)) logos.append(siteLogo(site));
+  progress.querySelector('.search-queries').replaceChildren(...queries.map(query => el('bdi', '', query)));
+  displaySites(progress, sites);
+  progress.hidden = false;
+}
+
+function displaySites(container, sites) {
+  const list = container.querySelector('.site-list');
+  const signature = JSON.stringify(sites);
+  if (list.dataset.sites === signature) return;
+  list.dataset.sites = signature;
+  list.replaceChildren(...sites.map(({ site, selected, title, number }) => {
+    const label = document.createElement('bdi');
+    label.textContent = number ? number + ' · ' + (title || site) : site;
+    label.title = site;
+    if (selected) label.setAttribute('aria-current', 'page');
+    return label;
+  }));
+  const current = list.querySelector('[aria-current]');
+  if (current && (current.offsetLeft < list.scrollLeft ||
+      current.offsetLeft + current.offsetWidth > list.scrollLeft + list.clientWidth)) list.scrollLeft = current.offsetLeft;
+}
+
+function showPreview(frame) {
+  const visible = frame?.image?.startsWith('data:image/jpeg;base64,') === true;
+  $('browser-preview').hidden = !visible;
+  displaySites($('browser-preview'), visible && frame.tabs?.length > 1 ? frame.tabs : []);
+  $('preview-site').textContent = visible ? frame.site : '';
+  if (visible) $('preview-frame').src = frame.image;
+  else $('preview-frame').removeAttribute('src');
 }
 
 function finish(label, keepControl = false, completedId) {
   const active = Boolean(state.running);
-  stopWorkingStatus();
   if (state.running) {
     state.running.renderer?.dispose();
     state.running.renderer = null;
@@ -953,6 +1016,19 @@ function finish(label, keepControl = false, completedId) {
       if (followsReply) scrollToBottom();
     }
     state.running.message = null;
+  }
+  if (state.running?.searching) {
+    const progress = $('search-progress');
+    progress.hidden = true;
+    progress.open = false;
+    progress.querySelector('.search-queries').replaceChildren();
+    progress.querySelector('.site-logos').replaceChildren();
+    displaySites(progress, []);
+    $('activity').before(progress);
+  }
+  if (state.running?.preview) {
+    showPreview();
+    $('activity').before($('browser-preview'));
   }
   state.running = null;
   if (!keepControl) setControl(false);
@@ -1018,6 +1094,7 @@ async function send(automatic = false) {
     return;
   }
   const browserTask = draftBrowserTask();
+  const allowAutomaticSearch = state.browserTask !== '' && $('auto-search').checked;
   if (browserTask === 'restore') {
     if (!consumeNewTabDraft(automatic)) return;
     state.restoringLook = true;
@@ -1074,7 +1151,7 @@ async function send(automatic = false) {
   appendMessage(userMessage);
   appendMessage(assistantMessage);
   state.running = {
-    id, assistantId, browserTask, control,
+    id, assistantId, browserTask, control: control || browserTask === 'agent',
     ...(browserTask === 'theme' ? { themeImages: themeReferenceImages(state.attachments, history).map(file => file.image) } : {}),
     // Resolve once while messages only append; retain first-match behavior for duplicate IDs.
     message: state.messages.find((item) => item.id === assistantId),
@@ -1142,6 +1219,8 @@ async function send(automatic = false) {
     ...(browserTask === 'search' ? {} : { attachments: userMessage.attachments, history, profile: state.profile }),
     contextTitle: userMessage.contextTitle, includeContext, control,
     ...(includeContext || control ? { tabId, ...(pageUrl ? { pageUrl } : {}) } : {}),
+    ...(!browserTask && !includeContext && !control && !recallOS && !sources && !userMessage.attachments.length &&
+      allowAutomaticSearch ? { autoSearch: true } : {}),
     ...(browserTask ? { browserTask } : {}),
     ...(recallOS ? { recallOS } : {}),
     ...(sources ? { researchSources: sources } : {}),
@@ -1205,6 +1284,20 @@ function receive(message) {
   }
   if (message.type === 'context') return setPage(message.context);
   if (message.id && message.id !== state.running?.id) return;
+  if (message.type === 'search-progress' && state.running && message.id === state.running.id) {
+    searchProgress(message);
+    return;
+  }
+  if (message.type === 'browser-preview') {
+    if (state.running?.control && message.id === state.running.id) {
+      if (message.image) {
+        mountProgress($('browser-preview'));
+        state.running.preview = true;
+      }
+      showPreview(message);
+    }
+    return;
+  }
   if (message.type === 'browser-stats' && state.running && !state.running.message.stats) {
     state.running.message.stats = message.stats;
     renderStats(messageNodes.get(state.running.assistantId), message.stats);
@@ -1227,7 +1320,14 @@ function receive(message) {
       : message.source === 'browser-control' ? 'Browser control stopped.' : providerFailureSummary(reason), completedId);
   } else if (message.type === 'delta' && state.running) {
     const reply = state.running.message;
-    if (fullChat && !reply.text && message.text) { stopWorkingStatus(); activityLabel('Writing…'); }
+    if (message.text && state.running.searching && !state.running.searchWritten) {
+      state.running.searchWritten = true;
+      const progress = $('search-progress');
+      const count = progress.querySelector('.site-list').childElementCount;
+      const status = progress.querySelector('strong');
+      if (count && status.textContent.startsWith('Searching')) status.textContent = 'Searched ' + count + (count === 1 ? ' site' : ' sites');
+    }
+    if (fullChat && !reply.text && message.text) activityLabel('Writing…');
     reply.text += message.text || '';
     renderDelta();
   } else if (message.type === 'replace' && state.running && typeof message.text === 'string' && Number.isInteger(message.remove) && message.remove >= 0) {
@@ -1264,7 +1364,7 @@ function receive(message) {
       run.message.text ||= 'Image created.';
     }
     const hasPreview = Boolean(run.message?.themeProposal);
-    const hasSearchResults = run.browserTask === 'search' && Boolean(run.message.citations?.length);
+    const hasSearchResults = (run.browserTask === 'search' || run.searching) && Boolean(run.message.citations?.length);
     const hasSearchFallback = hasSourcePreviews && message.previews.some(preview => preview?.kind === 'search-fallback');
     const hasResult = hasImage || hasPreview || hasSourcePreviews || hasSearchResults || Boolean(run.message.stats);
     const emptyReply = hasPreview ? 'Theme ready to preview.'
@@ -1380,6 +1480,14 @@ $('close-panel').addEventListener('click', async () => {
   catch (error) { notify(error.message); }
 });
 $('dismiss-notice').addEventListener('click', () => notify(''));
+const autoSearchKey = 'breezer.chat.autoSearch';
+$('auto-search').checked = localStorage.getItem(autoSearchKey) !== 'off';
+$('auto-search').addEventListener('change', () => {
+  localStorage.setItem(autoSearchKey, $('auto-search').checked ? 'on' : 'off');
+});
+addEventListener('storage', event => {
+  if (event.key === autoSearchKey) $('auto-search').checked = event.newValue !== 'off';
+});
 $('browser-task-open').addEventListener('click', async () => {
   $('browser-theme-status').hidden = true;
   $('browser-theme-restore').hidden = true;
@@ -1603,7 +1711,7 @@ document.addEventListener('visibilitychange', () => {
       clearRecallOSPreview();
       updateControls();
     }
-    if (state.running?.control) stop();
+    if (state.running?.control && !(fullChat && state.running.browserTask === 'agent')) stop();
     setControl(false);
     research.clear(undefined, !state.running?.submitted);
   }
@@ -1920,5 +2028,4 @@ if (fullChat) addEventListener('pageshow', event => { if (event.persisted) locat
 void startPanelTheme();
 const stopPersonalityLook = startPersonalityLook();
 addEventListener('pagehide', stopPersonalityLook, { once: true });
-addEventListener('pagehide', stopWorkingStatus, { once: true });
 initialize();

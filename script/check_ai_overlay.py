@@ -181,7 +181,8 @@ def check(tree, grit_directory=None, offline=False):
     assert host['name'] == ai.HOST and host['path'] == 'host/launch.sh'
     assert manifest['host_permissions'] == [
         'https://breezer-browser.vercel.app/*', 'https://api.search.brave.com/*',
-        'https://search.brave.com/*', 'https://commons.wikimedia.org/*',
+        'https://search.brave.com/*', 'https://www.bing.com/*',
+        'https://icons.duckduckgo.com/*', 'https://commons.wikimedia.org/*',
         'https://en.wikipedia.org/*',
     ]
     assert manifest['incognito'] == 'not_allowed'

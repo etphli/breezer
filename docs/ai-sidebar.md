@@ -38,7 +38,17 @@ Try “Make my browser dark purple,” or choose **Design a theme** in **Browser
 
 ## Browser control
 
-Turn on Browser control before asking Breezer to act. The assistant can inspect the page, click visible elements, type into ordinary fields, scroll, press navigation keys, and navigate the controlled tab. While it works, a flowing blue wave frames the page, a Breezer pointer moves to each element before it is clicked or typed into, and a Stop button stays visible. Stop in the sidebar, Stop on the page, or Escape ends the reply.
+### New tabs in either chat
+
+Choose **Tools → Use new tabs** in the sidebar or full-page chat. Sending the message authorizes that one reply to read and act on sites in new background tabs, including signed-in sites in this profile. Automation must be on. The external programs setting and CLI grants are separate.
+
+The **Breezer AI** folder under **Today** holds the tabs for this reply. The live view shows the targeted tab and a pointer. Expand or collapse it with the header. The preview refreshes after actions and about once a second between calls. It hides sensitive fields and frames, and skips frames it cannot mask. Preview frames stay in the chat UI and out of saved history. A model can separately request a masked screenshot.
+
+Stop in chat, use the on-page Stop button, or press Escape in a controlled tab. Closing the chat also stops the work. On completion or cancellation, Breezer closes its own tabs still in the folder. Moving one out of the group stops control and keeps that tab. Tabs outside the task stay private.
+
+### Current tab in the sidebar
+
+Turn on Browser control before asking Breezer to act. The assistant can inspect the page, click visible elements, type into ordinary fields, scroll, press navigation keys, and navigate the controlled tab. While it works, a pointer shows the target and a Stop button stays visible. A ring marks a click unless reduced motion is on. Stop in the sidebar, Stop on the page, or Escape ends the reply.
 
 The switch is consent for the tab it was turned on in. It stays on across follow-up messages in that tab, so "now click Save" works after an earlier step. It turns off when you turn it off, press Stop or Escape, start a new conversation, switch to another tab, or when control fails. With the switch off, the assistant is told it has read-only access and asks you to turn the switch on rather than attempting an action.
 
@@ -150,7 +160,7 @@ Ask either provider to explain a process in a flow diagram, diagram an exchange
 as a sequence, compare figures in a chart, mark a known location on a map, or
 group details into expandable cards. Breezer renders these in the sidebar and
 full chat. Each chat tab has its own conversation, and each New Tab question
-starts a new one. The sidebar provides page sharing and browser control.
+starts a new one. Both chats can work in new tabs. Use the sidebar to share or control the current page.
 
 Diagrams and charts follow the current Breezer appearance, including custom colors
 and light or dark mode. Choose **Expand diagram** to zoom and inspect the flow or
@@ -161,19 +171,23 @@ HTTPS image, then click the image to enlarge it. Escape closes an expanded previ
 
 ## Web, news and image search
 
+Ordinary text chat can look up public information on its own. **Tools → Search the web when needed** turns this on or off for both chat views. Automatic queries are limited to terms from your current question, lookup qualifiers, and publishers in the results. This mode excludes attachments, shared pages, selected source tabs and RecallOS. Search and account actions cannot run together in one reply.
+
+The status above the reply counts distinct result sites. Expand it for queries and domains. Logos come from Brave or from DuckDuckGo’s icon service, which receives only public result hostnames without cookies or a referrer. A site in the results means the index returned a snippet. Opening or acting on a page requires browser control.
+
 Choose **Tools → Search web, news and images**, or type a request like “Search the
 web for Belém Tower's opening hours” or “Show me an image of Belém Tower”. Search
 runs inside Breezer without a search API key and works with either chat provider.
 The composer marks the request as **Web search** before you send. This mode
 shares the current message with the model, which sends public queries to Brave
-Search or Wikimedia. The turn has no tab access, attachments, saved
+Search, Bing or Wikimedia. The turn has no tab access, attachments, saved
 profile instructions, chat history, browser control, or account tools.
 
 Web and news answers can link to numbered results and show source snippets.
 Expand the results list to see the other pages found. Some Brave result links
 open through Brave's own redirect. Breezer reads snippets in this mode. If
-Brave is unavailable, Breezer can show Wikipedia excerpts for background
-queries. If broader results are unavailable, **Search the web** opens your
+a keyless web search fails, Breezer tries Bing, then Wikipedia excerpts for
+background queries. Dated and news searches keep their original filters. If broader results are unavailable, **Search the web** opens your
 default search engine and **Open in Bing News** opens the news query.
 You can still use an optional Brave Search API key under **Settings → Assistant**.
 

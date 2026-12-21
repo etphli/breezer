@@ -49,7 +49,7 @@ Names follow both vendors' browser toolsets. `tab` is optional and defaults to t
 | Command | Params | Effect |
 |---|---|---|
 | `status` | — | Connection, grant, current tab, owned tabs |
-| `close-session` | — | Ends the named session, detaches debuggers and releases tabs |
+| `close-session` | — | Ends the named session, detaches debuggers, closes agent-created tabs and releases shared tabs |
 | `tabs` | — | Owned tabs as `t<id>  title  url` lines |
 | `new-tab` | `url?`, `foreground?` | Opens in the program's tab group, in the background by default |
 | `claim-tab` | — | User selects a tab in a separate prompt. Unselected tabs stay private. Excluded from batches. |
@@ -82,7 +82,8 @@ Names follow both vendors' browser toolsets. `tab` is optional and defaults to t
 - A session ends on `close-session`, after 15 minutes without a call, on Stop, on revocation, or when either switch turns off. An "Allow once" grant lasts for one session; a new session asks again.
 - Several connections may share a session; calls on one session run one at a time in arrival order.
 - Disconnect of a connection does not end its session; pending calls from that connection are abandoned.
-- Owned tabs live in a tab group titled with the program name. The page overlay shows "<Program> is controlling this tab" with Stop. The tab strip group and the overlay are both ownership signals.
+- On normal stdin closure, MCP ends a session it created. Cleanup sends `resumeOnly: true` in hello with the original token. A stale token cannot open a consent window or close a replacement session. A single shell command leaves its session open for later calls.
+- Owned tabs live in a temporary folder under **Today** backed by a tab group titled with the program name. At session end, only agent-created tabs still in the original window and group are closed. Tabs the person shared, moved out, pinned, or dragged into the group are preserved. The page overlay shows "<Program> is controlling this tab" with Stop. The tab strip group and the overlay are both ownership signals.
 - Before dispatching input to a background tab the engine enables `Emulation.setFocusEmulationEnabled`.
 - Stop (overlay, Escape in an owned tab, group menu, Settings) ends the session: pending input is abandoned, later calls get `stopped`.
 - Refs: a per-document element→number map; numbers never reused. After a re-render a stale ref fails with `stale_ref`; the next read may suggest a replacement only when role, name, value and href match uniquely under the same parent.

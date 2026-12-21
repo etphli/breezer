@@ -51,7 +51,7 @@ test('MCP shares CLI tokens via the bridge, rejects file inputs and preserves pa
     const { type, connection, id, method } = message;
     if (type === 'agent.connect') {
       connections.push(message);
-      bridge.receive({ type: 'agent.connected', connection, grant: { id: 'test' }, session: { token } });
+      bridge.receive({ type: 'agent.connected', connection, grant: { id: 'test' }, session: { token, created: !message.token } });
     }
     if (type !== 'agent.call') return;
     calls.push(message);
@@ -94,4 +94,12 @@ test('MCP shares CLI tokens via the bridge, rejects file inputs and preserves pa
   assert.equal(failure.skipped, 1);
   assert.equal(replies[9].result.content[2].type, 'image');
   assert.equal(fs.existsSync(path), false);
+  // An MCP client that resumed another task must leave that task open.
+  await cli(socket, ['mcp'], [init, call(1, 'tabs')]);
+  assert.equal(calls.at(-1).method, 'tabs');
+  await cli(socket, ['mcp', '--session', 'fresh'], [init, call(1, 'tabs')]);
+  assert.equal(calls.at(-1).method, 'close-session');
+  assert.equal(connections.at(-1).resumeOnly, true);
+  assert.equal(connections.at(-1).token, token);
+  assert.equal(connections.at(-1).session, 'fresh');
 });

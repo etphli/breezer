@@ -56,6 +56,8 @@ export function pageContext(operation, args = {}) {
     state.overlay?.remove();
     state.mask?.remove();
     document.removeEventListener('keydown', state.escape, true);
+    document.removeEventListener('pointerdown', state.press, true);
+    state.press = undefined;
     for (const doc of state.frameDocuments || []) doc.removeEventListener('keydown', state.escape, true);
     state.frameDocuments = undefined;
     state.overlay = state.status = state.pointer = state.escape = state.sessionId = undefined;
@@ -156,11 +158,19 @@ export function pageContext(operation, args = {}) {
       kbd{font:600 11px system-ui;padding:2px 6px;border-radius:5px;background:#ffffff26}
       button{background:#fff;color:#0b2a52;border:0;border-radius:7px;padding:6px 12px;font:600 12px system-ui;cursor:pointer}
       button:focus-visible{outline:2px solid #7cc8ff;outline-offset:2px}
-      .pointer{position:fixed;left:0;top:0;display:flex;align-items:flex-start;gap:1px;pointer-events:none;transform:translate(24px,64px);transition:transform .22s cubic-bezier(.2,.8,.2,1);filter:drop-shadow(0 2px 4px #0006)}
-      .pointer svg{width:22px;height:22px;flex:none}.pointer path{fill:#1f6fff;stroke:#fff;stroke-width:1.6;stroke-linejoin:round}
-      .pointer span{margin:14px 0 0 -5px;padding:3px 8px;border-radius:9px;background:#1f6fff;color:#fff;font:600 11px system-ui;border:1.5px solid #fff}
+      .pointer{position:fixed;left:0;top:0;display:flex;align-items:flex-start;pointer-events:none;transform:translate(24px,64px);transition:transform .18s cubic-bezier(.2,.8,.2,1);filter:drop-shadow(0 1px 2px #0004)}
+      .pointer svg{width:28px;height:32px;flex:none;overflow:visible}
+      .pointer path{fill:#18191b;stroke:#fff;stroke-width:2;stroke-linejoin:round}
+      .pointer span{max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:22px 0 0 -7px;padding:4px 9px;border-radius:5px 12px 12px 12px;background:#18191b;color:#fff;font:550 11px system-ui;border:1px solid #ffffff80}
+      .pulse{position:fixed;pointer-events:none;width:26px;height:26px;border-radius:50%;box-sizing:border-box;border:2px solid #191919;box-shadow:0 0 0 1px #fff,inset 0 0 0 1px #fff;opacity:0}
       @media(prefers-reduced-motion:reduce){.frame,.waves,.flow{animation:none}.pointer{transition:none}}
-      </style><div class="frame"><div class="waves">${sides.map(([name]) => `<div class="side ${name}"><i class="flow b"></i><i class="flow a"></i></div>`).join('')}</div><div class="rim"></div></div><div class="status" role="status"><span>Breezer is controlling this tab</span><kbd>Esc</kbd><button type="button">Stop</button></div><div class="pointer"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M3 2 18 12.5l-6.6 1.2-3.5 6.3Z"/></svg><span>Breezer</span></div>`;
+      </style><div class="frame"><div class="waves">${sides.map(([name]) => `<div class="side ${name}"><i class="flow b"></i><i class="flow a"></i></div>`).join('')}</div><div class="rim"></div></div><div class="status" role="status"><span>Breezer is controlling this tab</span><kbd>Esc</kbd><button type="button">Stop</button></div><div class="pulse"></div><div class="pointer"><svg viewBox="0 0 28 32" aria-hidden="true"><path d="M3 2 24 17Q25 18 23 18L15 19 19 27Q19.5 28 18 29L16 30Q15 30.5 14 29L10 21 4 27Q3 28 3 26Z"/></svg><span>Breezer</span></div>`;
+    if (args.compact) {
+      shadow.querySelector('.frame').remove();
+      shadow.querySelector('.status').style.cssText = 'border-radius:24px;background:#222;color:#fff;box-shadow:0 2px 10px #0002';
+      shadow.querySelector('button').style.cssText = 'border-radius:18px;color:#222';
+      shadow.querySelector('.pointer span').style.display = 'none';
+    }
     if (args.label) {
       shadow.querySelector('.status span').textContent = args.label + ' is controlling this tab';
       shadow.querySelector('.pointer span').textContent = args.label;
@@ -180,6 +190,15 @@ export function pageContext(operation, args = {}) {
     state.pointer = shadow.querySelector('.pointer');
     state.sessionId = args.sessionId;
     document.addEventListener('keydown', state.escape, true);
+    const pulse = shadow.querySelector('.pulse');
+    state.press = event => {
+      if (!event.isTrusted || event.target === host || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      pulse.style.left = (event.clientX - 13) + 'px';
+      pulse.style.top = (event.clientY - 13) + 'px';
+      pulse.animate([{ transform: 'scale(.55)', opacity: .9 }, { transform: 'scale(1.8)', opacity: 0 }],
+        { duration: 520, easing: 'ease-out' });
+    };
+    document.addEventListener('pointerdown', state.press, true);
     if (args.label) {
       state.frameDocuments = [];
       for (const frame of document.querySelectorAll('iframe')) {
@@ -193,7 +212,7 @@ export function pageContext(operation, args = {}) {
   }
   if (operation === 'pointer') {
     if (state.sessionId !== args.sessionId || !state.pointer || !state.overlay?.isConnected || !visible(state.overlay)) throw new Error('The browser control indicator was removed. Browser control stopped.');
-    // The arrow tip sits at (3, 2) in its 22px icon.
+    // The arrow tip sits at (3, 2) in its SVG.
     state.pointer.style.transform = `translate(${Math.round(args.x - 3)}px,${Math.round(args.y - 2)}px)`;
     return { ok: true };
   }

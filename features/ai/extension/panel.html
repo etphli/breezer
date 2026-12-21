@@ -52,6 +52,18 @@
     <div id="notice" class="notice" role="status" hidden><span id="notice-text"></span><button type="button" id="dismiss-notice" aria-label="Dismiss message">×</button></div>
 
     <footer class="compose-area">
+      <details id="search-progress" hidden>
+        <summary><svg class="search-globe" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg>
+          <strong role="status"></strong><span class="site-logos"></span>
+          <svg class="progress-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>
+        </summary>
+        <div class="search-queries"></div><div class="site-list"></div>
+      </details>
+      <details id="browser-preview" open hidden>
+        <summary><span>Live</span><bdi id="preview-site"></bdi><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></summary>
+        <div class="site-list"></div>
+        <img id="preview-frame" alt="Live preview of the tab Breezer is controlling">
+      </details>
       <div id="activity" class="activity" role="status" hidden><span class="activity-dot" aria-hidden="true"></span><span id="activity-label">Thinking</span></div>
       <div id="research-chips" class="research-chips" aria-label="Selected research sources"></div>
       <div class="context-row" role="group" aria-label="Page sharing and browser control">
@@ -73,7 +85,7 @@
         <div class="composer-tools">
           <button type="button" id="model-button" class="model-button" aria-controls="model-menu" aria-haspopup="dialog" aria-expanded="false"><span id="provider-dot" class="provider-dot"></span><span id="model-label">Loading models…</span><span id="model-effort" class="model-effort"></span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
           <div class="source-tools">
-            <button type="button" id="browser-task-open" class="source-button icon-button" aria-label="Browser tools" title="Stats, theme design, and image generation" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-13 7 2-2 2 2 4-4"/></svg><span>Tools</span></button>
+            <button type="button" id="browser-task-open" class="source-button icon-button" aria-label="Browser tools" title="Use new tabs, search, check stats, design a theme or create an image" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-13 7 2-2 2 2 4-4"/></svg><span>Tools</span></button>
             <button type="button" id="attach-files" class="source-button icon-button attach-button" aria-label="Attach files" title="Attach files or paste images" aria-describedby="attachment-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
             <button type="button" id="research-open" class="source-button icon-button" aria-label="Choose source tabs" title="Choose source tabs" aria-haspopup="dialog" aria-describedby="research-limit context-hint"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h11v14H8zM5 7H3v14h11v-2M11 7h5M11 11h5"/></svg><span id="research-label">Sources</span></button>
           </div>
@@ -116,17 +128,44 @@
     </footer>
   </div>
 
-  <dialog id="browser-task-dialog" aria-labelledby="browser-task-title">
-    <div class="dialog-heading"><h2 id="browser-task-title">Browser tools</h2><button type="button" id="browser-task-close" class="icon-button" aria-label="Close browser tools">×</button></div>
-    <p>Look up public web results, news, or images without an API key.</p>
-    <button type="button" class="save-button" data-browser-task="search">Search web, news and images</button>
-    <p>Share tab titles and memory figures with your selected model when you send.</p>
-    <button type="button" class="save-button" data-browser-task="stats">Ask about tabs and memory</button>
-    <p>Preview a browser color, artwork, or animation before applying it.</p>
-    <button type="button" class="save-button" data-browser-task="theme">Design a theme</button>
-    <button type="button" class="save-button" id="browser-task-image" data-browser-task="image" hidden>Create an image</button>
+  <dialog id="browser-task-dialog" aria-labelledby="browser-task-title" closedby="any">
+    <div class="dialog-heading">
+      <h2 id="browser-task-title">Browser tools</h2>
+      <button type="button" id="browser-task-close" class="icon-button" aria-label="Close browser tools"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+    </div>
+    <button type="button" class="tool-row" data-browser-task="agent" aria-labelledby="tool-tabs" aria-describedby="tool-tabs-note">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="14" height="14" rx="3"/><path d="M3 8v10a3 3 0 0 0 3 3h10M11 10h6m-3-3v6"/></svg>
+      <span id="tool-tabs">Use new tabs</span>
+      <small id="tool-tabs-note">Let Breezer read and act on signed-in sites. New tabs close after this reply.</small>
+    </button>
+    <button type="button" class="tool-row" data-browser-task="search">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 12h18"/></svg>
+      <span>Search web, news and images</span>
+    </button>
+    <button type="button" class="tool-row" data-browser-task="stats" aria-labelledby="tool-stats" aria-describedby="tool-stats-note">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M7 15v-3m5 3V8m5 7v-5"/></svg>
+      <span id="tool-stats">Ask about tabs and memory</span>
+      <small id="tool-stats-note">Share tab titles and memory use with your model.</small>
+    </button>
+    <button type="button" class="tool-row" data-browser-task="theme" aria-labelledby="tool-theme" aria-describedby="tool-theme-note">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5a9.5 9.5 0 0 0 0 19c2 0 2.8-1.6 1.9-3.2-1.1-2.1.1-3.8 2.2-3.8h1.6c2.7 0 4-1.5 4-4C21.7 6 17.2 2.5 12 2.5Z"/><g stroke="none" fill="currentColor"><circle cx="7" cy="12" r="1.3"/><circle cx="10" cy="7.5" r="1.3"/><circle cx="15.5" cy="8" r="1.3"/></g></svg>
+      <span id="tool-theme">Design a theme</span>
+      <small id="tool-theme-note">Preview colors, artwork and animation.</small>
+    </button>
+    <button type="button" class="tool-row" id="browser-task-image" data-browser-task="image" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m4 19 4-4 2 2 6-6 5 5"/></svg>
+      <span>Create an image</span>
+    </button>
+    <button type="button" class="tool-row" id="browser-theme-restore" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v6h6M3 11a9 9 0 1 1 2.5 7"/></svg>
+      <span>Restore previous look</span>
+    </button>
     <p id="browser-theme-status" role="status" hidden></p>
-    <button type="button" class="save-button" id="browser-theme-restore" hidden>Restore previous look</button>
+    <label class="auto-search">
+      Search the web when needed
+      <input type="checkbox" role="switch" id="auto-search" aria-describedby="auto-search-note" checked>
+    </label>
+    <p id="auto-search-note">Searches use public terms from your message on Brave, Bing or Wikimedia. DuckDuckGo supplies site logos. Turn off to search only on request.</p>
   </dialog>
   <dialog id="account-dialog" aria-labelledby="account-title">
     <div class="dialog-heading"><h2 id="account-title">Connect an account</h2><button type="button" id="close-account" class="icon-button" aria-label="Close account instructions">×</button></div>

@@ -14,6 +14,8 @@ node features/ai/cli/breezer.mjs batch --json <<'JSON'
 JSON
 ```
 
+Breezer puts the session’s tabs in a temporary agent folder under **Today**. When the session ends, Breezer closes only the tabs it created that still belong to its group. Shared tabs stay open. Stop, revocation, or 15 minutes of inactivity end a session. MCP closes sessions it starts when its input stream ends. It leaves sessions it joined open. Shell scripts should run `breezer close-session` when finished, since individual commands share the session.
+
 Pass a JSON filename instead of stdin if preferred. Screenshot paths must be new files. Omit the path for a private temporary file. Use `--timeout` in milliseconds. Exit codes are 0 for success, 1 for a tool error, 2 for invalid usage and 3 for a connection or permission failure. Check the effect before retrying a failed action.
 
 For isolated tests set `BREEZER_AGENT_SOCKET` to an absolute socket path in a dedicated 0700 directory. The optional macOS helper is a bundled executable at `host/agent-peer` that receives the socket on fd 3. Without it the peer is unknown and cannot be recognized across connections.

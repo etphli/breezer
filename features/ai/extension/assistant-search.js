@@ -3,7 +3,11 @@ import { localStorageChanges } from './storage-events.js';
 
 export const SEARCH_KEY = 'breezer.assistant.braveSearchKey';
 const MAX_RESPONSE = 512 * 1024;
-const SEARCH_LIMIT = 6;
+const SEARCH_LIMIT = 8;
+// Use the index's own thumbnail proxy. Opening a result page or contacting
+// its origin to obtain a logo would disclose the lookup to that site.
+export const searchIcon = url => typeof url === 'string' && url.length < 2048 &&
+  /^https:\/\/imgs\.search\.brave\.com\/[a-zA-Z0-9_:./=-]+$/.test(url) ? url : undefined;
 const BRAVE_WEB = 'https://search.brave.com';
 const COMMONS = 'https://commons.wikimedia.org';
 const WIKIPEDIA = 'https://en.wikipedia.org';
@@ -20,7 +24,24 @@ export function publicSearchQuery(query) {
   return query.trim();
 }
 
-export async function searchPublicWeb({ key, query, kind, freshness, signal, fetcher = fetch }) {
+// A model can see earlier turns and the user's profile. Automatic queries
+// may use public words from the current message only, plus lookup qualifiers.
+export function automaticQuery(message, query, results = []) {
+  const terms = value => value.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) || [];
+  const allowed = new Set(terms(message));
+  // A follow-up can name a publisher already found by this public search.
+  const publishers = new Set(results.flatMap(item => terms(item.site || new URL(item.url).hostname)));
+  const qualifiers = new Set('official documentation docs website current latest news release notes guide reference'.split(' '));
+  const words = terms(query);
+  if (maskSecrets(message) !== message || /(?:https?:\/\/|@|\b\d{6,}\b|\b(?:password|secret|token|passcode|otp|api[ _-]?key)\b)/i.test(message) ||
+      /[^\p{L}\p{M}\p{N} ._+#"'-]/u.test(query) || !words.some(word => allowed.has(word)) ||
+      words.some(word => !allowed.has(word) && !qualifiers.has(word) && !publishers.has(word))) {
+    throw new Error('Use only public keywords from the current question. Leave out private details.');
+  }
+  return query;
+}
+
+export async function searchPublicWeb({ key, query, kind, freshness, signal, fetcher = fetch, onFallback }) {
   query = publicSearchQuery(query);
   if (kind === 'image') return searchCommons(query, signal, fetcher);
   if (!['web', 'news'].includes(kind)) throw new Error('Unknown search type.');
@@ -33,6 +54,11 @@ export async function searchPublicWeb({ key, query, kind, freshness, signal, fet
       return parseBraveResults(html, kind);
     } catch (error) {
       if (kind !== 'web' || FRESHNESS.has(freshness) || signal?.aborted) throw error;
+      onFallback?.('Bing');
+      const web = await searchBing(query, signal, fetcher).catch(() => []);
+      if (web.length) return web;
+      if (signal?.aborted) throw error;
+      onFallback?.('Wikipedia');
       const fallback = await searchWikipedia(query, signal, fetcher).catch(() => []);
       if (!fallback.length) throw error;
       return fallback;
@@ -48,6 +74,20 @@ export async function searchPublicWeb({ key, query, kind, freshness, signal, fet
   const body = await readSearchResponse(url, { Accept: 'application/json', 'X-Subscription-Token': key }, signal, fetcher, 'Brave Search API');
   const payload = readJSON(body, 'Brave Search API');
   return normalizeResults(kind === 'web' ? payload?.web?.results : payload?.results, kind);
+}
+
+// A second keyless index for ordinary web queries. Its RSS feed has no
+// freshness filter, so it cannot substitute for a dated or news search.
+async function searchBing(query, signal, fetcher) {
+  const url = new URL('https://www.bing.com/search');
+  url.search = new URLSearchParams({ format: 'rss', q: query, safeSearch: 'Moderate' });
+  const feed = await readSearchResponse(url, { Accept: 'application/rss+xml' }, signal, fetcher, 'Bing');
+  const items = [];
+  for (const [, item] of feed.matchAll(/<item>([\s\S]*?)<\/item>/gi)) {
+    const field = tag => markupText(item.split('<' + tag + '>')[1]?.split('</' + tag + '>')[0] || '');
+    items.push({ url: field('link'), title: field('title'), description: field('description') });
+  }
+  return normalizeResults(items, 'web');
 }
 
 async function readSearchResponse(url, headers, signal, fetcher, provider) {
@@ -102,7 +142,9 @@ function normalizeResults(list, kind) {
     const url = readableSourceURL(item?.url, 2048);
     if (!url || seen.has(url.href)) return [];
     seen.add(url.href);
+    const icon = searchIcon(item.profile?.img);
     return [{
+      ...(icon ? { icon } : {}),
       url: url.href,
       title: searchText(item.title, 180) || url.hostname,
       text: searchText(item.description, 700),
@@ -144,7 +186,8 @@ function parseBraveResults(html, kind) {
     const snippet = chunk.slice(anchor.index + anchor[0].length).match(kind === 'news'
       ? /<div\b[^>]*\bclass="description\s[^"]*"[^>]*>([\s\S]*?)<\/div>/i
       : /<div\b[^>]*\bclass="content\s[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
-    results.push({ url: wrapped ? BRAVE_WEB + href : href, title: markupText(title[1]), description: markupText(snippet?.[1] ?? ''), site });
+    const img = anchor[2].match(/<img\b(?=[^>]*\bclass="favicon-background\b)[^>]*\bsrc="([^"]+)"/i)?.[1];
+    results.push({ profile: { img }, url: wrapped ? BRAVE_WEB + href : href, title: markupText(title[1]), description: markupText(snippet?.[1] ?? ''), site });
   }
   const normalized = normalizeResults(results, kind);
   if (!normalized.length && !/(?:no results found|couldn.t find any results)/i.test(html)) {
@@ -163,7 +206,7 @@ async function searchCommons(query, signal, fetcher) {
   const payload = readJSON(body, 'Wikimedia Commons');
   if (payload?.error) throw new Error('Wikimedia Commons couldn’t run this image search.');
   if (!Array.isArray(payload?.query?.pages)) return [];
-  return [...payload.query.pages].sort((a, b) => a?.index - b?.index).slice(0, SEARCH_LIMIT).flatMap(page => {
+  return [...payload.query.pages].sort((a, b) => a?.index - b?.index).slice(0, 6).flatMap(page => {
     const info = page?.imageinfo?.[0];
     const image = commonsImageURL(info?.thumburl);
     const source = commonsFileURL(info?.descriptionurl);
@@ -263,7 +306,7 @@ export function renderSearchSources(body, sources) {
   shelf.className = 'source-preview search-sources';
   const heading = doc.createElement('summary');
   const list = doc.createElement('ul');
-  for (const source of results.slice(0, 18)) {
+  for (const source of results.slice(0, 3 * SEARCH_LIMIT)) {
     const url = readableSourceURL(source.url);
     if (!url) continue;
     const row = doc.createElement('li');

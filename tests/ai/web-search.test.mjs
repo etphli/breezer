@@ -265,6 +265,7 @@ test('when Brave limits requests, Wikipedia can supply labeled background and Br
     assert.equal(options.credentials, 'omit');
     if (endpoint.searchParams.get('q') === 'Tower garden') return new Response(publicResults);
     if (endpoint.origin === 'https://search.brave.com') return new Response('Rate limit', { status: 429 });
+    if (endpoint.origin === 'https://www.bing.com') return new Response('Unavailable', { status: 503 });
     assert.equal(endpoint.origin, 'https://en.wikipedia.org');
     assert.equal(endpoint.searchParams.get('srsearch'), 'Belém Tower');
     return Response.json({ query: { search: [{ title: 'Belém Tower', pageid: 1608923, snippet: '<span class="searchmatch">Belém Tower</span> is in Lisbon.' }] } });
@@ -285,7 +286,7 @@ test('when Brave limits requests, Wikipedia can supply labeled background and Br
   const news = await call('news_search', { query: 'Belém Tower reopening', freshness: 'pw' });
   assert.match(news.error, /request limit/);
   assert.equal((await call('web_search', { query: 'Tower garden' })).result.results.length, 1);
-  assert.deepEqual(endpoints.map(url => url.hostname), ['search.brave.com', 'en.wikipedia.org', 'search.brave.com', 'search.brave.com']);
+  assert.deepEqual(endpoints.map(url => url.hostname), ['search.brave.com', 'www.bing.com', 'en.wikipedia.org', 'search.brave.com', 'search.brave.com']);
   fake.native.onMessage.emit({ type: 'complete', id });
   assert.deepEqual(port.sent.at(-1).previews, [
     { kind: 'search-fallback', searchKind: 'web', query: 'Belém Tower' },
@@ -322,4 +323,77 @@ test('existing images stay in chat while new artwork uses image generation', () 
     'Make an image of the chart on this page', 'Create an image of the photo at https://images.example/a.png', 'Make a picture of the tower from Wikipedia']) {
     assert.equal(task(text), '', text);
   }
+});
+
+test('automatic lookup answers the CLI question with citations and keeps earlier context out of the query', async t => {
+  const fake = fakeChrome();
+  const port = panel();
+  installBackground(fake.api);
+  fake.api.runtime.onConnect.emit(port);
+  port.onMessage.emit({ type: 'init', windowId: 3 });
+  const queries = [];
+  t.mock.method(globalThis, 'fetch', async (endpoint, options) => {
+    if (typeof endpoint === 'string') return Response.json({});
+    assert.equal(options.credentials, 'omit');
+    queries.push(endpoint.searchParams.get('q'));
+    return new Response(publicResults);
+  });
+  const id = 'automatic';
+  const message = 'what is the antigravity cli login command';
+  port.onMessage.emit({ type: 'chat', id, message, provider: 'codex', model: 'fixture', autoSearch: true,
+    profile: { name: 'Private name' }, history: [{ role: 'user', content: 'Private history' }] });
+  await tick();
+  const request = fake.native.sent.findLast(item => item.type === 'chat');
+  assert.match(browserAccess(request), /Use web_search proactively/);
+  assert.ok(allowedTools(request).some(tool => tool.name === 'web_search'));
+  for (const extra of [{ autoSearch: false }, { attachments: [{}] }, { includeContext: true }, { control: true },
+    { context: {} }, { researchSources: [{}] }, { recallOS: {} }, { summaryOnly: true }]) {
+    assert.ok(!allowedTools({ ...request, ...extra }).some(tool => tool.name === 'web_search'));
+  }
+  const lookup = async query => {
+    fake.native.onMessage.emit({ type: 'tool', id, name: 'web_search', requestId: query, args: { query } });
+    await tick();
+    return fake.native.sent.at(-1);
+  };
+  assert.match((await lookup('private history')).error, /public keywords/);
+  const query = 'Antigravity CLI login command';
+  assert.equal((await lookup(query)).result.results[0].sourceId, 'W1');
+  assert.deepEqual(queries, [query]);
+  assert.equal(port.sent.filter(item => item.type === 'search-progress').at(-1).sites[0].site, 'public.test');
+  fake.native.onMessage.emit({ type: 'complete', id });
+  assert.equal(port.sent.at(-1).citations[0].sourceId, 'W1');
+});
+
+test('automatic search and account tools cannot chain in either order', async () => {
+  for (const order of [['web_search', 'organato_list_items'], ['organato_list_items', 'web_search']]) {
+    const seen = [];
+    const host = new HostController([{ id: 'codex', discover: async () => ({}), chat: async (_chat, api) => {
+      for (const name of order) await api.callTool(name, name === 'web_search' ? { query: 'news' } : {});
+    } }], message => {
+      if (message.type === 'tool') {
+        seen.push(message.name);
+        void host.receive({ type: 'toolResult', id: message.id, requestId: message.requestId, result: {} });
+      } else if (message.type === 'error') seen.push(message.error);
+    }, { prepareChat: async () => true, integrationTool: async name => { seen.push(name); return {}; } });
+    await host.receive({ type: 'chat', id: 'scope', provider: 'codex', model: 'fixture', autoSearch: true, message: 'news' });
+    assert.equal(seen[0], order[0]);
+    assert.match(seen[1], /separate messages/);
+  }
+});
+
+test('a keyless web lookup falls back to public RSS with no cookies or referrer', async () => {
+  const providers = [];
+  const results = await searchPublicWeb({ kind: 'web', query: 'CLI documentation', onFallback: name => providers.push(name),
+    fetcher: async (url, options) => {
+      if (url.hostname === 'search.brave.com') return new Response('', { status: 429 });
+      assert.equal(url.origin + url.pathname, 'https://www.bing.com/search');
+      assert.equal(url.searchParams.get('q'), 'CLI documentation');
+      assert.equal(options.credentials, 'omit');
+      assert.equal(options.redirect, 'error');
+      assert.equal(options.referrerPolicy, 'no-referrer');
+      return new Response('<rss><channel><item><link>https://docs.test/</link><title>CLI &amp; tools</title><description>Use the help command.</description></item>' +
+        '<item><link>file:///invalid</link></item></channel></rss>');
+    } });
+  assert.deepEqual(providers, ['Bing']);
+  assert.deepEqual(results, [{ url: 'https://docs.test/', title: 'CLI & tools', text: 'Use the help command.', kind: 'web' }]);
 });

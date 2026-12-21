@@ -853,6 +853,35 @@ function render(tabId) {
   });
 }
 
+// Agent folders mirror transient native groups. Saved folders and the
+// assignment of tabs to spaces stay independent of automation.
+const agentFolders = new Map();
+function syncAgentFolder(group) {
+  if (group.windowId === state.windowId && group.title?.startsWith('Agent · ')) {
+    agentFolders.set(group.id, group.title === 'Agent · Breezer AI' ? 'Breezer AI' : group.title);
+  } else if (!agentFolders.delete(group.id)) return;
+  render();
+}
+
+function agentFolderNode() {
+  const node = el('div', 'agent-folder');
+  const header = el('button', 'row folder-row', { type: 'button', 'aria-expanded': 'true' });
+  const chevron = el('span', 'chevron');
+  chevron.append(icon('chevron'));
+  const glyph = el('span', 'favicon folder-glyph', { 'aria-hidden': 'true' });
+  glyph.append(icon('folder'));
+  header.append(chevron, glyph, el('span', 'title'), el('span', 'count'));
+  const children = el('div', 'folder-children', { role: 'group' });
+  header.addEventListener('click', event => {
+    event.stopPropagation();
+    children.hidden = !children.hidden;
+    header.setAttribute('aria-expanded', String(!children.hidden));
+    syncTodayFocus();
+  });
+  node.append(header, children);
+  return node;
+}
+
 const todayRows = new Map();
 let activeToday, focusedToday;
 let activePinned, markActiveTab;
@@ -1217,9 +1246,23 @@ function paintSidebar() {
 
   todayRows.clear();
   activeToday = null;
+  const folders = new Map();
   for (const tab of model.today) {
     const key = `t:${tab.id}`;
-    todayItems.push({
+    const title = agentFolders.get(tab.groupId);
+    if (title && !folders.has(tab.groupId)) {
+      const children = [];
+      folders.set(tab.groupId, children);
+      todayItems.push({
+        key: `agent:${tab.groupId}`, kind: 'agent', create: agentFolderNode,
+        update(folder) {
+          folder.querySelector('.title').textContent = title;
+          folder.querySelector('.count').textContent = children.length;
+          reconcile(folder.lastElementChild, children);
+        },
+      });
+    }
+    (folders.get(tab.groupId) || todayItems).push({
       key, kind: 'tab', create: rowNode,
       update(row) {
         state.items.set(key, { type: 'tab', tab });
@@ -1273,7 +1316,9 @@ function treeItems(tree) {
 
 function syncTodayFocus() {
   markActiveTab?.(activeToday || activePinned);
-  const wanted = todayRows.get(state.focus.today) || activeToday || todayRows.values().next().value;
+  const visible = row => row && !row.closest('.folder-children[hidden]');
+  const wanted = [todayRows.get(state.focus.today), activeToday, todayRows.values().next().value].find(visible)
+    || [...todayRows.values()].find(visible);
   if (focusedToday !== wanted) {
     if (focusedToday) focusedToday.tabIndex = -1;
     focusedToday = wanted;
@@ -3082,6 +3127,12 @@ function bindSidebar() {
     event.preventDefault();
     void openEntry(item.entry, item.tab);
   });
+  api.tabGroups?.onUpdated?.addListener(syncAgentFolder);
+  api.tabGroups?.onRemoved?.addListener(({ id }) => {
+    if (agentFolders.delete(id)) render();
+  });
+  if (api.tabGroups?.query) void api.tabGroups.query({ windowId: state.windowId })
+    .then(groups => groups.forEach(syncAgentFolder)).catch(() => {});
   api.tabs.onCreated.addListener(onCreated);
   api.tabs.onUpdated.addListener(onUpdated);
   api.tabs.onRemoved.addListener(onRemoved);

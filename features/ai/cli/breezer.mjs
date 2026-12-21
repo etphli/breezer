@@ -113,7 +113,7 @@ function saveToken(file, token) {
   }
 }
 
-export async function run({ name, params, timeout, session = 'default' }, path = discover()) {
+export async function run({ name, params, timeout, session = 'default', onCreated, resumeToken }, path = discover()) {
   privatePath(path, 'isSocket', 0o600);
   const socket = net.connect(path);
   const lines = createInterface({ input: socket })[Symbol.asyncIterator]();
@@ -143,16 +143,21 @@ export async function run({ name, params, timeout, session = 'default' }, path =
   }
   const waiting = setTimeout(() => console.error('waiting for approval in Breezer…'), 250);
   try {
-    const file = tokenPath(path, session), token = readToken(file);
-    const hello = await call(1, 'hello', { client: 'breezer-cli', version: '1.0.0', label: 'Breezer CLI', session, ...(token && { token }) }, 65000);
+    const file = tokenPath(path, session), token = resumeToken ?? readToken(file);
+    const hello = await call(1, 'hello', { client: 'breezer-cli', version: '1.0.0', label: 'Breezer CLI', session, ...(token && { token }),
+      ...(resumeToken && { resumeOnly: true }) }, resumeToken ? 3000 : 65000);
     clearTimeout(waiting);
     if (hello.ok === false) return hello;
     if (hello.protocol !== 1 || !hello.grant) throw Error('Invalid bridge hello');
+    if (resumeToken && hello.session?.token !== resumeToken) throw Error('Session already ended');
+    if (hello.session?.created && hello.session.token) {
+      onCreated?.(() => run({ name: 'close-session', params: {}, timeout: 3000, session, resumeToken: hello.session.token }, path));
+    }
     if (hello.session?.token !== token) saveToken(file, hello.session?.token);
     if (name === 'doctor') return { ok: true, effect: 'none', data: { ...hello, session: { name: session } },
       text: path+' (0600)\n'+hello.browser+' '+hello.profile+'\ngrant '+JSON.stringify(hello.grant) };
     const result = await call(2, name, params, timeout ?? (name === 'batch' ? 1800000 : name === 'handoff' ? 600000 : name === 'claim-tab' ? 90000 : 60000));
-    if (name === 'close-session' && result.ok) saveToken(file);
+    if (name === 'close-session' && result.ok && readToken(file) === hello.session?.token) saveToken(file);
     return result;
   } catch (error) {
     if (error.code === 'EPERM') error.message += '\n'+sandboxHint(path);
@@ -201,7 +206,19 @@ async function main() {
     if (request.name === 'methods') return console.log(JSON.stringify(methodsDocument()));
     if (request.name === 'mcp') {
       const { serve } = await import('./mcp.mjs');
-      return await serve(request, run);
+      // MCP has a real end-of-task signal. A shell command instead keeps
+      // its named session alive for the next invocation.
+      let close;
+      try {
+        await serve({ ...request, onCreated: cleanup => { close = cleanup; } }, async options => {
+          const result = await run(options);
+          if (options.name === 'close-session' && result.ok) close = undefined;
+          return result;
+        });
+      } finally {
+        if (close) await close().catch(() => console.error('Breezer session cleanup unavailable. Check its tab folder.'));
+      }
+      return;
     }
     const result = await run(request);
     if (result.ok && request.name === 'table' && request.params.csv && !request.json) return console.log(result.text);

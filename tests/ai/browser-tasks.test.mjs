@@ -207,3 +207,39 @@ test('ordinary chat computes arithmetic and reads a time zone inside the host', 
   await new HostController([provider], event => events.push(event)).receive(chat);
   assert.deepEqual(events, [{ type: 'complete', id: chat.id }]);
 });
+
+test('chat browser tools stay limited to temporary background tabs', () => {
+  const request = validateChat({ ...chat, browserTask: 'agent' });
+  const tools = allowedTools({ ...request, organato: true });
+  assert.ok(tools.every(tool => tool.name.startsWith('agent_')));
+  for (const method of ['agent_claim_tab', 'agent_handoff', 'agent_batch', 'browser_snapshot', 'agent_close_session']) {
+    assert.throws(() => validateTool(method, {}, tools), /not permitted/);
+  }
+  const url = 'https://example.org';
+  assert.deepEqual(validateTool('agent_new_tab', { url }, tools), { url });
+  for (const args of [{}, { url, foreground: true }, { url: 'file:///tmp' }]) {
+    assert.throws(() => validateTool('agent_new_tab', args, tools));
+  }
+  assert.throws(() => validateTool('agent_screenshot', { path: '/tmp/test.png' }, tools));
+  assert.throws(() => validateChat({ ...request, control: true }), /page access/);
+  assert.match(promptText(request), /Start with agent_new_tab/);
+});
+
+test('temporary browser mode respects Automation and private windows', async () => {
+  for (const incognito of [true, false]) {
+    const fake = fakeChrome();
+    fake.setTab({ incognito });
+    if (!incognito) {
+      const { CONTROL_ENABLED_KEY } = await import('../../features/ai/extension/browser-tools.js');
+      await fake.api.storage.local.set({ [CONTROL_ENABLED_KEY]: false });
+    }
+    installBackground(fake.api);
+    const reader = panel();
+    fake.api.runtime.onConnect.emit(reader);
+    reader.onMessage.emit({ type: 'init', windowId: 3 });
+    reader.onMessage.emit({ ...chat, browserTask: 'agent' });
+    await tick();
+    assert.ok(reader.sent.some(message => message.type === 'error' && message.id === chat.id));
+    assert.equal(fake.native.sent.some(message => message.type === 'chat'), false);
+  }
+});

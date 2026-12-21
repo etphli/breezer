@@ -26,7 +26,7 @@ const suites = {
   ]),
   // These fixtures load unpacked extensions and require the full Chromium binary.
   'desktop-extensions': under('tests/ai', [
-    'agent-control-browser.test.mjs',
+    'agent-control-browser.test.mjs', 'agent-chat-browser.test.mjs',
     'filter-lists-native.test.mjs', 'link-actions-browser.test.mjs', 'link-routing-browser.test.mjs',
     'live-pins-browser.test.mjs', 'media-tools-browser.test.mjs', 'meeting-calendar-browser.test.mjs',
     'mouse-gestures-browser.test.mjs', 'reading-tools-browser.test.mjs', 'shortcut-guide-browser.test.mjs',
