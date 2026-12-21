@@ -209,9 +209,43 @@ test('equal query completion preserves queued row work for an equivalent snapsho
   assert.equal(both[1].counters.models, 0); assert.equal(both[1].counters.queries, 1);
 });
 
-test('saved and hidden rows, unknown fields and mutable aliases keep complete reconciliation', async () => {
+test('another space’s Today updates preserve membership and appear on reveal without drawing here', async () => {
+  const both = await pair();
+  for (const h of both) {
+    h.update(6, { title: 'Background', status: 'loading', audible: true });
+    h.update(6, { url: 'https://example.org/new', title: 'Latest', status: 'complete' });
+    h.flushFrames();
+    await h.timers(150);
+  }
+  equal(both);
+  assert.deepEqual(both.map(h => h.counters.models), [1, 0]);
+  assert.equal(both[1].counters.scheduled, 0);
+  assert.equal(both[1].state.records[6].u, 'https://example.org/new');
+  for (const h of both) h.switchSpace(h.state.records[6].s, { activateTab: false });
+  equal(both);
+  assert.equal(row(both[1], 6).title, 'Latest');
+});
+
+test('background updates leave a visible row queued and preserve pending full draws', async () => {
+  const both = await pair();
+  for (const h of both) {
+    h.update(3, { title: 'Visible' });
+    h.update(6, { title: 'Background' });
+  }
+  assert.deepEqual(Array.from(both[1].pending().rows), [3]);
+  flush(both); equal(both);
+  assert.equal(both[1].counters.models, 0);
+  for (const h of both) {
+    h.render();
+    h.update(6, { title: 'Later' });
+  }
+  flush(both); equal(both);
+  assert.equal(both[1].counters.models, 1);
+});
+
+test('saved rows, unknown fields and mutable aliases keep complete reconciliation', async () => {
   for (const [id, change, extra] of [[1, { title: 'Saved' }], [2, { status: 'loading' }], [8, { audible: true }],
-    [6, { title: 'Hidden' }], [3, { title: 'Incomplete snapshot' }, { index: 20 }],
+    [6, { title: 'Hidden' }, { index: 21 }], [3, { title: 'Incomplete snapshot' }, { index: 20 }],
     [3, { autoDiscardable: false }, { title: 'Unreported presentation' }],
     [3, { title: 'Unknown nested' }, { future: { nested: true } }]]) {
     const both = await pair(); both.forEach(h => h.update(id, change, extra));

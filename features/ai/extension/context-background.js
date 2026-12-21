@@ -1,4 +1,4 @@
-import { ContextMemory } from './context-memory.js';
+import { CONTEXT_KEY, ContextMemory } from './context-memory.js';
 
 const NATIVE_HOST = 'io.github.etphli.breezer.ai';
 const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(id);
@@ -66,14 +66,21 @@ export function installContextBackground(api, { isPermitted = () => false, now =
   };
   const changed = () => { for (const port of ports) post(port, { type: 'context-changed' }); };
   const observe = tab => memory.observe(tab, { isPermitted: permission }).then(recorded => { if (recorded) changed(); return recorded; }).catch(() => false);
+  const changes = api.storage.local.onChanged;
+  const onStorageChanged = entries => {
+    if (Object.hasOwn(entries, CONTEXT_KEY)) memory.invalidateDisabled();
+  };
+  changes?.addListener(onStorageChanged);
+  const skipTabEvent = () => disposed || api.extension?.inIncognitoContext || (changes && memory.knownDisabled);
   const onActivated = info => {
+    if (skipTabEvent()) return;
     void (async () => {
       // Avoid even querying tab metadata while disabled or in a private extension context.
-      if (disposed || api.extension?.inIncognitoContext || !(await memory.view()).enabled) return;
+      if (!(await memory.view()).enabled || disposed || api.extension?.inIncognitoContext) return;
       await observe(await api.tabs.get(info.tabId));
     })().catch(() => {});
   };
-  const onUpdated = (_tabId, change, tab) => { if (!disposed && !api.extension?.inIncognitoContext && (change.url || change.status === 'complete')) void observe(tab); };
+  const onUpdated = (_tabId, change, tab) => { if ((change.url || change.status === 'complete') && !skipTabEvent()) void observe(tab); };
   const onConnect = port => {
     if (port.name !== 'breezer-context-settings' || !trustedSettings(api, port) || disposed) return;
     ports.add(port);
@@ -104,6 +111,7 @@ export function installContextBackground(api, { isPermitted = () => false, now =
   void memory.view().catch(() => {});
   return { memory, observeGranted: observe, dispose() {
     disposed = true; memory.cancel();
+    changes?.removeListener(onStorageChanged);
     api.runtime.onConnect.removeListener(onConnect);
     api.tabs.onActivated.removeListener(onActivated);
     api.tabs.onUpdated.removeListener(onUpdated);

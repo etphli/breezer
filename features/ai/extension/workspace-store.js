@@ -271,8 +271,7 @@ export function entriesOf(space) {
   return space.pinned.flatMap((node) => (node.kind === 'folder' ? node.children : [node]));
 }
 
-// Binding changes during restore. Exclude claimed pins before path fallback.
-export function indexEntries(store) {
+function buildEntryIndex(store) {
   const exact = new Map(), path = new Map();
   function add(entry, space) {
     const keys = urlKeys(entry.url);
@@ -284,12 +283,44 @@ export function indexEntries(store) {
   }
   for (const entry of store.favorites) add(entry, null);
   for (const space of store.spaces) for (const entry of entriesOf(space)) add(entry, space);
+  return { exact, path, add };
+}
+
+export function indexEntries(store) {
+  const { exact, path, add } = buildEntryIndex(store);
   function match(keys, exclude) {
     const available = ({ entry }) => !exclude?.has(entry.id);
     const matches = exact.get(keys.exact)?.filter(available);
     return matches?.length ? matches : path.get(keys.path)?.filter(available) ?? [];
   }
   return { add, match };
+}
+
+// Restore only needs to distinguish absent, unique and ambiguous matches.
+// Claims only grow within one reconciliation, so its private buckets can drop
+// claimed entries permanently. Candidate order doesn't matter for uniqueness.
+function restorePinLookup(store, claimed) {
+  const { exact, path } = buildEntryIndex(store);
+  function unique(bucket) {
+    if (!bucket) return;
+    let candidate;
+    for (let i = 0; i < bucket.length;) {
+      const match = bucket[i];
+      if (claimed.has(match.entry.id)) {
+        bucket[i] = bucket[bucket.length - 1];
+        bucket.pop();
+        continue;
+      }
+      if (candidate) return null; // Ambiguous, so don't try a weaker match.
+      candidate = match;
+      i++;
+    }
+    return candidate;
+  }
+  return keys => {
+    const match = unique(exact.get(keys.exact));
+    return match === undefined ? unique(path.get(keys.path)) : match;
+  };
 }
 
 export function findEntriesByUrl(store, url, exclude = new Set()) {
@@ -577,23 +608,22 @@ export function reconcileWindowTabs({ members, store, tabs, session, fallbackSpa
     if (records[item.id]?.k !== session) delete records[item.id];
     return item.record;
   }
-  let pins;
+  let lookupPin;
   for (const tab of pending) {
     const keys = urlKeys(urlOf(tab));
     const record = urlOf(tab) && previousRecord(keys);
     if (record) { accept(tab, record); continue; }
     // 3. Chromium-pinned tabs bind to an entry with the same URL.
     if (tab.pinned) {
-      pins ??= indexEntries(store);
-      const matches = pins.match(keys, boundEntries);
-      if (matches.length === 1) {
-        const match = matches[0];
+      lookupPin ??= restorePinLookup(store, boundEntries);
+      const match = lookupPin(keys);
+      if (match) {
         accept(tab, { s: match.space?.id ?? fallback, e: match.entry.id });
         continue;
       }
       // Ambiguous saved pins stay visible as live tabs without creating another
       // saved pin on every restart or borrowing another space's entry.
-      if (!matches.length) orphanPinned.push(tab.id);
+      if (match === undefined) orphanPinned.push(tab.id);
     }
     accept(tab, { s: fallback });
   }

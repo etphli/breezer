@@ -75,6 +75,7 @@
           if (rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth) priority.push(node);
         }
         if (performance.now() >= deadline) {
+          scheduledDelay = 0;
           timer = setTimeout(collect, 0);
           return;
         }
@@ -125,8 +126,12 @@
   }
 
   // A pending scan is kept, so continuous page mutations cannot starve translation.
-  function schedule() {
-    if (active && !busy && !timer) timer = setTimeout(() => { timer = null; scan(); }, 200);
+  const mutationDelay = 200;
+  let scheduledDelay;
+  function schedule(delay) {
+    if (!active || busy || timer) return;
+    scheduledDelay = delay;
+    timer = setTimeout(() => { timer = null; scan(); }, delay);
   }
   function scan() {
     if (!active || busy || checkNavigation()) return;
@@ -218,7 +223,9 @@
       }
       observe(); busy = false;
       post({ type: 'status', state: 'loading', total, message: `Translated ${total} text sections…` });
-      schedule();
+      // Yield between batches. Only a page mutation invalidates the cursor
+      // during a request and calls for a debounced rescan.
+      schedule(walker ? 0 : mutationDelay);
     };
     void translate().catch(error => {
       if (run !== epoch) return;
@@ -227,7 +234,13 @@
   }
   function observe() {
     if (!dynamic || !active) return;
-    observer ||= new MutationObserver(() => { walker = null; schedule(); });
+    observer ||= new MutationObserver(() => {
+      // Replace an immediate first scan or continuation once. Further
+      // mutations keep the same deadline even on a continuously changing page.
+      if (timer && scheduledDelay === 0) { clearTimeout(timer); timer = null; }
+      walker = null;
+      schedule(mutationDelay);
+    });
     observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['open', 'hidden', 'class', 'style', 'translate', 'contenteditable', 'aria-hidden'] });
   }
   // A separate, token-bound command keeps local text out of the provider
@@ -259,9 +272,9 @@
       if (message.type === 'start') {
         if (!['text/html', 'application/xhtml+xml'].includes(document.contentType)) { post({ type: 'status', state: 'error', message: 'Only HTML pages are supported. PDFs and other documents cannot be translated.' }); return; }
         restore(); url = location.href; active = true; dynamic = message.dynamic === true;
-        if (globalThis.scrollY || globalThis.scrollX) prioritizeViewport();
-        else schedule();
         observe();
+        if (globalThis.scrollY || globalThis.scrollX) prioritizeViewport();
+        else schedule(0);
       }
     });
     port.onDisconnect.addListener(() => { if (port === connection) { stop(); clearInterval(navigationTimer); port = null; } });

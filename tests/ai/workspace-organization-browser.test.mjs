@@ -375,3 +375,21 @@ test('modified row drags pair ordinary tabs or copy a live favorite without unpi
   assert.ok(!matches.find(tab => tab.id !== 8).pinned);
   assert.equal(await page.locator('#sidebar.dragging, .lifted, .drop-into').count(), 0);
 });
+
+test('selective Clear restores duplicate URLs in order without closing the selected copy', { skip }, async t => {
+  const initial = seed();
+  const url = initial.tabs.find(tab => tab.active).url;
+  for (const id of [4, 5]) {
+    initial.tabs.find(tab => tab.id === id).url = url;
+    initial.local['workspace.members.v1'].tabs[id].u = url;
+  }
+  const { page, errors, undo } = await sidebar(initial);
+  t.after(() => page.close());
+  await page.locator('#clear-today').click();
+  await page.getByText('Closed 2 tabs.').waitFor();
+  assert.deepEqual(await page.evaluate(() => fx.tabs.filter(t => t.active).map(t => t.id)), [3]);
+  await undo();
+  await page.waitForFunction(() => fx.tabs.length === 8);
+  assert.deepEqual(await page.evaluate(() => fx.tabs.map(t => t.url)), initial.tabs.map(t => t.url));
+  assert.deepEqual(errors, []);
+});

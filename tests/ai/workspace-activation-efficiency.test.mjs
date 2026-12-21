@@ -19,7 +19,65 @@ test('ordinary Today activations avoid real model builds and reconciliation', as
   }
   assert.deepEqual(both.map(h => [h.counters.models, h.counters.reconciles, h.counters.reconcileMaps, h.counters.queries]), [[10, 50, 50, 0], [0, 0, 0, 0]]);
   assert.equal(both[1].counters.rowUpdates, 20);
+  assert.equal(both[1].counters.focusSyncs, 0, 'ordinary activation skips the saved-item focus pass');
   assert.equal(both[1].versions()[0], 10);
+});
+
+test('Today activation preserves keyboard tab stops in all three groups', async () => {
+  const both = await pair();
+  for (const h of both) {
+    Object.assign(h.state.focus, { pinned: 'e:e-spec', favorites: 'v:v-chat', today: 't:5' });
+    h.render();
+    h.flushFrames();
+    activate(h, 4);
+  }
+  flush(both); equivalent(both);
+  const h = both[1];
+  assert.equal(h.counters.focusSyncs, 1, 'only the initial redraw visits saved items');
+  for (const id of ['pinned', 'favorites', 'today']) {
+    const items = h.nodes.get(id).querySelectorAll(id === 'favorites' ? '.tile' : '[role="treeitem"]');
+    assert.deepEqual(items.filter(node => node.tabIndex === 0).map(node => node.dataset.key), [h.state.focus[id]]);
+  }
+});
+
+test('Today activation reconciles pending favorite focus and keeps full focus sync during edits and drags', async () => {
+  const h = await harness(candidate);
+  // A favorite click records its key before asynchronous activation finishes.
+  h.state.focus.favorites = 'v:v-chat';
+  activate(h, 4);
+  assert.equal(h.nodes.get('favorites').children[1].tabIndex, 0);
+  assert.equal(h.nodes.get('favorites').children[0].tabIndex, -1);
+  assert.equal(h.counters.focusSyncs, 1);
+  activate(h, 3);
+  assert.equal(h.counters.focusSyncs, 1);
+  h.state.drag = { item: { type: 'entry' } };
+  activate(h, 4);
+  h.state.drag = null;
+  h.state.renaming = { key: 'e:e-spec' };
+  activate(h, 3);
+  assert.equal(h.counters.focusSyncs, 3);
+});
+
+test('Today activation restores the pinned tab stop after a focused folder animates out', async () => {
+  const h = await harness(candidate, undefined, { reduced: false });
+  const pinned = h.nodes.get('pinned');
+  const folder = pinned.querySelector('.folder');
+  pinned.dispatch('keydown', { target: folder, key: 'ArrowRight' });
+  pinned.dispatch('keydown', { target: folder.querySelector('[role="treeitem"]'), key: 'ArrowDown' });
+  assert.equal(h.state.focus.pinned, 'e:e-spec');
+
+  const [work, personal] = h.state.store.spaces;
+  personal.pinned.push(work.pinned.shift());
+  h.render();
+  h.flushFrames();
+  assert.ok(folder.classList.contains('leaving'));
+  await h.timers(140);
+  assert.ok(!pinned.contains(folder));
+  activate(h, 4);
+  assert.equal(pinned.querySelector('[data-key="e:e-linear"]').tabIndex, 0);
+  const passes = h.counters.focusSyncs;
+  activate(h, 3);
+  assert.equal(h.counters.focusSyncs, passes);
 });
 
 test('updates before and after activation, including pending frame, keep complete rendering', async () => {

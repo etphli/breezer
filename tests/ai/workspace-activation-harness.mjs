@@ -76,7 +76,8 @@ const plain = value => JSON.parse(JSON.stringify(value));
 export const sourcePath = new URL('../../features/ai/extension/workspace.js', import.meta.url);
 // Reuse the current complete draw as the oracle, bypassing only row batching.
 export function fullDrawOracle(source) {
-  const oracle = source.replace('function render(tabId) {', 'function render(tabId) { tabId = undefined;');
+  const oracle = source.replace('function render(tabId) {', 'function render(tabId) { tabId = undefined;')
+    .replace('if (offscreen) return;', '');
   if (oracle === source) throw new Error('The row scheduler source anchor changed');
   return oracle;
 }

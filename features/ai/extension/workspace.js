@@ -428,15 +428,23 @@ function openEntry(entry, tab) {
 async function closeTabs(ids) {
   if (!ids.length) return;
   const visible = state.model ? visibleTabs(state.model) : [];
-  const closing = new Set(ids);
-  const remaining = visible.filter((tab) => !closing.has(tab.id));
+  const closing = ids.length > 1 ? new Set(ids) : null;
+  const isClosing = (id) => closing ? closing.has(id) : id === ids[0];
   const current = activeTab();
-  if (!remaining.length) {
-    await createTab();
-  } else if (current && closing.has(current.id)) {
-    const next = placement.successor(visible, current, closing) || remaining[0];
-    await activate(next.id);
+  const needsFocus = current && isClosing(current.id);
+  const preferred = needsFocus && (state.store.prefs.belowCurrent || state.store.prefs.closeSuccessor === 'recent')
+    ? placement.successor(visible, current, closing ?? ids) : null;
+  const at = needsFocus ? visible.findIndex((tab) => tab.id === current.id) : -1;
+  // Keep the last survivor before the active tab until we find one after it.
+  // With no visible active tab, the first survivor is enough.
+  let next;
+  for (let i = 0; i < visible.length; i++) {
+    if (isClosing(visible[i].id)) continue;
+    next = visible[i];
+    if (i > at) break;
   }
+  if (!next) await createTab();
+  else if (needsFocus) await activate((preferred || next).id);
   await api.tabs.remove(ids).catch((error) => showToast(errorText(error)));
 }
 
@@ -1263,7 +1271,7 @@ function treeItems(tree) {
   return [...tree.querySelectorAll('[role="treeitem"]')].filter((node) => !node.closest('.leaving') && !node.closest('.folder-children[hidden]'));
 }
 
-function syncRovingFocus() {
+function syncTodayFocus() {
   markActiveTab?.(activeToday || activePinned);
   const wanted = todayRows.get(state.focus.today) || activeToday || todayRows.values().next().value;
   if (focusedToday !== wanted) {
@@ -1271,16 +1279,23 @@ function syncRovingFocus() {
     focusedToday = wanted;
     if (wanted) wanted.tabIndex = 0;
   }
+}
+
+let syncedFavoriteKey, pinnedTabStop;
+function syncRovingFocus() {
+  syncTodayFocus();
   const pinned = treeItems($('pinned'));
   const tiles = [...$('favorites').children].filter(node => !node.classList.contains('leaving'));
   for (const [items, key, selected] of [[pinned, state.focus.pinned, 'aria-selected'], [tiles, state.focus.favorites, 'aria-pressed']]) {
     const target = items.find(node => node.dataset.key === key)
       || items.find(node => node.getAttribute(selected) === 'true') || items[0];
+    if (items === pinned) pinnedTabStop = target;
     for (const node of items) {
       const index = node === target ? 0 : -1;
       if (node.tabIndex !== index) node.tabIndex = index;
     }
   }
+  syncedFavoriteKey = state.focus.favorites;
 }
 
 function focusItem(node) {
@@ -2783,12 +2798,17 @@ function onUpdated(tabId, change, tab) {
   const unchanged = onlyTabFieldsChanged(previous, change, tab, ['autoDiscardable']);
   // Ordinary Today presentation changes cannot alter membership or ordering.
   // Saved rows and any pending full draw still take the complete model path.
-  const row = !unchanged && (!frame || pendingRows)
+  const presentation = !unchanged && (!frame || pendingRows)
     && !(typeof api.breezerPrivate?.setPeekSources === 'function' && state.peekKey === null)
     && Object.keys(change).some(key => key !== 'autoDiscardable')
-    && onlyTabFieldsChanged(previous, change, tab, TODAY_ROW_FIELDS)
-    ? todayRow(previous)
-    : null;
+    && onlyTabFieldsChanged(previous, change, tab, TODAY_ROW_FIELDS);
+  const row = presentation ? todayRow(previous) : null;
+  // An ordinary tab in another space contributes only to its tab count.
+  // Keep its latest snapshot and URL for reveal without touching this tree.
+  const offscreen = presentation && !row && state.drawn && !queryDrawDirty
+    && state.model?.space.id === state.activeSpaceId
+    && state.records[tabId]?.s && !state.records[tabId].e
+    && spaceOfTab(state.store, state.records, tabId) !== state.activeSpaceId;
   if (unchanged || row) {
     // The rendered model still refers to previous. Keep one snapshot per tab
     // while preserving every field and its exact presence in the snapshot.
@@ -2813,6 +2833,7 @@ function onUpdated(tabId, change, tab) {
     }, () => {}); // A closed tab has no binding to release.
   }
   if (change.pinned !== undefined) scheduleRefresh();
+  if (offscreen) return;
   if (row) render(tabId);
   else if (!unchanged) render();
 }
@@ -2849,7 +2870,12 @@ function onActivated({ tabId, windowId }) {
   if (rows?.every(Boolean)) {
     updateToday(rows[0], active);
     updateToday(rows[1], next);
-    syncRovingFocus();
+    // A favorite click can change its focus key before activation finishes.
+    // A folder exit animation can also remove the pinned tab stop after draw.
+    if (state.drag || state.renaming || state.focus.favorites !== syncedFavoriteKey
+        || (pinnedTabStop && !$('pinned').contains(pinnedTabStop))) {
+      syncRovingFocus();
+    } else syncTodayFocus();
   } else render();
   if (!space || space === state.activeSpaceId) {
     if (space) { state.lastActive[space] = tabId; saveWindowState(); }

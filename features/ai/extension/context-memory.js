@@ -89,16 +89,33 @@ export class ContextMemory {
   #queue = Promise.resolve();
   #epoch = 0;
   #requests = new Set();
+  #disabled = false;
+  #storageRevision = 0;
+  #pendingConfigurations = 0;
+  get knownDisabled() { return this.#disabled; }
+  invalidateDisabled() {
+    this.#storageRevision++;
+    this.#disabled = false;
+  }
   constructor(storage, { now = Date.now } = {}) { this.storage = storage; this.now = now; }
   #serial(work) {
     const result = this.#queue.then(work);
     this.#queue = result.catch(() => {});
     return result;
   }
-  async #read() {
+  async #read(retry = true) {
+    const revision = this.#storageRevision;
+    this.#disabled = false;
     const raw = (await this.storage.get(CONTEXT_KEY))[CONTEXT_KEY];
+    // Never prune a stale snapshot over a newer configuration.
+    if (revision !== this.#storageRevision) {
+      if (retry) return this.#read(false);
+      throw new Error('Local context changed while reading. Please try again.');
+    }
     const state = normalize(raw, this.now());
     if (raw !== undefined && JSON.stringify(raw) !== JSON.stringify(state)) await this.#write(state);
+    // A change delivered during pruning makes this snapshot unsafe to reuse.
+    if (revision === this.#storageRevision && !this.#pendingConfigurations) this.#disabled = !state.enabled;
     return state;
   }
   #write(state) { return this.storage.set({ [CONTEXT_KEY]: state }); }
@@ -115,12 +132,19 @@ export class ContextMemory {
       if (selected.includes(null)) throw new Error('Use public site names only. Private and sensitive sites cannot be remembered.');
     }
     this.cancel();
-    await this.#serial(async () => {
-      const state = await this.#read();
-      // Changing scope revokes upload consent and removes data from deselected sites.
-      await this.#write(enabled ? { ...state, enabled: true, sites: selected, providerConsent: false,
-        buckets: state.buckets.filter(bucket => selected.includes(bucket.site)), lastSummary: null } : empty());
-    });
+    // Invalidate before enqueueing so events behind an enable still reach the queue.
+    this.#pendingConfigurations++;
+    this.#disabled = false;
+    try {
+      await this.#serial(async () => {
+        const state = await this.#read();
+        // Changing scope revokes upload consent and removes data from deselected sites.
+        await this.#write(enabled ? { ...state, enabled: true, sites: selected, providerConsent: false,
+          buckets: state.buckets.filter(bucket => selected.includes(bucket.site)), lastSummary: null } : empty());
+      });
+    } finally {
+      this.#pendingConfigurations--;
+    }
     return this.view();
   }
   async setProviderConsent(consent) {

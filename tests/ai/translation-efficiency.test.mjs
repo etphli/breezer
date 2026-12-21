@@ -49,7 +49,7 @@ function fixture(code, count = 1) {
     WeakRef: class { constructor(node) { this.value = node; references.push(this); }
       deref() { counts.derefs++; return this.value; } },
     MutationObserver: class { constructor(cb) { observer = cb; } observe() { observing = true; } disconnect() { observing = false; } },
-    setTimeout: f => { timers.set(++serial, f); return serial; }, clearTimeout: id => timers.delete(id),
+    setTimeout: (f, delay) => { timers.set(++serial, { f, delay }); return serial; }, clearTimeout: id => timers.delete(id),
     setInterval: f => { intervals.set(++serial, f); return serial; }, clearInterval: id => intervals.delete(id),
     addEventListener: (name, f) => hooks.set(name, f), crypto: { randomUUID: () => String(++serial) },
   });
@@ -58,14 +58,14 @@ function fixture(code, count = 1) {
   async function step() {
     await settle();
     const entry = timers.entries().next().value;
-    if (entry) { timers.delete(entry[0]); entry[1](); }
+    if (entry) { timers.delete(entry[0]); entry[1].f(); }
     await settle();
   }
   async function drain() {
     for (let i = 0; i < 2000; i++) { await settle(); if (!timers.size) return; await step(); }
     throw new Error('Fixture did not settle');
   }
-  return { nodes, messages, counts, references, append, step, drain, port, timers, location,
+  return { nodes, messages, counts, references, append, settle, step, drain, port, timers, location,
     start: (dynamic = true) => port.onMessage.fire({ type: 'start', dynamic }),
     command: type => port.onMessage.fire({ type }),
     mutate: () => { if (observing) observer([{ type: 'attributes', attributeName: 'class', target: root }]); },
@@ -84,6 +84,78 @@ async function differential(scenario, count = 1) {
   assert.deepEqual(current.snapshot(), old.snapshot());
   return current;
 }
+
+test('start, sequential batches and completion yield once each without waiting for mutations', async () => {
+  const h = fixture(source, 65);
+  h.manual(); h.start();
+  const delays = () => [...h.timers.values()].map(timer => timer.delay);
+  for (const size of [32, 32, 1]) {
+    assert.deepEqual(delays(), [0]);
+    await h.step();
+    assert.equal(h.messages.at(-1).texts.length, size);
+    assert.deepEqual(delays(), [], 'no polling while awaiting the provider');
+    h.reply();
+    await h.settle();
+    assert.equal(h.messages.at(-1).state, 'loading');
+  }
+  assert.deepEqual(delays(), [0]);
+  await h.step();
+  assert.equal(h.messages.at(-1).state, 'done');
+  assert.equal(h.messages.at(-1).total, 65);
+  assert.deepEqual(delays(), [], 'watching is idle');
+  h.append('new'); h.mutate();
+  const pending = [...h.timers.keys()];
+  h.mutate();
+  assert.deepEqual([...h.timers.keys()], pending, 'mutation bursts cannot postpone the scan');
+  assert.deepEqual(delays(), [200]);
+  await h.step();
+  assert.deepEqual(h.messages.at(-1).texts, ['new']);
+  h.mutate();
+  assert.deepEqual(delays(), []);
+  h.reply(); await h.settle();
+  assert.deepEqual(delays(), [200], 'a mutation during a request invalidates the cursor');
+  h.command('cancel');
+  assert.deepEqual(delays(), []);
+});
+
+test('a mutation before the first dynamic scan defers transient text once', async () => {
+  const h = fixture(source);
+  h.start();
+  const transient = h.append('Loading placeholder');
+  h.mutate();
+  assert.deepEqual([...h.timers.values()].map(timer => timer.delay), [200]);
+  const pending = [...h.timers.keys()];
+  transient.visible = false;
+  h.mutate();
+  assert.deepEqual([...h.timers.keys()], pending);
+  await h.drain();
+  assert.deepEqual(h.messages.filter(m => m.type === 'batch').flatMap(m => m.texts), ['a']);
+});
+
+test('a page reacting to translation replaces the queued continuation with one delayed scan', async () => {
+  const h = fixture(source, 33);
+  h.start(); await h.step();
+  assert.deepEqual([...h.timers.values()].map(timer => timer.delay), [0]);
+  h.append('site reaction'); h.mutate();
+  assert.deepEqual([...h.timers.values()].map(timer => timer.delay), [200]);
+  const pending = [...h.timers.keys()];
+  h.mutate();
+  assert.deepEqual([...h.timers.keys()], pending);
+  await h.drain();
+  assert.deepEqual(h.messages.filter(m => m.type === 'batch').at(-1).texts, ['a', 'site reaction']);
+  assert.equal(h.messages.at(-1).total, 34);
+});
+
+test('cancel between batches clears the immediate continuation', async () => {
+  const h = fixture(source, 33);
+  h.start(false); await h.step();
+  assert.equal(h.timers.size, 1);
+  h.command('cancel'); await h.drain();
+  assert.equal(h.messages.filter(m => m.type === 'batch').length, 1);
+  assert.equal(h.nodes.at(-1).data, 'a');
+  h.command('restore');
+  assert.ok(h.nodes.every(node => node.data === 'a'));
+});
 
 test('unchanged translated nodes skip visibility reads; changed, hidden and excluded text still uses eligibility checks', async () => {
   const h = fixture(source, 64); h.start(); await h.drain();
