@@ -115,6 +115,11 @@ export class HostController {
     if (this.#active !== run || run.controller.signal.aborted) throw new Error('Cancelled.');
     validateTool(name, args, run.tools);
     if (utilityTools.some(tool => tool.name === name)) return runUtilityTool(name, args);
+    // Do not let untrusted search snippets trigger account actions, or
+    // allow private account results to become search input in the same turn.
+    const scope = name.startsWith('organato_') ? 'account' : name.endsWith('_search') ? 'search' : null;
+    if (scope && run.scope && scope !== run.scope) throw new Error('Keep public search and account actions in separate messages.');
+    if (scope) run.scope = scope;
     if (name.startsWith('organato_')) {
       if (!this.integrationTool) throw new Error('Organato is unavailable.');
       return this.integrationTool(name, args, run.controller.signal);

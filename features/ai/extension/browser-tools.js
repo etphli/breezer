@@ -41,9 +41,10 @@ const overlayBootstrap = id => `(() => {
 })();`;
 
 export class BrowserTools {
-  constructor(api, onStop = () => {}, overlayLabel) {
+  constructor(api, onStop = () => {}, overlayLabel, compactOverlay = false) {
     this.api = api;
     this.overlayLabel = overlayLabel;
+    this.compactOverlay = compactOverlay;
     this.onStop = onStop;
     this.grants = new Map();
     this.session = null;
@@ -180,6 +181,35 @@ export class BrowserTools {
     return results[0].result;
   }
 
+  async captureMasked(session, key, options, timeoutMs = 15000) {
+    const mask = operation => this.injectControl(session, operation, { agent: true, full: options.captureBeyondViewport });
+    try {
+      if (!(await mask('screenshot-mask'))?.ok) throw Object.assign(new Error('Cannot safely mask the screenshot.'), { reason: 'needs_human' });
+      let timer;
+      const capture = this.protocol(session, 'Page.captureScreenshot', options);
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(Object.assign(new Error('Capture timed out.'), { reason: 'timeout' })), timeoutMs);
+      });
+      const { data } = await Promise.race([capture, timeout]).finally(() => clearTimeout(timer));
+      if (!(await mask('screenshot-mask-check'))?.ok || (await this.world(session)).documentKey !== key) throw Object.assign(new Error('document_changed'), { reason: 'document_changed' });
+      return data;
+    } finally { await mask('screenshot-mask-stop').catch(() => {}); }
+  }
+
+  // Preview frames stay in the panel. Taking a new DOM snapshot here would
+  // invalidate the element references between the model's tool calls.
+  async preview(session) {
+    if (session.keys.size || session.buttons.size) return;
+    await this.requireControl(session);
+    const tab = await this.check(session);
+    const key = (await this.world(session)).documentKey;
+    const data = await this.captureMasked(session, key, {
+      format: 'jpeg', quality: 55, captureBeyondViewport: false,
+    }, 2500);
+    if (!data || data.length > 2 * 1024 * 1024 || (await this.check(session)).url !== tab.url) return;
+    return { site: new URL(tab.url).host, image: 'data:image/jpeg;base64,' + data };
+  }
+
   async snapshot(tab, session = null, screenshot = true, isActive = () => true, origin, selection) {
     if (session) await this.requireControl(session);
     const assertActive = () => { if (!isActive()) throw new Error('Request stopped.'); };
@@ -261,7 +291,7 @@ export class BrowserTools {
       await this.protocol(session, 'Page.addScriptToEvaluateOnNewDocument', { worldName: CONTROL_WORLD, source: overlayBootstrap(id) }, result => {
         session.bootScript = result.identifier;
       });
-      await this.injectControl(session, 'overlay-start', { label: this.overlayLabel, sessionId: id });
+      await this.injectControl(session, 'overlay-start', { label: this.overlayLabel, compact: this.compactOverlay, sessionId: id });
       await this.check(session);
       return session;
     } catch (error) { await this.stop(session, error.message); throw error; }
@@ -341,7 +371,7 @@ export class BrowserTools {
     try {
       const tab = await this.activeTab(session);
       if (tab.status === 'loading') return;
-      await this.injectControl(session, 'overlay-start', { label: this.overlayLabel, sessionId: session.id });
+      await this.injectControl(session, 'overlay-start', { label: this.overlayLabel, compact: this.compactOverlay, sessionId: session.id });
       if (session.stopped) return;
       const latest = await this.activeTab(session);
       if (latest.status === 'loading') return;
@@ -363,7 +393,7 @@ export class BrowserTools {
       try {
         const message = JSON.parse(params.payload);
         if (message.sessionId !== session.id) return;
-        if (message.kind === 'ready') void this.injectControl(session, 'overlay-start', { label: this.overlayLabel, sessionId: session.id }).catch(() => {});
+        if (message.kind === 'ready') void this.injectControl(session, 'overlay-start', { label: this.overlayLabel, compact: this.compactOverlay, sessionId: session.id }).catch(() => {});
         else void this.stop(session);
       } catch {}
     } else if (method === 'Page.frameStartedLoading' && params.frameId === session.mainFrameId) {

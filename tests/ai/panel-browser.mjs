@@ -1166,7 +1166,7 @@ try {
   await full.keyboard.press('Escape');
   await full.getByLabel('Message Breezer').fill('Compare the options');
   await full.getByRole('button', { name: 'Send message', exact: true }).click();
-  await full.locator('#activity-label').getByText('Finding a tailwind…').waitFor();
+  await full.locator('#activity-label').getByText('Thinking').waitFor();
   const fullRequest = await full.evaluate(() => sent.find(message => message.type === 'chat'));
   assert.equal(fullRequest.provider, 'claude');
   assert.equal(fullRequest.includeContext, false);

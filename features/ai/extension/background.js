@@ -95,7 +95,7 @@ return createDashboardCache;
 })();
 import { modelProviders } from './model-catalog.js';
 import { prepareResearch, researchSelection } from './research-policy.js';
-import { publicSearchQuery, SEARCH_KEY, searchPublicWeb, sourceExcerpt, validGeneratedImage, validSearchKey } from './assistant-search.js';
+import { automaticQuery, publicSearchQuery, SEARCH_KEY, searchPublicWeb, sourceExcerpt, validGeneratedImage, validSearchKey } from './assistant-search.js';
 import { installReleaseNotes } from './release-notes.js';
 import { installWorkspaceSync } from './workspace-sync.js';
 import { installUsage } from './usage.js';
@@ -653,6 +653,8 @@ export function installBackground(api) {
   };
   const endRun = (run, terminal) => {
     runs.delete(run.key);
+    clearTimeout(run.previewTimer);
+    void run.agent?.stop();
     run.search?.controller.abort();
     let saved;
     if (!run.control) {
@@ -679,7 +681,7 @@ export function installBackground(api) {
     for (const panel of panels) post(panel.port, { type: 'activity', id, active: false, label: '' });
     const run = controlRun();
     if (run?.session?.id === id) void cancel(run, reason || 'Browser control stopped.', 'browser-control');
-  });
+  }, undefined, true);
   installSavedChats(api, () => {
     // Pages showing a chat start over themselves. Replies no page is reading stop here.
     for (const run of [...runs.values()]) {
@@ -711,22 +713,60 @@ export function installBackground(api) {
   const ensureActive = run => {
     if (!current(run)) throw new Error('Request stopped.');
   };
+  // Serialize captures with input. Never send a frame to the native host,
+  // the chat archive, or a different reader after cancellation.
+  const preview = async run => {
+    if (!current(run) || !run.reader?.visible || run.capturing) return;
+    clearTimeout(run.previewTimer);
+    run.capturing = true;
+    let frame;
+    try {
+      if (run.agent) frame = await run.agent.preview();
+      else {
+        const session = run.session;
+        const work = session.queue.then(() => tools.preview(session));
+        session.queue = work.catch(() => {});
+        frame = await work;
+      }
+    } catch { /* Hide an unsafe frame or a page in transition. */ }
+    run.capturing = false;
+    if (!current(run) || !run.reader?.visible) return;
+    post(run.reader.port, { type: 'browser-preview', id: run.id, ...frame });
+    run.previewTimer = setTimeout(() => void preview(run), 1000);
+    run.previewTimer.unref?.();
+  };
   const runSearch = async (run, kind, args) => {
     const search = run.search;
     if (!search || search.requests >= 3) throw new Error('Web search is off or has reached its three-search limit for this reply.');
-    search.requests++;
     if (run.reader) post(run.reader.port, { type: 'activity', id: run.id, active: true, label: kind === 'image' ? 'Finding images' : 'Looking up sources' });
     const query = publicSearchQuery(args?.query);
+    if (search.automatic) automaticQuery(search.automatic, query, search.results);
+    search.requests++;
+    const progress = label => {
+      if (!current(run) || !run.reader) return;
+      const sites = new Map();
+      for (const item of search.results) {
+        const site = (item.site || new URL(item.url).hostname).replace(/^www\./, '');
+        if (!sites.has(site)) sites.set(site, { site, icon: item.icon });
+      }
+      const queries = [...search.lookups.values()].map(lookup => lookup.query);
+      post(run.reader.port, { type: 'search-progress', id: run.id, query, queries, label, sites: [...sites.values()] });
+    };
     const lookupKey = JSON.stringify([kind, query.toLowerCase(), args?.freshness ?? '']);
     let lookup = search.lookups.get(lookupKey);
     if (!lookup) {
       lookup = { kind, query, available: false, images: [] };
       search.lookups.set(lookupKey, lookup);
     }
+    progress('Searching');
     let results;
     try {
-      results = await searchPublicWeb({ key: search.key, kind, query, freshness: args?.freshness, signal: search.controller.signal });
+      results = await searchPublicWeb({
+        key: search.key, kind, query, freshness: args?.freshness, signal: search.controller.signal,
+        onFallback: provider => progress('Searching ' + provider + '…'),
+      });
     } finally {
+      if (!results?.length) progress('No results');
       lookup.available ||= Boolean(results?.some(result => result.scope !== 'encyclopedia'));
     }
     ensureActive(run);
@@ -739,8 +779,9 @@ export function installBackground(api) {
       }
       return source;
     });
+    if (sources.length) progress(sources.every(source => source.scope === 'encyclopedia') ? 'Wikipedia only' : 'Results');
     if (kind === 'image' && sources.length) lookup.images = sources;
-    return { results: sources.map(({ image, ...reference }) => reference) };
+    return { results: sources.map(({ image, icon, ...reference }) => reference) };
   };
   const stagePreview = (run, args) => {
     const source = (run.search?.results ?? run.tabSources)?.find(item => item.sourceId === args?.sourceId && typeof item.text === 'string');
@@ -802,7 +843,18 @@ export function installBackground(api) {
           try {
             ensureActive(run);
             if (typeof message.requestId !== 'string' || message.requestId.length > 200) throw new Error('Invalid browser tool request.');
-            if (['web_search', 'news_search', 'image_search'].includes(message.name)) {
+            if (run.agent) {
+              const labels = {
+                agent_new_tab: 'Opening a tab', agent_navigate: 'Loading a page', agent_switch_tab: 'Switching tabs',
+                agent_click: 'Clicking a control', agent_drag: 'Dragging', agent_type: 'Typing', agent_form_input: 'Filling a field',
+                agent_scroll: 'Scrolling', agent_wait_for: 'Waiting for the page', agent_close_tab: 'Closing a tab',
+              };
+              post(panel.port, { type: 'activity', id: run.id, active: true, label: labels[message.name] || 'Reading the page' });
+              response.result = await run.agent.execute(message.name, message.args || {});
+              ensureActive(run);
+              post(panel.port, { type: 'activity', id: run.id, active: true, label: 'Reviewing the page' });
+              void preview(run);
+            } else if (['web_search', 'news_search', 'image_search'].includes(message.name)) {
               response.result = await runSearch(run, message.name.split('_')[0], message.args);
             } else if (message.name === 'preview_source') {
               response.result = stagePreview(run, message.args);
@@ -834,6 +886,7 @@ export function installBackground(api) {
             else {
               if (!run.session || !run.control) throw new Error('Browser control is off. Enable it before sending a request.');
               response.result = await tools.execute(run.session, message.name, message.args);
+              void preview(run);
             }
             ensureActive(run);
           } catch (error) { response.error = error.message; }
@@ -912,18 +965,19 @@ export function installBackground(api) {
         || browserTask !== undefined || message.researchSources !== undefined)) {
       throw new Error('Invalid PDF viewport. Open the PDF and send again.');
     }
-    if (browserTask !== undefined && (!['stats', 'theme', 'image', 'search'].includes(browserTask) || message.control === true || message.includeContext === true || message.researchSources !== undefined)) throw new Error('This request requires page access and research to be off.');
+    if (browserTask !== undefined && (!['stats', 'theme', 'image', 'search', 'agent'].includes(browserTask) || message.control === true || message.includeContext === true || message.researchSources !== undefined)) throw new Error('This request requires page access and research to be off.');
     if (browserTask === 'search' && message.attachments?.length) throw new Error('Remove the attachments before searching the web.');
     if (browserTask === 'image' && (message.provider !== 'codex' || !/^gpt-/i.test(message.model)
         || message.message.length > 4_000 || message.attachments?.length || message.history?.length)) {
       throw new Error('Image generation requires a GPT model and a text prompt of up to 4,000 characters.');
     }
     if (runFor(panel)) await cancel(runFor(panel));
-    if (message.control === true && controlRun()) await cancel(controlRun(), 'Browser control moved to another tab.', 'browser-control');
-    if (runFor(panel) || (message.control === true && controlRun())) throw new Error('A response is already running. Stop it before sending another message.');
+    const controlling = message.control === true || browserTask === 'agent';
+    if (controlling && controlRun()) await cancel(controlRun(), 'Browser control moved to another tab.', 'browser-control');
+    if (runFor(panel) || (controlling && controlRun())) throw new Error('A response is already running. Stop it before sending another message.');
     if (panel.closed || !panel.visible) throw new Error('The assistant closed. Reopen it and select sources again.');
     const run = {
-      id: message.id, key: runKey(panel), panel, reader: panel, browserTask, control: message.control === true,
+      id: message.id, key: runKey(panel), panel, reader: panel, browserTask, control: controlling,
       conversation: panel.conversation, epoch: panel.chatEpoch, archive: panel.fullChat,
       includeContext: message.includeContext === true || message.control === true, session: null, tab: null, text: '',
       user: { id: message.id, role: 'user', text: message.message, attachments: message.attachments, contextTitle: message.contextTitle,
@@ -937,11 +991,25 @@ export function installBackground(api) {
         await tools.requireControl();
         ensureActive(run);
       }
+      if (browserTask === 'agent') {
+        if (!Number.isInteger(panel.windowId)) throw new Error('Open chat in a regular browser window.');
+        const [tab] = await api.tabs.query({ active: true, windowId: panel.windowId });
+        ensureActive(run);
+        if (tab?.incognito !== false || tab.windowId !== panel.windowId ||
+            (panel.fullChat && (tab.id !== panel.tabId || tab.url !== api.runtime.getURL(FULL_CHAT_PATH) || tab.pendingUrl))) {
+          throw new Error('Start browser control from a visible chat in a regular window.');
+        }
+        run.agent = agents.startChat(panel.windowId, () => {
+          if (current(run)) void cancel(run, 'Browser control stopped.', 'browser-control');
+        });
+      }
       let context, researchSources;
-      if (browserTask === 'search') {
+      const autoSearch = message.autoSearch === true && !browserTask && !run.includeContext &&
+        !message.recallOS && !message.attachments?.length && !message.researchSources;
+      if (browserTask === 'search' || autoSearch) {
         const key = (await api.storage.local.get(SEARCH_KEY))[SEARCH_KEY];
         ensureActive(run);
-        run.search = { key: validSearchKey(key) ? key : undefined, requests: 0, controller: new AbortController(), results: [], lookups: new Map() };
+        run.search = { automatic: autoSearch ? message.message : undefined, key: validSearchKey(key) ? key : undefined, requests: 0, controller: new AbortController(), results: [], lookups: new Map() };
       }
       if (browserTask === 'stats') {
         let windowId = panel.windowId;
@@ -1015,6 +1083,7 @@ export function installBackground(api) {
           tools.assertSession(run.session);
           delete run.session.initialUrl;
           delete run.session.initialLoader;
+          void preview(run);
         }
         tools.authorize(captured);
         void contextMemory.observeGranted(captured);
@@ -1034,11 +1103,12 @@ export function installBackground(api) {
         ...(message.reasoning !== undefined ? { reasoning: message.reasoning } : {}),
         ...(message.provider === 'codex' && message.speed !== undefined ? { speed: message.speed } : {}),
         message: message.message,
-        ...(run.search ? {} : { attachments: message.attachments, history, profile }),
+        ...(browserTask === 'search' ? {} : { attachments: message.attachments, history, profile }),
+        ...(autoSearch ? { autoSearch: true } : {}),
         ...(researchSources ? { researchSources } : {}),
         ...(browserTask ? { browserTask } : {}),
         ...(message.recallOS !== undefined ? { recallOS: message.recallOS } : {}),
-        context, includeContext: message.includeContext === true || run.control, control: run.control,
+        context, includeContext: run.includeContext, control: message.control === true,
       });
       run.submitted = true;
     } catch (error) {
@@ -1067,7 +1137,13 @@ export function installBackground(api) {
     panel.visible = false;
     invalidateResearch(panel, undefined, reason);
     const run = runFor(panel);
-    if (run?.reader === panel && run.control) void cancel(run, 'Browser control stopped because the sidebar closed.', 'browser-control');
+    if (run?.reader !== panel || !run.control) return;
+    if (run.agent && panel.fullChat && !panel.closed) {
+      clearTimeout(run.previewTimer);
+      post(panel.port, { type: 'browser-preview', id: run.id });
+      return;
+    }
+    void cancel(run, 'Browser control stopped because the chat closed.', 'browser-control');
   };
   const requestModelCatalog = (panel, warm = null) => {
     if (panel.closed) return;
@@ -1141,7 +1217,12 @@ export function installBackground(api) {
           }
         } else if (message.type === 'chat') { await panel.ready; await sendChat(panel, message); }
         else if (message.type === 'visibility') {
-          if (message.visible === true) { panel.metadataRevision++; panel.visible = true; }
+          if (message.visible === true) {
+            panel.metadataRevision++;
+            panel.visible = true;
+            const run = runFor(panel);
+            if (run?.agent && run.reader === panel) void preview(run);
+          }
           else hidePanel(panel, 'Panel closed. Select sources again.');
         }
         else if (message.type === 'cancel') {
@@ -1211,7 +1292,7 @@ export function installBackground(api) {
   api.tabs.onActivated.addListener(info => {
     for (const panel of panels) if (panel.windowId === info.windowId) invalidateResearch(panel, undefined, 'Active tab changed. Select source tabs again.');
     const run = runs.get(info.windowId);
-    if (run?.control && info.tabId !== run.tab?.id) void cancel(run, 'Browser control stopped because the active tab changed.', 'browser-control');
+    if (run?.control && !run.agent && info.tabId !== run.tab?.id) void cancel(run, 'Browser control stopped because the active tab changed.', 'browser-control');
     void publishMetadata(info.windowId, info.tabId).catch(() => {});
   });
   api.tabs.onRemoved.addListener(tabId => {

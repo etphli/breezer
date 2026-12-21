@@ -81,8 +81,9 @@ test('real background debugger input, masking and Escape in a temporary profile'
   const stale = await worker.evaluate(() => globalThis.call(['click', { ref: 'ref_1' }]));
   assert.equal(stale.error.data.code, 'stale_ref');
   const page = ctx.pages().find(page => page.url().startsWith('http:'));
+  const closed = page.waitForEvent('close');
   await page.keyboard.press('Escape');
-  await page.locator('[data-breezer-ai=control]').waitFor({ state: 'detached' });
+  await closed;
   const stopped = await worker.evaluate(() => globalThis.call(['status']));
   assert.equal(stopped.error.data.code, 'stopped');
 });

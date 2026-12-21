@@ -5,6 +5,9 @@ export const AGENT_ENABLED = 'breezerAgentControlEnabled';
 export const GRANTS = 'breezerAgentGrants';
 export const CONSENT_GET = 'agent.consent.get';
 export const CONSENT_REPLY = 'agent.consent.reply';
+const chatMethods = new Set(['tabs', 'new-tab', 'switch-tab', 'close-tab', 'navigate', 'read-page', 'find',
+  'get-page-text', 'table', 'download-text', 'click', 'drag', 'dialog', 'hover', 'type', 'form-input',
+  'key', 'scroll', 'scroll-to', 'wait-for', 'screenshot']);
 const scopes = ['owned-tabs'];
 const pending = new Map();
 export const pendingConsent = request => pending.get(request)?.details;
@@ -33,7 +36,7 @@ const modifiers = keys => keys.reduce((mask, key) => {
 // The external grant is bound to a tab ID, independent of window selection.
 class OwnedTab extends BrowserTools {
   constructor(api, owner, tab) {
-    super(api, () => {}, owner.grant.program.name);
+    super(api, () => {}, owner.grant.program.name, owner.chat);
     this.owner = owner;
     this.tab = tab;
     this.dialogWaiters = new Set();
@@ -138,18 +141,8 @@ class OwnedTab extends BrowserTools {
       const { cssContentSize, cssLayoutViewport } = await this.protocol(session, 'Page.getLayoutMetrics');
       options.clip = { scale: 1, ...(point ? { ...point.rect, x: point.rect.x + cssLayoutViewport.pageX, y: point.rect.y + cssLayoutViewport.pageY } : cssContentSize) };
     }
-    const mask = operation => this.injectControl(session, operation, { agent: true, full: options.captureBeyondViewport });
-    try {
-      if (!(await mask('screenshot-mask'))?.ok) fail('needs_human', 'Cannot safely mask the screenshot.');
-      let timer;
-      const capture = this.protocol(session, 'Page.captureScreenshot', options);
-      const timeout = new Promise((_, reject) => {
-        timer = setTimeout(() => reject(Object.assign(new Error('Capture timed out.'), { reason: 'timeout' })), 15000);
-      });
-      const { data } = await Promise.race([capture, timeout]).finally(() => clearTimeout(timer));
-      if (!(await mask('screenshot-mask-check'))?.ok || (await this.world(session)).documentKey !== key) fail('document_changed');
-      return ok('PNG screenshot', 'none', { base64: data });
-    } finally { await mask('screenshot-mask-stop').catch(() => {}); }
+    const data = await this.captureMasked(session, key, options);
+    return ok('PNG screenshot', 'none', { base64: data });
   }
 
   async action(method, p, key) {
@@ -211,6 +204,7 @@ class OwnedTab extends BrowserTools {
         try {
           for (let i = 1; i <= 5; i++) {
             const next = { x: x + (end.x - x) * i / 5, y: y + (end.y - y) * i / 5 };
+            await this.injectControl(session, 'pointer', { sessionId: session.id, ...next });
             await mouse('mouseMoved', { ...next, button: 'left', buttons: 1 },
               () => this.read('verify', next, key));
           }
@@ -313,7 +307,16 @@ class Session {
       tool.closing = true;
       void tool.stop();
     }
-    if (this.tabs.size) void this.api.tabs.ungroup([...this.tabs.keys()]).catch(() => {});
+    // A group can also contain tabs the person dragged in. Never close by
+    // group ID. A pinned or moved tab is the person's to keep.
+    this.cleanup = Promise.all([...this.tabs.values()].map(async tool => {
+      await this.grouping.catch(() => {});
+      const tab = await this.api.tabs.get(tool.tab.id).catch(() => null);
+      if (!tab || tab.windowId !== this.windowId || tab.pinned) return;
+      if (tool.groupId === undefined ? tab.groupId >= 0 : tab.groupId !== tool.groupId) return;
+      if (tool.shared) await this.api.tabs.ungroup([tab.id]).catch(() => {});
+      else await this.api.tabs.remove(tab.id).catch(() => {});
+    }));
     this.tabs.clear();
     this.ids.clear();
     if (type) this.notify({ type });
@@ -348,12 +351,10 @@ class Session {
     this.grouping = this.grouping.then(async () => {
       this.check();
       const groupId = await this.api.tabs.group({ tabIds: [tab.id], ...(this.group === undefined ? {} : { groupId: this.group }) });
-      if (this.stopped || tool.closing) {
-        await this.api.tabs.ungroup([tab.id]).catch(() => {});
-        return;
-      }
+      tool.groupId = groupId;
+      if (this.stopped || tool.closing) return;
       this.group = groupId;
-      await this.api.tabGroups.update(groupId, { title: this.grant.program.name });
+      await this.api.tabGroups.update(groupId, { title: 'Agent · ' + this.grant.program.name, color: 'green' });
     });
     await this.grouping;
     this.check();
@@ -433,6 +434,10 @@ class Session {
       const url = p.url === undefined ? 'about:blank' : web(p.url);
       this.sent = true;
       const tab = await this.api.tabs.create({ url, active: p.foreground === true, ...(this.windowId ? { windowId: this.windowId } : {}) });
+      if (this.stopped || tab.incognito || (this.windowId && this.windowId !== tab.windowId)) {
+        await this.api.tabs.remove(tab.id).catch(() => {});
+        fail('stopped');
+      }
       this.windowId = tab.windowId;
       this.current = tab.id;
       try { await this.adopt(tab); }
@@ -564,7 +569,10 @@ class Session {
 export function installAgentControl(api, host) {
   const sessions = new Map();
   const connections = new Map();
-  const owner = id => [...sessions.values()].find(s => s.tabs.has(id));
+  // Chat sessions have no socket, grant token or external connection.
+  const chats = new Set();
+  const allSessions = () => new Set([...sessions.values(), ...chats]);
+  const owner = id => [...allSessions()].find(s => s.tabs.has(id));
   const storage = api.storage.local;
   let port, retry, backoff = 250, revision = 0, enabled = false;
   let edits = Promise.resolve();
@@ -655,8 +663,9 @@ export function installAgentControl(api, host) {
       s.sent = false;
       s.touch();
       if (method === 'close-session') {
-        client.post({ ...response, result: ok('Session closed', 'applied') });
         s.stop('stopped');
+        await s.cleanup;
+        client.post({ ...response, result: ok('Session closed', 'applied') });
         return;
       }
       const cancelled = new Promise((_, reject) => {
@@ -705,8 +714,13 @@ export function installAgentControl(api, host) {
       const resumed = typeof token === 'string' && /^[0-9a-f]{64}$/.test(token) ? sessions.get('token:' + token) : undefined;
       const matches = resumed && !resumed.stopped && resumed.name === name &&
         resumed.programKey === programKey;
+      if (message.resumeOnly && !matches) {
+        post({ type: 'agent.connected', error: failure({ reason: 'stopped', message: 'Session already ended.' }) });
+        return;
+      }
       const key = matches ? 'token:' + token : program?.id ? JSON.stringify([program.kind, program.id, name]) : undefined;
       let s = key && sessions.get(key);
+      const created = !s;
       if (!s) {
         const secret = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('');
         const keys = ['token:' + secret, ...(key ? [key] : [])];
@@ -729,7 +743,7 @@ export function installAgentControl(api, host) {
         const grant = await s.approval;
         s.check();
         client.granted = true;
-        client.post({ type: 'agent.connected', grant, session: { name, token: s.token } });
+        client.post({ type: 'agent.connected', grant, session: { name, token: s.token, created } });
       } catch (error) {
         s.stop();
         client.post({ type: 'agent.connected', error: failure(error) });
@@ -812,11 +826,19 @@ export function installAgentControl(api, host) {
     if (!s || s.paused || !isWebURL(url) || owner(tabId)) return;
     const tab = await api.tabs.get(tabId).catch(() => null);
     if (!tab || tab.incognito || s.paused || s !== owner(sourceTabId) || owner(tabId)) return;
-    await s.adopt(tab).catch(() => s.stop('stopped'));
+    if (tab.windowId !== s.windowId) return;
+    await s.adopt(tab, s.tabs.get(sourceTabId).shared).catch(() => s.stop('stopped'));
+  });
+  api.tabs.onDetached?.addListener(id => {
+    const session = owner(id);
+    if (session) {
+      session.removed(id);
+      session.stop('stopped');
+    }
   });
   api.tabs.onRemoved.addListener(id => owner(id)?.removed(id));
   api.tabs.onActivated.addListener(({ tabId, windowId }) => {
-    for (const s of sessions.values()) for (const tool of s.tabs.values()) {
+    for (const s of allSessions()) for (const tool of s.tabs.values()) {
       if (tool.tab.windowId === windowId) tool.tab.active = tool.tab.id === tabId;
     }
   });
@@ -833,9 +855,68 @@ export function installAgentControl(api, host) {
     if (changes.status === 'complete' && isWebURL(tab.url)) void tool.ready().catch(() => s.stop('stopped'));
   });
   api.tabGroups?.onRemoved.addListener(group => {
-    for (const s of sessions.values()) if (s.group === group.id) s.stop('stopped');
+    for (const s of allSessions()) if (s.group === group.id) s.stop('stopped');
   });
   return {
+    startChat(windowId, onStop) {
+      const s = new Session(api, 'chat', () => {
+        chats.delete(s);
+        onStop();
+      }, prompt, owner);
+      s.windowId = windowId;
+      s.chat = true;
+      s.grant = { program: { name: 'Breezer AI' } };
+      chats.add(s);
+      s.touch();
+      const enqueue = work => {
+        const next = s.queue.then(() => { s.check(); return work(); });
+        s.queue = next.catch(() => {});
+        return next;
+      };
+      let shown;
+      return {
+        stop: () => { s.stop(); return s.cleanup; },
+        preview: () => enqueue(async () => {
+          const tool = s.tabs.get(shown) || s.tabs.get(s.current);
+          if (!tool?.session || tool.dialog || !isWebURL(tool.tab.url)) return;
+          const frame = await tool.preview(tool.session);
+          if (!frame) return;
+          const tabs = [...s.tabs.values()].map((item, index) => ({
+            number: index + 1, title: item.tab.title?.slice(0, 100),
+            site: isWebURL(item.tab.url) ? new URL(item.tab.url).host : 'Loading…',
+            selected: item === tool,
+          }));
+          return { ...frame, tabs };
+        }),
+        execute(name, params) {
+          const method = name.slice(6).replaceAll('_', '-');
+          if (!name.startsWith('agent_') || !chatMethods.has(method) ||
+              (method === 'new-tab' && (params.foreground || !params.url))) {
+            throw Error('Choose an agent tab tool and an HTTP(S) URL for each new tab.');
+          }
+          return enqueue(async () => {
+            s.touch();
+            s.sent = false;
+            try {
+              const result = await s.run(method, params);
+              s.check();
+              shown = s.target ?? s.current;
+              if (s.changes.length) {
+                result.browser_state = { tabs: s.inventory(), state_changes: s.changes };
+                s.changes = [];
+              }
+              if (method === 'screenshot') return { screenshot: 'data:image/png;base64,' + result.data.base64 };
+              return result;
+            } catch (error) {
+              const { message, data } = failure(error, s);
+              const recovery = data.effect === 'unknown' ? 'Inspect the page before retrying.' :
+                s.current ? 'Call agent_read_page for fresh refs.' : 'Call agent_new_tab to begin.';
+              return { ok: false, error: message, ...data, recovery };
+            }
+          });
+        },
+      };
+    },
     debuggerEvent(source, method, params) {
       const s = owner(source.tabId);
       if (!s) return;
