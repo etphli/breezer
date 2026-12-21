@@ -1,0 +1,15 @@
+# Copyright 2026 The Breezer Authors
+# This file is governed by the same license as the Breezer project.
+
+assert(is_mac)
+
+source_set("webkit_host") {
+  sources = [
+    "BreezerWebKit.h",
+    "BreezerWebKit.m",
+  ]
+  frameworks = [
+    "Cocoa.framework",
+    "WebKit.framework",
+  ]
+}
