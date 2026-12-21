@@ -15,7 +15,7 @@ test('packaged sidebar mounts the account picker and keeps narrow layouts usable
       if (document.readyState !== 'interactive') return;
       Object.assign(chrome.breezerPrivate, {
         getTabContainer(done) {
-          done({ tabId: 3, documentId: 'doc-3', containerId: '', url: 'https://example.test/' });
+          done({ tabId: 3, documentId: 'doc-3', containerId: '', url: 'https://example.test/?token=synthetic' });
         },
         openTabContainer(...args) {
           const done = args.pop();
@@ -33,6 +33,9 @@ test('packaged sidebar mounts the account picker and keeps narrow layouts usable
   await name.fill('Work');
   await name.press('Enter');
   await page.getByText('Destination · Work').waitFor();
+  assert.ok(await page.getByRole('button', { name: 'Move this tab' }).isDisabled());
+  assert.ok(await page.getByRole('button', { name: 'Open a copy' }).isDisabled());
+  assert.ok(await page.getByRole('checkbox', { name: /include the query/i }).isVisible());
   await captureScreenshot(page, { path: evidenceDir() + '/container-picker.png' });
   const dialog = page.locator('#container-editor');
   for (const width of [245, 190]) {
@@ -43,7 +46,7 @@ test('packaged sidebar mounts the account picker and keeps narrow layouts usable
   await dialog.waitFor({ state: 'hidden' });
   const [id, ...args] = await page.evaluate(() => window.opened);
   assert.match(id, /^[a-f0-9-]{36}$/);
-  assert.deepEqual(args, ['blank', 3, 'doc-3', 'https://example.test/']);
+  assert.deepEqual(args, ['blank', 3, 'doc-3', '']);
   await page.setViewportSize({ width: 90, height: 550 });
   assert.equal(await button.getAttribute('aria-label'), 'Tab containers · Regular tabs');
   assert.ok(await button.evaluate(el => el.getBoundingClientRect().right <= innerWidth));

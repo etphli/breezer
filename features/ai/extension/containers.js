@@ -13,9 +13,9 @@ export function validateContainers(items) {
   if (!Array.isArray(items) || items.length > LIMIT) throw Error('Check the saved containers.');
   for (const item of items) {
     if (!item || typeof item.id !== 'string' || !UUID.test(item.id) || ids.has(item.id) ||
-        !Object.hasOwn(COLORS, item.color)) throw Error('Check the saved containers.');
+        typeof item.color !== 'string' || !Object.hasOwn(COLORS, item.color)) throw Error('Check the saved containers.');
     if (typeof item.name !== 'string' || !item.name || item.name !== clean(item.name) ||
-        item.name.length > 24 || /[\p{C}\p{Zl}\p{Zp}]/u.test(item.name)) {
+        item.name.length > 24 || /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u.test(item.name)) {
       throw Error('Use a visible name of up to 24 characters.');
     }
     if (names.has(key(item.name))) throw Error('Choose a distinct container name.');
@@ -53,7 +53,9 @@ export function mountContainers({ api, windowId }) {
     <p id="container-selected" aria-live="polite" hidden></p>
     <button data-action="blank">New blank tab</button>
     <div id="container-reopen">
-      <p>Reopen the full address with the destination’s login. Moving closes the original. Unsaved work can be lost.</p>
+      <p>Reopen the address with the destination’s login. Moving closes the original. Unsaved work can be lost.</p>
+      <label hidden><input type="checkbox" id="container-include">
+        Include the query or fragment. It may contain sign-in codes or private data.</label>
       <button data-action="copy">Open a copy</button>
       <button data-action="move">Move this tab</button>
     </div>
@@ -71,11 +73,13 @@ export function mountContainers({ api, windowId }) {
   const color = find('#container-color');
   const name = find('#container-name');
   const status = find('[role=alert]');
+  const consent = find('#container-include');
   for (const value of Object.keys(COLORS)) color.add(new Option(value, value));
   let snapshot;
   let items = [];
   let revision = 0;
   let busy = false;
+  let saving;
 
   function controls() {
     const selected = items.find(item => item.id === destination.value);
@@ -84,6 +88,8 @@ export function mountContainers({ api, windowId }) {
     destination.style.borderInlineStartColor = COLORS[selected?.color] || 'var(--line)';
     for (const action of dialog.querySelectorAll('[data-action]')) {
       action.disabled = busy || !selected || !snapshot ||
+        (action.dataset.action !== 'blank' && (!snapshot.url ||
+          (!consent.parentElement.hidden && !consent.checked))) ||
         (action.dataset.action === 'move' && selected.id === snapshot.containerId);
     }
     find('form button').disabled = busy;
@@ -94,6 +100,7 @@ export function mountContainers({ api, windowId }) {
       destination.add(new Option(item.color ? item.name + ' · ' + item.color : item.name, item.id));
     }
     destination.value = selected;
+    consent.checked = false;
     find('details').hidden = items.length > LIMIT;
     controls();
   }
@@ -110,7 +117,6 @@ export function mountContainers({ api, windowId }) {
       const [tab, saved] = await Promise.all([call('getTabContainer'), read()]);
       if (current !== revision) return;
       items = [DEFAULT, ...saved];
-      snapshot = tab;
       const active = items.find(item => item.id === tab.containerId);
       const label = active?.name || 'Unlisted container';
       button.textContent = tab.containerId ? label : 'Tab containers';
@@ -119,6 +125,8 @@ export function mountContainers({ api, windowId }) {
       button.style.setProperty('--container-color', COLORS[active?.color] || 'var(--muted)');
       button.hidden = false;
       if (open) {
+        snapshot = tab;
+        consent.parentElement.hidden = !/[?#]/.test(tab.url);
         status.textContent = '';
         find('#container-current').textContent = 'Current tab · ' + label;
         find('#container-reopen').hidden = !tab.url;
@@ -133,27 +141,38 @@ export function mountContainers({ api, windowId }) {
   }
   button.onclick = () => void refresh(true);
   find('header button').onclick = () => dialog.close();
-  destination.onchange = controls;
+  dialog.onclose = () => {
+    if (!dialog.open) snapshot = undefined;
+  };
+  destination.onchange = () => {
+    consent.checked = false;
+    controls();
+  };
+  consent.onchange = controls;
   find('form').onsubmit = async event => {
     event.preventDefault();
     if (busy) return;
     busy = true;
     controls();
+    const started = revision;
     const item = { name: clean(name.value), color: color.value, id: crypto.randomUUID() };
     try {
       const saved = await navigator.locks.request(KEY, async () => {
         const next = validateContainers([...(await read()), item]);
+        saving = next;
         await api.storage.local.set({ [KEY]: next });
         return next;
       });
+      if (started !== revision || !dialog.open) return;
       items = [DEFAULT, ...saved];
       name.value = status.textContent = '';
       find('details').open = false;
       populate(item.id);
       destination.focus();
     } catch (error) {
-      status.textContent = error.message;
+      if (started === revision) status.textContent = error.message;
     } finally {
+      saving = undefined;
       busy = false;
       controls();
     }
@@ -164,8 +183,10 @@ export function mountContainers({ api, windowId }) {
       busy = true;
       controls();
       try {
-        await call('openTabContainer', destination.value, action.dataset.action,
-          snapshot.tabId, snapshot.documentId, snapshot.url);
+        const kind = action.dataset.action;
+        const include = kind !== 'blank' && consent.checked;
+        await call('openTabContainer', destination.value, include ? kind + 'WithDetails' : kind,
+          snapshot.tabId, snapshot.documentId, kind === 'blank' ? '' : snapshot.url);
         dialog.close();
       } catch (error) {
         status.textContent = error.message;
@@ -189,10 +210,11 @@ export function mountContainers({ api, windowId }) {
     // Chrome can deliver our own storage event after the save promise.
     // Leave the new destination selected, but invalidate external changes.
     const next = changes[KEY].newValue;
-    if (Array.isArray(next) && next.length === items.length - 1 &&
-        next.every((item, i) => item?.id === items[i + 1].id &&
-          item.name === items[i + 1].name && item.color === items[i + 1].color)) return;
-    if (!busy) changed();
+    const expected = saving ?? items.slice(1);
+    if (Array.isArray(next) && next.length === expected.length &&
+        next.every((item, i) => item?.id === expected[i].id &&
+          item.name === expected[i].name && item.color === expected[i].color)) return;
+    changed();
   });
   void refresh();
 }

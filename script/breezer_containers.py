@@ -23,6 +23,50 @@ def replacements():
             ('    "browser_accessibility_state.h",\n',
              '    "breezer_container.h",\n    "browser_accessibility_state.h",\n'),
         ],
+        'chrome/browser/extensions/api/tabs/tabs_api.cc': [
+            include_before('navigation_controller'),
+            ('''  load_params.source_site_instance = content::SiteInstance::CreateForURL(
+      web_contents->GetBrowserContext(),
+      load_params.initiator_origin->GetURL());''',
+             '''  // about:blank may inherit this SiteInstance. Preserve both the
+  // extension origin's process requirements and the destination's partition.
+  const auto& partition = breezer_container::Config(web_contents->GetSiteInstance());
+  if (partition.partition_domain() == breezer_container::kDomain) {
+    load_params.source_site_instance =
+        content::SiteInstance::CreateForFixedStoragePartition(
+            web_contents->GetBrowserContext(),
+            load_params.initiator_origin->GetURL(), partition);
+  } else {
+    load_params.source_site_instance = content::SiteInstance::CreateForURL(
+        web_contents->GetBrowserContext(),
+        load_params.initiator_origin->GetURL());
+  }'''),
+        ],
+        'content/browser/renderer_host/render_frame_host_manager.cc': [
+            include_before('browser_thread'),
+            ('''  CHECK(!source_instance || !dest_instance);
+
+  SiteInstanceImpl* current_instance = render_frame_host_->GetSiteInstance();''',
+             '''  CHECK(!source_instance || !dest_instance);
+
+  SiteInstanceImpl* current_instance = render_frame_host_->GetSiteInstance();
+  // Reuse can bypass creation of a new fixed-partition SiteInstance.
+  if (frame_tree_node_->IsMainFrame() &&
+      current_instance->IsFixedStoragePartition() &&
+      breezer_container::Config(current_instance).partition_domain() ==
+          breezer_container::kDomain) {
+    auto compatible = [current_instance](SiteInstanceImpl* site) {
+      return site && site->IsFixedStoragePartition() &&
+                     breezer_container::Config(site) ==
+                         breezer_container::Config(current_instance)
+                 ? site
+                 : nullptr;
+    };
+    source_instance = compatible(source_instance);
+    dest_instance = compatible(dest_instance);
+    candidate_instance = compatible(candidate_instance);
+  }'''),
+        ],
         BROWSING: [
             include_before('browser_context'),
             ('''  if (SiteInstanceImpl::ShouldAssignSiteForUrlInfo(url_info) ||
@@ -150,8 +194,73 @@ NavigationControllerImpl::GetDefaultSessionStorageNamespace() {'''),
             ('web_contents->GetController().GetDefaultSessionStorageNamespace()',
              'web_contents->GetController().GetTabSessionStorageNamespace()'),
         ],
+        'components/sessions/core/tab_restore_types.h': [
+            ('''  // The group metadata for the tab, if any.''',
+             '''  // Computed for this restore only. Saved group URLs lack container IDs.
+  bool restore_individually = false;
+
+  // The group metadata for the tab, if any.'''),
+        ],
+        'components/sessions/core/tab_restore_service_helper.cc': [
+            ('''void MaybeAddSplitToGroup(tab_restore::Group& group,''',
+             '''// A regular tab can be first in a mixed group. Decide for all members
+// before any of them can trigger a URL-only load of the entire saved group.
+base::flat_set<tab_groups::TabGroupId> MarkContainerGroups(
+    const std::vector<std::unique_ptr<tab_restore::Tab>>& tabs) {
+  base::flat_set<tab_groups::TabGroupId> groups;
+  for (const auto& tab : tabs) {
+    if (tab->group && tab->extra_data.contains("breezer.container.v1")) {
+      groups.insert(*tab->group);
+    }
+  }
+  for (const auto& tab : tabs) {
+    if (tab->group && groups.contains(*tab->group)) {
+      tab->restore_individually = true;
+    }
+  }
+  return groups;
+}
+
+void MaybeAddSplitToGroup(tab_restore::Group& group,'''),
+            ('''      UpdateSavedGroupIDsForTabEntries(
+          window.tabs, CreateLocalSavedGroupIDMapping(window.tab_groups));''',
+             '''      for (const auto& id : MarkContainerGroups(window.tabs)) {
+        auto it = window.tab_groups.find(id);
+        if (it != window.tab_groups.end()) {
+          it->second->saved_group_id.reset();
+        }
+      }
+      UpdateSavedGroupIDsForTabEntries(
+          window.tabs, CreateLocalSavedGroupIDMapping(window.tab_groups));'''),
+            ('''      if (group.saved_group_id.has_value()) {
+        UpdateSavedGroupIDsForTabEntries(''',
+             '''      if (!MarkContainerGroups(group.tabs).empty()) {
+        group.saved_group_id.reset();
+      }
+      if (group.saved_group_id.has_value()) {
+        UpdateSavedGroupIDsForTabEntries('''),
+            ('''      CHECK_EQ(split.tabs.size(), 2u);
+
+      if (entry_id_matches_restore_id) {''',
+             '''      CHECK_EQ(split.tabs.size(), 2u);
+      MarkContainerGroups(split.tabs);
+
+      if (entry_id_matches_restore_id) {'''),
+        ],
         LIVE: [
             include_before('navigation_controller'),
+            ('''    } else {
+      // Open the group in this browser if it is closed.''',
+             '''    } else if (is_restoring_group_or_window) {
+      // A single tab's record cannot identify its siblings' partitions.
+      // Leave a closed group closed and insert just the requested tab.'''),
+            ('''  std::optional<base::Uuid> saved_group_id = tab.saved_group_id;''',
+             '''  std::optional<base::Uuid> saved_group_id = tab.saved_group_id;
+  if (tab.restore_individually ||
+      tab.extra_data.contains(breezer_container::kSessionKey)) {
+    group_id.reset();
+    saved_group_id.reset();
+  }'''),
             ('''  std::map<std::string, std::string> extra_data;''',
              '''  std::map<std::string, std::string> extra_data;
   const auto container_id = breezer_container::Id(

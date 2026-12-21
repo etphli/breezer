@@ -18,7 +18,7 @@ const requests = [];
 const flags = ['--disable-background-networking', '--disable-sync', '--use-mock-keychain',
   '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'];
 const server = createServer((req, res) => {
-  if (!/^\/(regular|alpha|beta|move|blank|copy|restored|login-[ABR])$/.test(req.url)) {
+  if (!/^\/(regular|alpha|beta|move|blank|copy|restored|group-(?:[AR]|solo)|login-[ABR])$/.test(req.url)) {
     return res.writeHead(404).end();
   }
   const account = /(?:^|; )account=([ABR])(?:;|$)/.exec(req.headers.cookie || '')?.[1] || '-';
@@ -139,7 +139,7 @@ async function runCandidate(restore, check) {
     async function open(id, action = 'blank') {
       const info = await evaluate(() => chrome.breezerPrivate.getTabContainer());
       await evaluate((id, action, info) => new Promise((resolve, reject) => {
-        chrome.breezerPrivate.openTabContainer(id, action, info.tabId, info.documentId, info.url,
+        chrome.breezerPrivate.openTabContainer(id, action, info.tabId, info.documentId, action === 'blank' ? '' : info.url,
           () => chrome.runtime.lastError ? reject(Error(chrome.runtime.lastError.message)) : resolve(true));
       }), id, action, info);
       const tab = await at(action === 'blank' ? 'about:blank' : info.url);
@@ -167,7 +167,7 @@ async function acceptance() {
   await writeFile(join(root, 'Default/Preferences'), JSON.stringify({
     helium: { browser: { zen_mode_sidebar_pinned: true } },
   }));
-  await runCandidate(false, async ({ visit, inspect, open, evaluate }) => {
+  await runCandidate(false, async ({ visit, inspect, open, evaluate, at }) => {
     await evaluate((a, b) => chrome.storage.local.set({ 'breezer.tab-containers.v1': [
       { name: 'Alpha', color: 'Mint', id: a }, { name: 'Beta', color: 'Dusk', id: b },
     ] }), a, b);
@@ -182,18 +182,79 @@ async function acceptance() {
     await open(a);
     await visit('/blank');
     await inspect('/blank', ['A', 'A', 'A', '-']);
+    await evaluate(() => chrome.tabs.update({ url: 'about:blank' }));
+    await at('about:blank');
+    assert.equal((await evaluate(() => chrome.breezerPrivate.getTabContainer())).containerId, a);
     await visit('/move');
+    await inspect('/move', ['A', 'A', 'A', '-']);
     await open(b, 'move');
     await inspect('/move', ['B', 'B', 'B', '-']);
     await open(a, 'copy');
     await visit('/copy');
     await inspect('/copy', ['A', 'A', 'A', '-']);
-    await open(b);
+    const closed = await evaluate(async () => {
+      const [tab] = await chrome.tabs.query({ currentWindow: true, active: true });
+      await chrome.tabs.remove(tab.id);
+      return tab.url;
+    });
+    assert.equal(closed, origin + '/copy');
+    const sessionId = await wait(() => evaluate(async url =>
+      (await chrome.sessions.getRecentlyClosed()).find(entry => entry.tab?.url === url)?.tab.sessionId,
+    closed), 'container tab in Recently closed');
+    await evaluate(id => chrome.sessions.restore(id), sessionId);
+    await inspect('/copy', ['A', 'A', 'A', '-']);
+    assert.deepEqual(requests.filter(([url]) => url === '/copy').map(r => r[1]), ['A', 'A']);
+    assert.equal((await evaluate(() => chrome.breezerPrivate.getTabContainer())).containerId, a);
     assert.deepEqual(requests.filter(([url]) => url === '/move').map(r => r[1]), ['A', 'B', 'A']);
     for (const [path, account] of [['/login-A', '-'], ['/login-B', '-'], ['/blank', 'A']]) {
       assert.equal(requests.find(r => r[0] === path)?.[1], account);
     }
-    console.log('PASS same-window first requests, blank, move and copy', requests);
+    // A regular member comes first, so it too must bypass URL-only group restore.
+    await open('');
+    const regular = await visit('/group-R');
+    await open(a);
+    const named = await visit('/group-A');
+    const solo = await evaluate(async (first, second, url) => {
+      const win = await chrome.windows.create({ tabId: first });
+      await chrome.tabs.move(second, { windowId: win.id, index: -1 });
+      const third = await chrome.tabs.create({ windowId: win.id, url });
+      const group = await chrome.tabs.group({ tabIds: [first, second, third.id], createProperties: { windowId: win.id } });
+      await chrome.tabGroups.update(group, { title: 'Synthetic mixed group' });
+      return third;
+    }, regular.id, named.id, origin + '/group-solo');
+    await wait(() => evaluate(async id => (await chrome.tabs.get(id)).status === 'complete', solo.id),
+      'regular member before closing');
+    await evaluate(id => chrome.tabs.remove(id), solo.id);
+    const soloSession = await wait(() => evaluate(async url =>
+      (await chrome.sessions.getRecentlyClosed()).find(entry => entry.tab?.url === url)?.tab.sessionId,
+    origin + '/group-solo'), 'regular member in Recently closed');
+    await evaluate(id => chrome.windows.remove(id), solo.windowId);
+    const windowSession = await wait(() => evaluate(async url =>
+      (await chrome.sessions.getRecentlyClosed()).find(entry =>
+        entry.window?.tabs?.some(tab => tab.url === url))?.window.sessionId,
+    named.url), 'mixed group window in Recently closed');
+    // The standalone record cannot tell us which logins its siblings used.
+    await evaluate(id => chrome.sessions.restore(id), soloSession);
+    await wait(() => requests.filter(r => r[0] === '/group-solo').length >= 2, 'standalone restore');
+    assert.deepEqual(await evaluate(async urls => (await chrome.tabs.query({}))
+      .filter(t => urls.includes(t.url) || urls.includes(t.pendingUrl)).map(t => t.url),
+    [regular.url, named.url]), [], 'restoring one tab must leave its closed siblings alone');
+    assert.deepEqual(requests.filter(r => r[0] === '/group-solo').map(r => r[1]), ['R', 'R']);
+    const restored = await evaluate(async id => (await chrome.sessions.restore(id)).window.id, windowSession);
+    for (const [url, account] of [['/group-R', 'R'], ['/group-A', 'A']]) {
+      const tab = await wait(() => evaluate(async (windowId, url) =>
+        (await chrome.tabs.query({ windowId })).find(t => t.url === url || t.pendingUrl === url),
+      restored, origin + url), 'restored member ' + url);
+      await evaluate(id => chrome.tabs.update(id, { active: true }), tab.id);
+      await wait(() => requests.filter(r => r[0] === url).length >= 2, 'second request for ' + url);
+      assert.deepEqual(requests.filter(r => r[0] === url).map(r => r[1]), [account, account]);
+    }
+    await evaluate(async (id, original) => {
+      await chrome.windows.remove(id);
+      await chrome.windows.update(original, { focused: true });
+    }, restored, regular.windowId);
+    await open(b);
+    console.log('PASS same-window first requests, blank, move, copy, reopen and mixed group', requests);
   });
   requests.length = 0;
   await runCandidate(true, async ({ visit, inspect, evaluate, at }) => {

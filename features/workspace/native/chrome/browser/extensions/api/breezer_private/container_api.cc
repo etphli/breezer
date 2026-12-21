@@ -95,7 +95,11 @@ BreezerPrivateGetTabContainerFunction::RunFunction() {
   result.Set("tabId", ExtensionTabUtil::GetTabId(source));
   result.Set("containerId", breezer_container::Id(site));
   result.Set("documentId", DocumentId(source));
-  result.Set("url", CanReopen(source) ? source->GetLastCommittedURL().spec() : "");
+  // Background indicator refreshes need only identity. Return the address
+  // when the user opens the picker, and recheck it on copy or move.
+  result.Set("url", user_gesture() && CanReopen(source)
+                        ? source->GetLastCommittedURL().spec()
+                        : "");
   return RespondNow(WithArguments(std::move(result)));
 }
 
@@ -106,12 +110,15 @@ BreezerPrivateOpenTabContainerFunction::RunFunction() {
                               args()[3].is_string() && args()[4].is_string());
   const std::string id = args()[0].GetString();
   const std::string action = args()[1].GetString();
-  const bool move = action == "move";
+  const bool move = action == "move" || action == "moveWithDetails";
+  const bool copy = action == "copy" || action == "copyWithDetails";
+  const bool include_details =
+      action == "copyWithDetails" || action == "moveWithDetails";
   auto* browser = GetCommandBrowser();
   if (!browser || !browser->IsActive() || !GetProfile()->IsRegularProfile() ||
       source_url().GetPath() != "/workspace.html" ||
       (!id.empty() && !breezer_container::ValidId(id)) ||
-      (!move && action != "copy" && action != "blank")) {
+      (!move && !copy && action != "blank")) {
     return RespondNow(Error(kUnavailable));
   }
   auto* strip = browser->GetTabStripModel();
@@ -129,6 +136,10 @@ BreezerPrivateOpenTabContainerFunction::RunFunction() {
         !CanReopen(source) ||
         source->GetLastCommittedURL().spec() != args()[4].GetString()) {
       return RespondNow(Error(kChanged));
+    }
+    const auto& address = source->GetLastCommittedURL();
+    if ((address.has_query() || address.has_ref()) != include_details) {
+      return RespondNow(Error("Review the address before reopening this tab."));
     }
     if (move && (id == breezer_container::Id(source->GetSiteInstance()) ||
                  !CanCloseSource(strip, source))) {

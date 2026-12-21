@@ -20,7 +20,6 @@ class ContainersTest(unittest.TestCase):
         cache = Path(os.environ.get('BREEZER_WORKSPACE_PRISTINE', fixture.CACHE))
         paths = set(containers.replacements()) | {
             'content/browser/renderer_host/navigation_request.cc',
-            'content/browser/renderer_host/render_frame_host_manager.cc',
             'content/public/browser/site_instance.h',
             'components/sessions/core/tab_restore_service_impl.cc',
         }
@@ -53,6 +52,38 @@ class ContainersTest(unittest.TestCase):
         self.assertIn('current_instance->IsFixedStoragePartition());',
                       self.files['content/browser/renderer_host/render_frame_host_manager.cc'])
 
+    def test_blank_initiator_and_reuse(self):
+        api = self.files['chrome/browser/extensions/api/tabs/tabs_api.cc']
+        update = api.split('bool TabsUpdateFunction::UpdateURL(')[1].split('LoadURLWithParams(')[0]
+        self.assertIn('CreateForFixedStoragePartition(', update)
+        self.assertIn('load_params.initiator_origin->GetURL(), partition', update)
+        manager = self.files['content/browser/renderer_host/render_frame_host_manager.cc']
+        select = manager.split('RenderFrameHostManager::GetSiteInstanceForNavigation(')[1]
+        for option in ('source_instance', 'dest_instance', 'candidate_instance'):
+            self.assertLess(select.index(f'{option} = compatible({option});'),
+                            select.index('ShouldSwapBrowsingInstancesForNavigation('))
+
+    def test_group_restore_uses_every_native_record(self):
+        helper = self.files['components/sessions/core/tab_restore_service_helper.cc']
+        for kind in ('window', 'group', 'split'):
+            restore = helper.split('TabRestoreServiceHelper::RestoreEntryById(')[1].split(
+                f'case tab_restore::Type::{kind.upper()}:')[1]
+            self.assertLess(restore.index(f'MarkContainerGroups({kind}.tabs)'),
+                            restore.index('context->AddRestoredTab('))
+        self.assertIn('groups.contains(*tab->group)', helper)
+        header = workspace.added_files()['content/public/browser/breezer_container.h'].read_text()
+        key = header.split('kSessionKey[] = "')[1].split('"')[0]
+        self.assertIn(f'tab->extra_data.contains("{key}")', helper)
+        live = self.files[containers.LIVE].split('BrowserLiveTabContext::AddRestoredTab(')[1]
+        self.assertLess(live.index('tab.restore_individually'), live.index('const bool is_normal_tab'))
+        self.assertLess(live.index('group_id.reset();'), live.index('OpenSavedTabGroup('))
+
+    def test_standalone_restore_cannot_load_closed_siblings(self):
+        live = self.files[containers.LIVE]
+        self.assertRegex(live, r'else if \(is_restoring_group_or_window\) \{\s+'
+                               r'(?://[^\n]+\s+)*group_id = tab_groups::SavedTabGroupUtils::OpenSavedTabGroup\(')
+        self.assertIn('if (!group.has_value() || !group_model ||', live)
+
     def test_persistence_and_reopen(self):
         self.assertEqual(2, self.files[containers.SESSION].count('CreateAddTabExtraDataCommand('))
         self.assertEqual(3, self.files[containers.SESSION].count('GetTabSessionStorageNamespace()'))
@@ -82,6 +113,9 @@ class ContainersTest(unittest.TestCase):
         self.assertLess(api.index('InsertWebContentsAt('), api.index('GetController().LoadURL('))
         self.assertLess(api.index('GetController().LoadURL('), api.index('CloseWebContents('))
         self.assertNotIn('CopyStateFrom', api)
+        self.assertIn('user_gesture() && CanReopen(source)', api)
+        self.assertLess(api.index('(address.has_query() || address.has_ref()) != include_details'),
+                        api.index('WebContents::Create(params)'))
 
 
 if __name__ == '__main__':

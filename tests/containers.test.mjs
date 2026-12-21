@@ -12,7 +12,7 @@ const b = { name: 'Home', color: 'Dusk', id: crypto.randomUUID() };
 test('distinct local UUIDs, visible names and bounded colours', () => {
   assert.deepEqual(validateContainers([a, b]), [a, b]);
   for (const patch of [{ id: a.id }, { id: 'default' }, { color: 'red' }, { name: 'ｗＯＲｋ' },
-    { name: 'WORK' }, { name: 'Regular tabs' }, { name: '\u202eHome' }, { name: 'x'.repeat(25) }]) {
+    { name: 'WORK' }, { name: 'Work\u034f' }, { name: '\u2800' }, { color: ['Mint'] }, { name: 'Regular tabs' }, { name: '\u202eHome' }, { name: 'x'.repeat(25) }]) {
     assert.throws(() => validateContainers([a, { ...b, ...patch }]));
   }
 });
@@ -74,7 +74,7 @@ test('sidebar offers explicit choices and rechecks the active native identity', 
   const id = await page.inputValue('#container-destination');
   assert.match(id, /^[a-f0-9-]{36}$/);
   await blank.click();
-  assert.deepEqual(await page.evaluate(() => state.calls), [[id, 'blank', 9, 'D1', 'https://example.test/account']]);
+  assert.deepEqual(await page.evaluate(() => state.calls), [[id, 'blank', 9, 'D1', '']]);
   await page.evaluate(id => {
     state.tab.containerId = id;
     state.events.active({ windowId: 4 });
@@ -101,6 +101,28 @@ test('sidebar offers explicit choices and rechecks the active native identity', 
   });
   await page.getByText('Unlisted container', { exact: true }).waitFor();
   assert.ok(!await dialog.isVisible());
+  await page.evaluate(() => {
+    state.tab.url = 'https://example.test/p?code=synthetic#secret';
+    state.events.replace();
+  });
+  await launcher.click();
+  await page.selectOption('#container-destination', id);
+  const consent = page.getByRole('checkbox', { name: /include the query/i });
+  assert.ok(await blank.isEnabled());
+  assert.ok(await move.isDisabled());
+  assert.ok(await page.locator('[data-action=copy]').isDisabled());
+  assert.ok(!await dialog.evaluate(d => d.innerText.includes('synthetic')));
+  await consent.check();
+  assert.ok(await move.isEnabled());
+  await page.selectOption('#container-destination', '');
+  assert.ok(!await consent.isChecked());
+  await consent.check();
+  await page.locator('[data-action=copy]').click();
+  assert.deepEqual(await page.evaluate(() => state.calls.at(-1)),
+    ['', 'copyWithDetails', 9, 'D1', 'https://example.test/p?code=synthetic#secret']);
+  await page.keyboard.press('Escape');
+  await launcher.click();
+  assert.ok(!await consent.isChecked());
   await page.evaluate(() => {
     state.tab.url = '';
     state.events.replace();
