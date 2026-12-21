@@ -1,5 +1,5 @@
 import { el, setRadioValue, wireRadioGroup } from './settings-controls.js';
-import { PERSONALITIES, applyGlassMaterial, applyPersonalityLook, glassSupport, readExperiments, watchExperiments, wireClearChats, writeExperiments } from './experiments.js';
+import { CHAT_INDEX_KEY, PERSONALITIES, applyGlassMaterial, applyPersonalityLook, glassSupport, readExperiments, watchExperiments, wireClearChats, writeExperiments } from './experiments.js';
 import { HAS_NATIVE_HELPER } from './platform.js';
 
 const LOOK_MESSAGES = {
@@ -152,6 +152,10 @@ export async function mountExperimentSettings({ container, api, appearanceReady,
   personalityGroup.append(personalityRow, personalityNote, lookStatus, clearChatsRow(api));
   assistantSection.append(personalityGroup, assistantError);
   if (assistant) place('assistant-style-settings', assistantSection);
+  else if (HAS_NATIVE_HELPER && !api.extension?.inIncognitoContext) {
+    const saved = await api.storage.local.get(CHAT_INDEX_KEY).catch(() => ({}));
+    if (saved[CHAT_INDEX_KEY]?.chats?.length) doc.getElementById('assistant-install')?.append(clearChatsRow(api));
+  }
 
   for (const [host, nodes] of placed) host.replaceChildren(...nodes);
   if (!placed.has(container)) container.replaceChildren();

@@ -85,6 +85,8 @@ class ReleaseVersionTests(unittest.TestCase):
     def test_full_package_keeps_release_version_separate_from_node_version(self):
         feature = self.root / 'features/ai'
         (feature / 'host').mkdir()
+        for module in packaging.assistant.MODULES:
+            (feature / 'host' / module).write_text('export {};')
         (feature / 'host/launch.sh').write_text('#!/bin/sh\n')
         (feature / 'integration').mkdir()
         (feature / 'integration/native-host-manifest.json').write_text('{}')

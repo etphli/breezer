@@ -64,6 +64,10 @@ def check_overlay(tree, originals):
     toolbar = (tree / workspace.sidebar_frame.TOOLBAR).read_text()
     require(toolbar.count("IDC_TOGGLE_BREEZER_AI") == 1 and
             toolbar.index("IDC_TOGGLE_BREEZER_AI") < toolbar.index("extensions_container_ = AddChildView") and
+            "assistant->Observe(browser_->GetProfile())" in toolbar and
+            "observation_.Observe(service)" in toolbar and
+            "SetVisible(options.enabled.value_or(false)" in toolbar and
+            'options.path == "panel.html"' in toolbar and
             "assistant->GetViewAccessibility().SetName(label)" in toolbar,
             "The named assistant action must precede Extensions in the toolbar")
     window_features = (tree / workspace.WINDOW_FEATURES).read_text()

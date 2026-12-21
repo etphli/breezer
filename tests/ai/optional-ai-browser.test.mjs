@@ -63,6 +63,25 @@ test('setup offers an offline installation, cancellation, integrity failure and 
   assert.deepEqual(errors, []);
 });
 
+test('Continue without AI finishes the regular tour without installing or saving a name', { skip }, async () => {
+  const { page, errors } = await open('welcome', {
+    'breezer.setup.v1': { step: 'assistant' }, 'breezer.releaseNotesSeen': '1.4.0',
+  });
+  await page.getByRole('button', { name: 'Continue without AI' }).click();
+  await page.locator('#wl-organato-later').click();
+  for (let i = 0; i < 3; i++) {
+    assert.doesNotMatch(await page.locator('#wl-h-tour').innerText(), /AI|assistant/i);
+    await page.locator('#wl-next').click();
+  }
+  await page.locator('#wl-h-done').waitFor();
+  assert.doesNotMatch(await page.locator('#wl-summary').innerText(), /Breezer AI/);
+  await page.locator('#wl-next').click();
+  await page.waitForFunction(() => fx.local['breezer.setup.v1']?.completed);
+  assert.deepEqual(await page.evaluate(key => [fx.packages, fx.local[key], fx.local.breezerProfile], key),
+    [undefined, undefined, undefined]);
+  assert.deepEqual(errors, []);
+});
+
 test('skip leaves no assistant, Settings installs later and restores model controls', { skip }, async () => {
   const { page, errors } = await open('welcome');
   await page.locator('#wl-start').click();
@@ -77,6 +96,19 @@ test('skip leaves no assistant, Settings installs later and restores model contr
   await page.locator('#default-ai-model').waitFor();
   await page.waitForFunction(() => fx.calls.some(call => call[2]?.type === 'init'));
   assert.equal(await page.evaluate(key => fx.local[key].payload, key), component().payload);
+  assert.deepEqual(errors, []);
+});
+
+test('Assistant settings can clear chats without a working component', { skip }, async () => {
+  const { page, errors } = await open('settings/assistant', {
+    [key]: { sha256: 'old' }, breezerChats: { version: 1, chats: [{ title: 'previous' }] },
+  });
+  await page.locator('#assistant-install button.primary').waitFor();
+  const clear = page.locator('#clear-saved-chats');
+  await clear.click();
+  await clear.click();
+  await page.waitForFunction(() => !fx.local.breezerChats.chats.length);
+  assert.equal(await page.evaluate(() => fx.packages), undefined);
   assert.deepEqual(errors, []);
 });
 

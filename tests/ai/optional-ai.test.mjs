@@ -22,6 +22,8 @@ function profile(saved = {}) {
   const { api, calls } = fakeChrome();
   api.storage.local = {
     onChanged: event(),
+    getKeys: async () => Object.keys(saved),
+    remove: async keys => { for (const key of [keys].flat()) delete saved[key]; },
     get: async keys => Object.fromEntries([keys].flat().map(key => [key, saved[key]])),
     set: async updates => {
       Object.assign(saved, updates);
@@ -89,6 +91,49 @@ test('private, cancelled and failed writes leave no install', async () => {
   api.storage.local.set = async () => { throw Error('quota'); };
   await assert.rejects(installAssistant(api), /quota/);
   assert.deepEqual(saved, {});
+});
+
+for (const gesture of ['action', 'shortcut']) test(`cold worker keeps the first ${gesture} gesture`, async () => {
+  const { api, calls } = profile();
+  await installAssistant(api);
+  installBackground(api);
+  const tab = { id: 7, windowId: 3, url: 'https://example.test/page', incognito: false };
+  if (gesture === 'action') api.action.onClicked.emit(tab);
+  else api.commands.onCommand.emit('toggle-breezer-ai', tab);
+  assert.deepEqual(calls.filter(([name]) => name === 'open'), [['open', { windowId: 3 }]]);
+  const enabled = await new Promise(resolve => api.runtime.onMessage.emit({ type: 'assistant-ready' }, { id: api.runtime.id }, resolve));
+  assert.equal(enabled, true);
+  assert.equal(calls.filter(([name]) => name === 'open').length, 1);
+});
+
+test('timed out migration cannot commit a late reply', async t => {
+  const timeout = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', () => timeout.signal);
+  const { api, saved } = profile({ breezerModel: 'codex' });
+  let reply;
+  api.runtime.sendNativeMessage = () => new Promise(resolve => { reply = resolve; });
+  const pending = assistantState(api, { migrate: true });
+  await tick();
+  timeout.abort();
+  assert.equal(await pending, null);
+  reply(bundle);
+  await tick();
+  assert.equal(saved[COMPONENT_KEY], undefined);
+});
+
+test('expired chats are pruned even when verification fails', async () => {
+  const id = '12345678-0000-0000-0000-000000000000';
+  const { api, saved } = profile({
+    [COMPONENT_KEY]: { sha256: 'old' },
+    breezerChats: { version: 1, chats: [{ id, title: 'old', lastActivity: 1, bytes: 123 }] },
+    ['breezerChat.' + id]: { messages: [] },
+  });
+  api.runtime.sendNativeMessage = async () => ({ type: 'error' });
+  installBackground(api);
+  await tick();
+  assert.equal(saved['breezerChat.' + id], undefined);
+  assert.deepEqual(saved.breezerChats.chats, []);
+  assert.equal(saved[COMPONENT_KEY].sha256, 'old');
 });
 
 async function request(...frames) {

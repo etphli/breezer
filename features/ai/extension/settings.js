@@ -15,7 +15,7 @@ import { mountOnboarding } from './settings-onboarding.js';
 import { mountTabCost } from './tab-cost.js';
 import { mountSettingsNav } from './settings-nav.js';
 import { mountBrowserControls } from './browser-settings.js';
-import { readyAssistant, mountInstaller } from './assistant-component.js';
+import { assistantState, readyAssistant, mountInstaller } from './assistant-component.js';
 import { mountSearchSettings } from './assistant-search.js';
 import { HAS_APP_UPDATER, HAS_NATIVE_HELPER, NATIVE_HOST, PLATFORM } from './platform.js';
 import { MODEL_KEY, rememberModel, connectedModel, modelProviders, preferredModel, providerLabel, selectModel } from './model-catalog.js';
@@ -335,7 +335,8 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
   $('settings').hidden = false;
   document.title = 'Settings';
   const appearanceReady = loadAppearance();
-  const assistant = await readyAssistant(api);
+  // Core settings must not wait for a native package repair or migration.
+  const assistant = await assistantState(api) && await readyAssistant(api);
   const featuresReady = mountFeatures(api, appearanceReady, assistant);
   void mountUsageSettings({ api, container: $('usage-settings') });
   groupSection($('usage-settings'));

@@ -194,7 +194,9 @@ def check(tree, grit_directory=None, offline=False):
     assert launcher.index(f'host_name == "{ai.HOST}"') < launcher.index('if (allow_user_level_hosts)')
     command = (tree / 'chrome/browser/ui/browser_command_controller.cc').read_text()
     assert 'side_panel' not in manifest
-    assert command.index('service->GetOptions(*extension, std::nullopt).enabled.value_or(false)') < command.index('granter->GrantIfRequested(extension)')
+    assert 'service->GetOptions(*extension, std::nullopt)' in command
+    assert '!options.enabled.value_or(false) || options.path != "panel.html"' in command
+    assert command.index('extension && contents && IsCommandEnabled(id)') < command.index('granter->GrantIfRequested(extension)')
     assert 'side_panel->Toggle(' in command
     if grit_directory:
         check_resources(tree, grit_directory, offline)

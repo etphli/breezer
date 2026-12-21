@@ -2,7 +2,6 @@
 import base64
 import hashlib
 import json
-from pathlib import Path
 import zlib
 
 MODULES = ('claude.mjs', 'cli.mjs', 'codex.mjs', 'context-controller.mjs',
@@ -34,8 +33,12 @@ def pack(host):
 
 def unpack(path):
     archive = json.loads(path.read_text(encoding='ascii'))
-    data = zlib.decompress(base64.b64decode(archive['data'], validate=True))
-    if metadata(data) != {key: archive[key] for key in ('sha256', 'bytes')}:
+    try:
+        decoder = zlib.decompressobj()
+        data = decoder.decompress(base64.b64decode(archive['data'], validate=True), 256 * 1024)
+    except (zlib.error, KeyError, TypeError) as error:
+        raise ValueError('Invalid assistant archive') from error
+    if not decoder.eof or decoder.unused_data or metadata(data) != {key: archive.get(key) for key in ('sha256', 'bytes')}:
         raise ValueError('Assistant package does not match its checksum')
     modules = json.loads(data)
     if tuple(modules) != MODULES:

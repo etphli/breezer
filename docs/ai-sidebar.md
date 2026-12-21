@@ -1,6 +1,10 @@
 # Breezer AI sidebar
 
-The first Breezer feature is a contextual assistant in Chromium's native side panel. Press **Command K** on a web page to open or close it. The page chip above the composer shows the current tab. With that chip enabled, sending a message includes the page's text, visible interactive elements, and a screenshot.
+On macOS and Windows, choose **Install Breezer AI** during setup or later in **Settings → Assistant**. **Continue without AI** and **Skip setup** leave a new profile with regular web search, shortcuts and the Organato dashboard. You can install offline. Breezer does not fetch models, provider tools or credentials.
+
+[Setup choice](evidence/optional-ai/optional-ai.png) · [Settings](evidence/optional-ai/optional-ai-settings.png) · [Search without AI](evidence/optional-ai/optional-ai-search.png)
+
+Once installed, press **Command K** on macOS or **Ctrl+Shift+K** on Windows to open or close the native side panel on a web page. The page chip above the composer shows the current tab. With that chip enabled, sending a message includes the page's text, visible interactive elements, and a screenshot.
 
 Choose the model at the bottom of the composer. Its menu lists models returned by the installed, signed-in Codex and Claude CLIs. GPT-6.1 Sol is the default when Codex reports it. Claude uses its own catalog and authentication. Missing CLIs, signed-out accounts, and unavailable models are shown explicitly. Use Refresh after installing or signing in from Terminal.
 
@@ -8,13 +12,23 @@ Expand **Model options** inside the model menu to choose the selected model's re
 
 Codex also has a Standard / Fast menu. Standard is the initial setting. Fast uses more of your Codex allowance and is enabled only when the model advertises a Fast service tier and the installed CLI passes a local request check. Account eligibility and capacity are checked by Codex when you send; a failed Fast request offers Standard as the retry option. Claude has no speed menu. Model, reasoning, and speed controls are locked during a reply.
 
-The profile button edits your name and personal context. These are saved in this browser and included with messages to the chosen provider. Full-page chats, including every New Tab question, are saved in this browser for seven days after their last message, so they reopen after their tab closes or Breezer restarts. Sidebar chats are kept for the window's session, and are saved the same way while **Recent conversations** is on. Chats are never synced, and private windows save nothing. **Clear** beside Recent chats, or **Settings → Experiments → Saved chats**, erases saved chats and starts open ones over. Saved chats share a 5 MB limit: large files and images are dropped before text, and the oldest chats are removed first.
+The profile button edits your name and personal context. These are saved in this browser and included with messages to the chosen provider. Full-page chats, including every New Tab question, are saved in this browser for seven days after their last message, so they reopen after their tab closes or Breezer restarts. Sidebar chats are kept for the window's session, and are saved the same way while **Recent conversations** is on. Chats are never synced, and private windows save nothing. **Clear** beside Recent chats, or **Settings → Assistant → Saved chats**, erases saved chats and starts open ones over. Saved chats share a 5 MB limit: large files and images are dropped before text, and the oldest chats are removed first.
 
 Submitted read-only replies keep running if you close the sidebar or switch tabs or windows. Reopen the sidebar in the original window to see the reply or press **Stop** while it is still running. Page questions use the original page. Browser control stops when you close the sidebar or move away from the controlled tab or window.
 
 Hover or tab to a sent prompt and use its copy icon to reuse the text. Markdown tables in responses keep their rows and columns. Scroll inside a table when it is wider than the sidebar.
 
 Enter sends and Shift+Enter adds a line. The hint beside the page chip says what the next message shares: the page and a screenshot, the page with browser control, nothing, or that the current tab is not a web page. When no model is connected or the tab has no web page, the empty conversation says so and offers the next step. A reply that fails, or is stopped before any text arrives, shows the reason in place with **Edit and resend**. That button only puts the original message back in the composer; it never sends by itself, and browser control stays off until you turn it on again.
+
+## Installation and setup integration
+
+Keep the existing `assistant` step in `workspace.html#/welcome`. A future setup layout can reuse `mountInstaller` from `assistant-component.js` with a size label marked `data-package-size`, an install button and a live status element. Disable navigation during a pending install, offer cancellation until the storage write starts and wait for the success callback before showing assistant tips. Skipping needs no helper call. Read `assistantState` for visibility and use `readyAssistant` before opening a panel connection. Link to `workspace.html#/settings/assistant` for later installation or repair.
+
+The worker stores the verified package in one profile-local write under `breezer.assistant.component.v1`. A null record keeps the profile off even when an old preference remains. Only profiles without a record can migrate from assistant-specific history or preferences. Setup completion and release notes never qualify. Upgrades replace an installed payload from the matching application bundle. Failed verification leaves the old record intact for rollback. Chat expiry and clearing remain available during repair.
+
+Desktop preparation pins the UTF-8 byte count and SHA-256 of eight first-party modules in the extension. Packaging replaces the loose files with a compressed archive inside the trusted application. The native host compares the installed bytes with that archive before loading application-owned code in memory. The unpackaged development tree uses loose sources. The shared Node runtime still serves Organato and the macOS updater.
+
+The staged macOS host scripts and extension resources measured 3,950,800 bytes including the 29,042-byte archive, down from 3,983,643 at `93ddf5e33`. This excludes compiled code and installer compression. The package is 79,010 bytes unpacked. Chromium reported 80,918 bytes of local extension storage for an installed record and 34 bytes when off. The shared arm64 Node executable measured 122,545,856 bytes in both configurations. No provider CLI or model ships in either.
 
 ## File review
 

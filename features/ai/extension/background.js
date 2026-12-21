@@ -103,7 +103,7 @@ import { installWorkspaceSync } from './workspace-sync.js';
 import { installUsage } from './usage.js';
 import { installAgentControl } from './agent-control.js';
 import { BrowserTools, CONTROL_DISABLED, CONTROL_ENABLED_KEY, isWebURL } from './browser-tools.js';
-import { applyPersonality, CHAT_ID_PREFIX, FULL_CHAT_PATH, FULL_CHAT_PREFIX, installNativeAddressExperiments, installSavedChats, PENDING_REPLY_PREFIX, readExperiments, saveChatTurn, validChatId } from './experiments.js';
+import { applyPersonality, CHAT_INDEX_KEY, CHAT_ID_PREFIX, FULL_CHAT_PATH, FULL_CHAT_PREFIX, installNativeAddressExperiments, installSavedChats, PENDING_REPLY_PREFIX, readExperiments, saveChatTurn, validChatId } from './experiments.js';
 import { readBrowserStats } from './browser-stats.js';
 import { themeReferenceImages } from './theme-references.js';
 import { installContextBackground } from './context-background.js';
@@ -602,23 +602,47 @@ export function installBackground(api) {
     installCommands(api);
     return;
   }
-  let active;
+  let active, retainingChats = false;
+  const retainChats = () => {
+    if (retainingChats) return;
+    retainingChats = true;
+    installSavedChats(api, () => active?.chatsCleared());
+  };
+  // Expiry must continue even if an upgrade fails verification.
+  if (ASSISTANT_BUILD && !api.extension?.inIncognitoContext) {
+    void api.storage.local.get(CHAT_INDEX_KEY).then(saved => {
+      if (saved[CHAT_INDEX_KEY]) retainChats();
+    }).catch(() => {});
+  }
   const enable = assistant => {
     if (!assistant || active) return;
     active = installAssistantBackground(api, assistant, dashboardCache);
+    retainChats();
     void api.sidePanel.setOptions?.({ path: 'panel.html', enabled: true }).catch(() => {});
     void api.action.enable?.().catch(() => {});
     void api.action.setTitle?.({ title: 'Ask Breezer' }).catch(() => {});
   };
-  installCommands(api, tab => active?.toggle(tab));
-  api.action.onClicked.addListener(tab => active?.toggle(tab));
+  let checking = Boolean(ASSISTANT_BUILD);
+  const toggle = tab => {
+    if (active) return active.toggle(tab);
+    if (!checking || !tab?.id || tab.incognito || api.extension?.inIncognitoContext) return;
+    // Keep the user gesture on worker wake. Only a previously registered
+    // panel can open, and its entry point waits for verification too.
+    void api.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
+    void ready.then(() => active?.authorize(tab));
+  };
+  installCommands(api, toggle);
+  api.action.onClicked.addListener(toggle);
   if (!ASSISTANT_BUILD) {
     if (!api.extension?.inIncognitoContext) enable({ source: true });
     return active;
   }
   // Register synchronously so a cold worker can finish checking the payload
   // before a restored panel or Settings opens its port.
-  const ready = assistantState(api, { migrate: true }).then(enable);
+  const ready = assistantState(api, { migrate: true }).then(state => {
+    checking = false;
+    enable(state);
+  });
   api.runtime.onMessage.addListener((message, sender, respond) => {
     if (message?.type !== 'assistant-ready' || sender.id !== api.runtime.id || sender.tab?.incognito) return;
     void ready.then(async () => {
@@ -720,7 +744,7 @@ function installAssistantBackground(api, assistant, dashboardCache) {
     const run = controlRun();
     if (run?.session?.id === id) void cancel(run, reason || 'Browser control stopped.', 'browser-control');
   });
-  installSavedChats(api, () => {
+  const chatsCleared = () => {
     // Pages showing a chat start over themselves. Replies no page is reading stop here.
     for (const run of [...runs.values()]) {
       if (run.reader || run.control) continue;
@@ -728,7 +752,7 @@ function installAssistantBackground(api, assistant, dashboardCache) {
       void cancel(run);
       void writeReply(key, storageKey => api.storage.session.remove(storageKey));
     }
-  });
+  };
   const contextMemory = installContextBackground(api, {
     assistant,
     isPermitted(tab) {
@@ -1214,10 +1238,13 @@ function installAssistantBackground(api, assistant, dashboardCache) {
       if (run?.panel !== panel) releaseNative(panel);
     });
   });
-  const toggle = tab => {
-    if (!tab?.id || tab.incognito) return;
+  const authorize = tab => {
     tools.authorize(tab);
     void contextMemory.observeGranted(tab);
+  };
+  const toggle = tab => {
+    if (!tab?.id || tab.incognito) return;
+    authorize(tab);
     const panel = [...panels].find(item => !item.fullChat && item.windowId === tab.windowId && !item.closed && item.visible);
     if (panel && api.sidePanel.close) {
       const run = runFor(panel);
@@ -1307,7 +1334,7 @@ function installAssistantBackground(api, assistant, dashboardCache) {
     if (run?.session?.tab.id === source.tabId) void cancel(run, 'Browser control stopped because the debugger detached.');
   });
   api.debugger.onEvent.addListener((source, method, params) => tools.debuggerEvent(source, method, params));
-  return { tools, panels, toggle, cancel: () => Promise.all([...runs.values()].map(run => cancel(run))) };
+  return { tools, panels, toggle, authorize, chatsCleared, cancel: () => Promise.all([...runs.values()].map(run => cancel(run))) };
 }
 
 if (typeof chrome !== 'undefined' && chrome.runtime?.onConnect) installBackground(chrome);

@@ -173,6 +173,25 @@ def apply_assistant_command(tree, platform):
       '#include "extensions/browser/extension_registry.h"',
       '#include "extensions/browser/extension_registry.h"\n#include "chrome/browser/extensions/api/side_panel/side_panel_service.h"\n#include "extensions/browser/permissions/active_tab_permission_granter.h"')
     r('chrome/browser/ui/browser_command_controller.cc',
+      'bool BrowserCommandController::IsCommandEnabled(int id) const {',
+      f'''bool BrowserCommandController::IsCommandEnabled(int id) const {{
+  if (id == IDC_TOGGLE_BREEZER_AI) {{
+    auto* profile = browser_->GetProfile();
+    if (profile->IsOffTheRecord() || profile->IsGuestSession()) {{
+      return false;
+    }}
+    const auto* extension = ExtensionRegistry::Get(profile)
+                                ->enabled_extensions().GetByID("{EXTENSION_ID}");
+    auto* service = extensions::SidePanelService::Get(profile);
+    if (!extension || !service) {{
+      return false;
+    }}
+    const auto options = service->GetOptions(*extension, std::nullopt);
+    if (!options.enabled.value_or(false) || options.path != "panel.html") {{
+      return false;
+    }}
+  }}''')
+    r('chrome/browser/ui/browser_command_controller.cc',
       '    case IDC_FOCUS_SEARCH:', f'''    case IDC_TOGGLE_BREEZER_AI: {{
       if (profile()->IsOffTheRecord()) {{
         break;
@@ -181,9 +200,7 @@ def apply_assistant_command(tree, platform):
                                   ->enabled_extensions().GetByID(
                                       "{EXTENSION_ID}");
       auto* contents = browser_->tab_strip_model()->GetActiveWebContents();
-      auto* service = extensions::SidePanelService::Get(profile());
-      if (extension && contents && service &&
-          service->GetOptions(*extension, std::nullopt).enabled.value_or(false)) {{
+      if (extension && contents && IsCommandEnabled(id)) {{
         if (auto* granter = extensions::ActiveTabPermissionGranter::FromWebContents(contents)) {{
           granter->GrantIfRequested(extension);
         }}

@@ -19,10 +19,15 @@ async function verified(payload) {
 // leaves the last working payload in place for a rolled-back browser.
 export async function installAssistant(api, signal, committing = () => {}) {
   if (!supported(api) || !ASSISTANT_BUILD) throw new Error('Open Assistant settings in a regular Breezer window.');
-  signal?.throwIfAborted();
-  const reply = await api.runtime.sendNativeMessage(NATIVE_HOST, { type: 'assistant-package' });
+  const timeout = AbortSignal.timeout(15000);
+  const stop = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  stop.throwIfAborted();
+  const reply = await Promise.race([
+    api.runtime.sendNativeMessage(NATIVE_HOST, { type: 'assistant-package' }),
+    new Promise((_, reject) => stop.addEventListener('abort', () => reject(stop.reason), { once: true })),
+  ]);
   if (reply?.type !== 'assistant-package' || !await verified(reply.payload)) throw new Error(invalid);
-  signal?.throwIfAborted();
+  stop.throwIfAborted();
   committing();
   const record = { sha256: ASSISTANT_BUILD.sha256, payload: reply.payload };
   await api.storage.local.set({ [COMPONENT_KEY]: record });
@@ -82,9 +87,6 @@ export function mountInstaller(api, container, installed, busy = () => {}) {
     button.textContent = 'Cancel installation';
     busy(true);
     status.textContent = 'Verifying the package…';
-    const timer = setTimeout(() => {
-      if (pending === operation && !button.disabled) { cancel(); status.textContent = 'The local helper didn’t respond. Try again.'; }
-    }, 15000);
     try {
       await installAssistant(api, operation.signal, () => { button.disabled = true; });
     } catch (error) {
@@ -93,9 +95,10 @@ export function mountInstaller(api, container, installed, busy = () => {}) {
       busy(false);
       button.disabled = false;
       button.textContent = 'Try again';
-      status.textContent = error.message === invalid ? invalid : 'Couldn’t install Breezer AI. Check free space and try again.';
+      status.textContent = error.name === 'TimeoutError' ? 'The local helper didn’t respond. Try again.'
+        : error.message === invalid ? invalid : 'Couldn’t install Breezer AI. Check free space and try again.';
       return;
-    } finally { clearTimeout(timer); }
+    }
     pending = null;
     busy(false);
     button.hidden = true;
