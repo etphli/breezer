@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { WorkspaceSync, SYNC_LOCAL_KEY, installWorkspaceSync } from '../../features/ai/extension/workspace-sync.js';
-import { defaultStore, normalizeStore, DEFAULT_APPEARANCE, STORE_KEY, APPEARANCE_REV_KEY, addSpace, addEntry, removeSpace, renameSpace } from '../../features/ai/extension/workspace-store.js';
+import { WorkspaceStore, defaultStore, normalizeStore, DEFAULT_APPEARANCE, STORE_KEY, APPEARANCE_REV_KEY, addSpace, addEntry, removeSpace, renameSpace } from '../../features/ai/extension/workspace-store.js';
 import { emptySyncModel, projectWorkspace, recordWorkspaceChanges, mergeSyncModels, serializeSyncModel } from '../../features/ai/extension/workspace-sync-model.js';
 
 const root = new URL('../../', import.meta.url);
@@ -131,6 +131,9 @@ test('a policy-blocked appearance change does not wake the worker in a loop', as
       onSyncStateChanged: { addListener() {}, removeListener() {} },
     },
   };
+  // The backup digest runs on a real worker. Finish it before advancing
+  // the mock clock so the observation window covers the sync cycles.
+  await WorkspaceStore.recovery.backup(api.storage.local, saved[STORE_KEY]);
   const handle = installWorkspaceSync(api);
   t.after(() => handle.dispose());
   // Drain async storage and native callbacks between timer ticks so that a
