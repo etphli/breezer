@@ -29,12 +29,12 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
   // relative order only; on a tie the more recently recorded entry was
   // inserted there last and therefore comes first. Pending moves are then
   // replayed in the order they were issued.
-  function afterSiblings(source, child) {
-    const seen = [...state.tabs.values()];
+  function afterSiblings(source, child, live = null) {
+    const seen = live || [...state.tabs.values()];
     const order = new Map(seen.map((tab, i) => [tab.id, i]));
     const others = seen.filter(tab => tab.windowId === source.windowId && tab.id !== child.id)
       .sort((a, b) => a.index - b.index || order.get(b.id) - order.get(a.id));
-    for (const [id, plan] of planned) {
+    for (const [id, plan] of live ? [] : planned) {
       if (!state.tabs.has(id) || plan.until < now()) { planned.delete(id); continue; }
       const at = others.findIndex(tab => tab.id === id);
       if (at >= 0) others.splice(Math.min(plan.index, others.length - 1), 0, ...others.splice(at, 1));
@@ -48,13 +48,16 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
       index = others.findIndex(tab => tab.id === source.id) + 1;
       if (!index) return after(source);
     }
-    while (index < others.length && origins.get(others[index].id) === source.id) index++;
+    while (index < others.length && origins.get(others[index].id) === source.id) {
+      if (live && planned.get(others[index].id)?.settled === Infinity) break;
+      index++;
+    }
     return index;
   }
 
   async function place(tab, source) {
     if (!tab || !source || tab.id === source.id || tab.windowId !== source.windowId || tab.pinned) return;
-    const target = afterSiblings(source, tab);
+    let target = afterSiblings(source, tab);
     origins.set(tab.id, source.id);
     // Record the destination before any await so rapid siblings see it.
     const plan = { index: target, until: Infinity, settled: Infinity };
@@ -68,10 +71,22 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
         if (previous) {
           await previous;
           if (!state.tabs.has(tab.id) || !state.tabs.has(source.id)) return;
+          // A close, drag or group join can shift every index while queued.
+          // Only overlapping grouped creations need a fresh window snapshot.
+          const live = await tabs.query({ windowId: source.windowId });
+          const opener = live.find(item => item.id === source.id);
+          const child = live.find(item => item.id === tab.id);
+          if (!child || child.pinned || opener?.groupId !== group ||
+              (child.groupId !== tab.groupId && child.groupId !== group)) {
+            planned.delete(tab.id);
+            return;
+          }
+          tab = child;
+          target = plan.index = afterSiblings(opener, tab, live);
         }
         if (group >= 0 && group !== tab.groupId && tabs.group) {
           await tabs.group({ groupId: group, tabIds: [tab.id] });
-        } else if (!previous && tab.index === target) return;
+        } else if (tab.index === target) return;
         if (target !== undefined) await tabs.move(tab.id, { index: target });
       } catch {
         // A closed group, drag or detached tab can invalidate the destination.

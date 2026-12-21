@@ -220,6 +220,7 @@ test('an inherited sibling waits for an older group join before moving', async (
   const { state, today, tabs, placement } = fixture({ newTabPosition: 'below' });
   today[1].groupId = today[2].groupId = 8;
   const order = [1, 2, 3, 4, 5];
+  tabs.query = async () => order.map((id, index) => ({ ...state.tabs.get(id), index }));
   let release;
   tabs.group = () => new Promise(resolve => { release = resolve; });
   tabs.move = async (id, { index }) => {
@@ -237,4 +238,30 @@ test('an inherited sibling waits for an older group join before moving', async (
   release();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(order, [1, 2, 5, 6, 3, 4]);
+});
+
+test('a queued sibling follows the live opener after a leading tab closes', async () => {
+  const { state, today, tabs, placement } = fixture({ newTabPosition: 'below' });
+  today[1].groupId = today[2].groupId = 8;
+  let release;
+  const order = [1, 2, 3, 4, 5];
+  tabs.move = async (id, { index }) => {
+    order.splice(order.indexOf(id), 1);
+    order.splice(index, 0, id);
+    if (id === 5) await new Promise(resolve => { release = resolve; });
+  };
+  tabs.query = async () => order.map((id, index) => ({ ...state.tabs.get(id), index }));
+  const first = { id: 5, index: 4, windowId: 7, openerTabId: 2, groupId: 8 };
+  state.tabs.set(5, first);
+  placement.created(first);
+  order.splice(3, 0, 6);
+  const second = { ...first, id: 6, index: 3 };
+  state.tabs.set(6, second);
+  placement.created(second);
+  order.shift();
+  state.tabs = new Map((await tabs.query()).map(tab => [tab.id, tab]));
+  placement.refreshed(placement.snapshot());
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(order, [2, 5, 6, 3, 4]);
 });
