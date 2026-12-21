@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en" data-tone="mint">
+<head>
+  <meta charset="utf-8">
+  <title>Browser control request</title>
+  <link rel="stylesheet" href="workspace.css">
+  <link rel="stylesheet" href="settings.css">
+  <style>
+    body { overflow: auto; padding: 20px; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+    h1 { margin: 0; font-size: 21px; line-height: 26px; }
+    p { margin: 10px 0 16px; }
+    select { width: 100%; font: inherit; padding: 8px; }
+    dl.setting-group { display: grid; grid-template-columns: auto 1fr; margin: 0; font-size: 13px; }
+    dl.setting-group > * { margin: 0; padding: 8px 12px; }
+    dl.setting-group > :nth-child(2) { border: 0; }
+    dt, footer { color: var(--muted); }
+    dl.setting-group > dd { padding-left: 0; unicode-bidi: isolate; max-height: 96px; overflow: auto; }
+    footer { margin: 12px 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+    nav { display: flex; flex-wrap: wrap; gap: 8px; }
+    nav button:first-child { margin-right: auto; }
+    @media (max-width: 510px) { nav { flex-direction: column; } nav .button { width: 100%; height: 36px; } }
+  </style>
+  <script defer src="agent-consent.js"></script>
+</head>
+<body class="route-settings">
+  <main hidden>
+    <h1>Allow <bdi id="program"></bdi> to control Breezer?</h1>
+    <p>This program can read and control tabs it opens, including signed-in pages. Sharing an existing tab requires another approval.</p>
+    <dl class="setting-group"></dl>
+    <footer>
+      <div id="reason">Only signed programs can be allowed permanently.</div>
+      <div role="timer"></div>
+    </footer>
+    <nav aria-label="Browser control choices">
+      <button class="button primary" value="deny" disabled>Deny</button>
+      <button class="button" value="once" disabled>Allow once</button>
+      <button class="button" value="timed" disabled>Allow for 30 minutes</button>
+      <button class="button" value="always" hidden disabled>Always allow</button>
+    </nav>
+  </main>
+</body>
+</html>

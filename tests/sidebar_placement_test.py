@@ -21,14 +21,25 @@ class SidebarPlacementTest(unittest.TestCase):
         if not cache.is_dir():
             raise unittest.SkipTest('Requires the pinned offline workspace fixture')
         paths = (frame.REGION, frame.REGION_HEADER, frame.LAYOUT,
-                 workspace.VERTICAL_CONTROLLER, workspace.LAYOUT_CONTROLLER)
+                 workspace.VERTICAL_CONTROLLER, workspace.LAYOUT_CONTROLLER,
+                 frame.TOOLBAR, frame.BROWSER_VIEW)
         with tempfile.TemporaryDirectory() as directory, patch.object(fixture, 'CACHE', cache):
             tree = Path(directory)
             fixture.prepare(tree, offline=True, wanted_paths=paths)
-            cls.region, cls.header, cls.layout, cls.controller, cls.defaults = (
+            (cls.region, cls.header, cls.layout, cls.controller, cls.defaults,
+             cls.toolbar, cls.browser_view) = (
                 workspace.transform(path, (tree / path).read_bytes()).decode()
                 for path in paths
             )
+
+    def test_toolbar_button_keeps_sidebar_pinning_in_frameless_windows(self):
+        press = self.toolbar.split('void ToolbarView::VerticalTabsCollapseButtonPressed(', 1)[1].split('\n}', 1)[0]
+        self.assertIn('browser_view_->IsZenModeEnabledForLayout()', press)
+        self.assertIn('!browser_->GetProfile()->IsOffTheRecord()', press)
+        self.assertIn('browser_view_->ToggleZenModeSideChrome();', press)
+        toggle = self.browser_view.split('void BrowserView::ToggleZenModeSideChrome() {', 1)[1].split('\n}', 1)[0]
+        self.assertIn('prefs::kHeliumZenModeSidebarPinned, !was_pinned', toggle)
+        self.assertNotIn('prefs::kHeliumZenModeTopChromePinned', toggle)
 
     def test_alignment_is_a_live_profile_choice(self):
         self.assertIn('if (CanInitializePref(prefs, prefs::kHeliumVerticalRightAligned)) {\n'

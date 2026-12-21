@@ -1,8 +1,24 @@
 // Bind once from the sidebar with installFolderPreview({ sidebar, state, openEntry, openItemMenu }).
-// Load folder-preview.css after workspace.css. Use enabled() and toggle() in
-// the folder menu. show(folderElement) explicitly searches even with hover off.
+// Load folder-preview.css after workspace.css. Spread menu() into the folder
+// menu. show(folderElement) explicitly searches even with hover off.
 const preference = 'workspace.folderHover.v1';
+const delayPreference = 'workspace.folderHoverDelay.v1';
+export const previewDelays = [['Short', 250], ['Standard', 400], ['Long', 800]];
 const pageSize = 24;
+// A pointer that drifts within this radius still counts as resting.
+const jitter = 4;
+
+function read(key) {
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+function write(key, value) {
+  try { localStorage.setItem(key, value); return true; } catch { return false; }
+}
+
+// The plain tooltip shown when the rich preview will not appear.
+export function folderTooltip(name, count) {
+  return name + '\n' + count + (count === 1 ? ' tab' : ' tabs');
+}
 
 function describe({ entry, tab }) {
   const url = tab?.url || entry.url;
@@ -17,10 +33,12 @@ function describe({ entry, tab }) {
   return { title, domain, path, search: [title, entry.title, tab?.title, domain, path].join(' ').toLowerCase() };
 }
 
-export function installFolderPreview({ sidebar, state, openEntry, openItemMenu, dwell = 400 }) {
-  const enabled = () => localStorage.getItem(preference) !== 'off';
-  let timer, anchor, panel, input, observer, keys;
-  const cancel = () => clearTimeout(timer);
+export function installFolderPreview({ sidebar, state, openEntry, openItemMenu, dwell }) {
+  const enabled = () => read(preference) !== 'off';
+  // An explicit dwell overrides the saved choice.
+  const delay = () => dwell ?? (previewDelays.find(([, ms]) => String(ms) === read(delayPreference))?.[1] ?? 400);
+  let timer, anchor, panel, input, observer, keys, pending, rest;
+  const cancel = () => { clearTimeout(timer); pending = null; };
   function close() {
     cancel();
     keys?.abort();
@@ -33,7 +51,33 @@ export function installFolderPreview({ sidebar, state, openEntry, openItemMenu, 
   }
   function toggle() {
     close();
-    localStorage.setItem(preference, enabled() ? 'off' : 'on');
+    write(preference, enabled() ? 'off' : 'on');
+  }
+  function menu() {
+    const on = enabled(), current = delay();
+    return [
+      { label: on ? 'Disable folder previews' : 'Enable folder previews', run: toggle },
+      ...(on ? [{
+        label: 'Preview delay',
+        children: previewDelays.map(([label, ms]) => ({
+          label: label + ' (' + ms + ' ms)', checked: ms === current, run: () => { close(); write(delayPreference, String(ms)); },
+        })),
+      }] : []),
+    ];
+  }
+  // Wait until the pointer rests. Movement beyond the jitter radius restarts the delay.
+  function arm(node, x, y) {
+    clearTimeout(timer);
+    pending = node;
+    rest = { x, y };
+    timer = setTimeout(() => { pending = null; show(node, false); }, delay());
+  }
+  function label(row, node) {
+    const item = state.items.get(node.dataset.key);
+    const plain = item?.type === 'folder' && !(enabled() && current(node))
+      ? folderTooltip(item.folder.name, item.children.length) : '';
+    if (plain) row.title = plain;
+    else row.removeAttribute('title');
   }
   function leave() {
     cancel();
@@ -198,10 +242,17 @@ export function installFolderPreview({ sidebar, state, openEntry, openItemMenu, 
     const row = event.target.closest('.folder-row');
     if (!row || row.contains(event.relatedTarget) || event.buttons || event.pointerType === 'touch') return;
     const node = row.parentElement;
+    label(row, node);
     if (anchor === node) return cancel();
     if (panel && document.activeElement === input) return;
     close();
-    if (current(node) && enabled()) timer = setTimeout(() => show(node, false), dwell);
+    if (current(node) && enabled()) arm(node, event.clientX, event.clientY);
+  });
+  sidebar.addEventListener('pointermove', event => {
+    if (!pending || event.buttons) return;
+    const row = event.target.closest('.folder-row');
+    if (row?.parentElement !== pending) return;
+    if (Math.hypot(event.clientX - rest.x, event.clientY - rest.y) > jitter) arm(pending, event.clientX, event.clientY);
   });
   sidebar.addEventListener('pointerout', event => {
     const row = event.target.closest('.folder-row');
@@ -226,5 +277,5 @@ export function installFolderPreview({ sidebar, state, openEntry, openItemMenu, 
   }, true);
   window.addEventListener('blur', close);
   window.addEventListener('resize', close);
-  return { enabled, toggle, show, close };
+  return { enabled, toggle, menu, delay, show, close };
 }

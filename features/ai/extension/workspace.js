@@ -1,3 +1,5 @@
+import { slotOrder } from './numbered-slots.js';
+import { mediaTimeLabel, watchMutedSites, siteSoundEntries } from './workspace-media.js';
 import { localStorageChanges } from './storage-events.js';
 import { canOpenProfileChooser, canSwitchProfile, openProfileChooser, profileShortcutTarget, switchProfile } from './profile-chooser.js';
 import { cleanLink } from './link-actions.js';
@@ -139,13 +141,6 @@ export function applyAppearance(appearance) {
   else root.style.removeProperty('--custom-seed');
   root.dataset.sidebarMode = appearance.sidebarMode;
   root.style.setProperty('--sidebar-font-size', `${sidebarFontSize(appearance)}px`);
-  const collapse = $('collapse');
-  if (collapse) {
-    const label = appearance.alwaysShowSidebar ? 'Auto-hide sidebar' : 'Keep sidebar visible';
-    collapse.setAttribute('aria-label', label);
-    collapse.setAttribute('aria-pressed', String(appearance.alwaysShowSidebar));
-    collapse.title = appearance.alwaysShowSidebar ? 'Let the sidebar hide when you leave it' : 'Keep the sidebar open beside your page';
-  }
   const scheme = appearance.colorMode === 'system' ? (darkQuery.matches ? 'dark' : 'light') : appearance.colorMode;
   root.dataset.scheme = scheme;
   root.style.colorScheme = scheme;
@@ -974,7 +969,7 @@ let compactLabelsDirty = true;
 function updateRow(row, { title, tab, url, active, asleep, actionLabel, actionIcon, selected }) {
   const src = faviconFor(tab, url), page = urlOf(tab) || url;
   const presentation = [title, src, page, Boolean(asleep), tab?.status, Boolean(tab?.discarded),
-    Boolean(tab?.audible), Boolean(tab?.mutedInfo?.muted), actionLabel, actionIcon, state.renaming?.key === row.dataset.key, indicators?.revision];
+    Boolean(tab?.audible), Boolean(tab?.mutedInfo?.muted), actionLabel, actionIcon, state.renaming?.key === row.dataset.key, indicators?.revision, tab?.id, tab?.title, tab?.pictureInPicture];
   const previous = rowPresentation.get(row);
   row.classList.toggle('active', Boolean(active));
   if (row.getAttribute('aria-selected') !== String(Boolean(selected))) row.setAttribute('aria-selected', String(Boolean(selected)));
@@ -990,7 +985,7 @@ function updateRow(row, { title, tab, url, active, asleep, actionLabel, actionIc
   row.classList.toggle('loading', tab?.status === 'loading');
   row.classList.toggle('discarded', Boolean(tab?.discarded));
   row.title = title;
-  indicators?.row(row, page);
+  indicators?.row(row, page, tab);
   row.setAttribute('aria-label', [title, asleep || tab?.discarded ? 'asleep' : '', tab?.audible ? 'playing audio' : ''].filter(Boolean).join(', '));
   const audible = Boolean(tab && (tab.audible || tab.mutedInfo?.muted));
   sound.hidden = !audible;
@@ -1892,7 +1887,9 @@ async function readAudioJump() {
   if (latest[key] === tabId) await api.storage.session.remove(key);
 }
 
+let mutedSites;
 function bindTabAudio() {
+  watchMutedSites(api, sites => { mutedSites = sites; });
   const toggle = $('tab-audio-toggle');
   const panel = $('tab-audio');
   const list = $('tab-audio-list');
@@ -2019,6 +2016,7 @@ function bindTabAudio() {
 
   function paintTimelines(opening) {
     const now = performance.now();
+    let advancing = false;
     for (const [id, { scrub, elapsed }] of opening.timelines) {
       const media = opening.media.get(id);
       if (!media) continue;
@@ -2027,21 +2025,27 @@ function bindTabAudio() {
       const time = scrub.dataset.scrubbing
         ? scrub.valueAsNumber
         : Math.max(0, Math.min(media.duration, reducedMotion.matches ? Math.floor(measured) : measured));
-      if (!scrub.dataset.scrubbing) scrub.valueAsNumber = time;
+      if (!scrub.dataset.scrubbing) {
+        if (scrub.valueAsNumber !== time) scrub.valueAsNumber = time;
+        if (rate > 0 && time < media.duration) advancing = true;
+      }
       const progress = `${(time / media.duration * 100).toFixed(2)}%`;
       if (scrub.style.getPropertyValue('--media-progress') !== progress) {
         scrub.style.setProperty('--media-progress', progress);
       }
-      const label = formatMediaTime(time);
+      const active = Boolean(scrub.dataset.scrubbing || scrub.closest('li')?.matches(':hover, :focus-within'));
+      const { text: label } = mediaTimeLabel(time, media.duration, { active });
       if (elapsed.textContent !== label) elapsed.textContent = label;
-      const valueText = `${label} of ${formatMediaTime(media.duration)}`;
+      const valueText = `${formatMediaTime(time)} of ${formatMediaTime(media.duration)}`;
       if (scrub.getAttribute('aria-valuetext') !== valueText) scrub.setAttribute('aria-valuetext', valueText);
     }
-    if (!opening.frame && opening.timelines.size) {
-      opening.frame = requestAnimationFrame(() => {
+    // A 200px timeline doesn't need a frame callback on every display refresh.
+    // Paused tracks and reduced motion rely on media snapshots and input.
+    if (!opening.frame && advancing && !reducedMotion.matches) {
+      opening.frame = setTimeout(() => {
         opening.frame = 0;
         if (popup === opening) paintTimelines(opening);
-      });
+      }, 125);
     }
   }
 
@@ -2101,9 +2105,8 @@ function bindTabAudio() {
     const changed = JSON.stringify(snapshots.map(presented)) !== JSON.stringify([...opening.media].map(presented));
     opening.media = new Map(snapshots);
     for (const [id, media] of snapshots) requestArtwork(opening, id, media);
-    if (changed) {
-      drawList();
-    }
+    if (changed) drawList();
+    else paintTimelines(opening);
     opening.timer = setTimeout(() => void refreshMedia(opening), 1000);
   }
 
@@ -2125,7 +2128,7 @@ function bindTabAudio() {
   panel.addEventListener('beforetoggle', ({ newState }) => {
     if (newState !== 'open') {
       clearTimeout(popup?.timer);
-      if (popup?.frame) cancelAnimationFrame(popup.frame);
+      clearTimeout(popup?.frame);
       popup = null;
       return;
     }
@@ -2144,8 +2147,14 @@ function bindTabAudio() {
     if (changes[MEMBERS_KEY]) popup.members = normalizeMembers(changes[MEMBERS_KEY].newValue);
     if (changes[MEMBERS_KEY] || changes[STORE_KEY]) drawList();
   });
+  const updateTimeline = () => { if (popup) paintTimelines(popup); };
+  reducedMotion.addEventListener?.('change', updateTimeline);
+  for (const type of ['focusin', 'focusout', 'pointerover', 'pointerout']) list.addEventListener(type, updateTimeline);
   list.addEventListener('input', event => {
-    if (event.target.matches('.tab-audio-scrub')) event.target.dataset.scrubbing = 'true';
+    if (event.target.matches('.tab-audio-scrub')) {
+      event.target.dataset.scrubbing = 'true';
+      updateTimeline();
+    }
   });
   list.addEventListener('pointercancel', event => {
     if (event.target.matches('.tab-audio-scrub')) delete event.target.dataset.scrubbing;
@@ -2171,6 +2180,7 @@ function bindTabAudio() {
       showToast(errorText(error));
     } finally {
       delete scrub.dataset.scrubbing;
+      updateTimeline();
     }
   });
   list.addEventListener('click', async event => {
@@ -2202,9 +2212,10 @@ function bindTabAudio() {
 // Mute or Unmute for a live tab that is playing sound or muted, so the keyboard
 // reaches what the row's sound button does.
 function soundEntries(tab) {
-  if (!tab || !(tab.audible || tab.mutedInfo?.muted)) return [];
+  const siteEntries = siteSoundEntries(api, tab, mutedSites, error => showToast(errorText(error)));
+  if (!tab || !(tab.audible || tab.mutedInfo?.muted)) return siteEntries;
   const muted = Boolean(tab.mutedInfo?.muted);
-  return [{ label: muted ? 'Unmute tab' : 'Mute tab', icon: muted ? 'sound' : 'muted', run: () => toggleMuted(tab).catch((error) => showToast(errorText(error))) }];
+  return [{ label: muted ? 'Unmute tab' : 'Mute tab', icon: muted ? 'sound' : 'muted', run: () => toggleMuted(tab).catch((error) => showToast(errorText(error))) }, ...siteEntries];
 }
 
 let folderPreviews;
@@ -2266,7 +2277,7 @@ function openItemMenu(found, rect) {
       ...(!folder.open && folder.children.length ? [
         { label: 'Search folder', run: () => folderPreviews.show(found.node) },
       ] : []),
-      { label: folderPreviews.enabled() ? 'Disable folder previews' : 'Enable folder previews', run: folderPreviews.toggle },
+      ...folderPreviews.menu(),
       '-',
       ...spaceTargets((spaceId) => moveSaved(folder.id, { spaceId }).catch(() => {})),
       '-',
@@ -3081,7 +3092,7 @@ function bindSidebar() {
     if (!Number.isInteger(index) || index < 0 || index > 7) return;
     const model = buildSidebarModel({ store: state.store, records: state.records, tabs: [...state.tabs.values()], activeSpaceId: state.activeSpaceId });
     const slots = [...model.favorites, ...model.pinned.flatMap(node => node.kind === 'folder' ? node.children : [node])];
-    const item = slots[index];
+    const item = slots[Number(slotOrder()[index]) - 1];
     if (!item) return;
     event.preventDefault();
     void openEntry(item.entry, item.tab);
@@ -3279,17 +3290,6 @@ function bindSidebar() {
       void Promise.resolve(switchSpace(next.id)).then(() => $('spaces').querySelector('[aria-selected="true"]')?.focus());
     }
   });
-  if (typeof api.breezerPrivate?.setAppearance === 'function' && typeof api.breezerPrivate?.focusLocationBar !== 'function') {
-    $('collapse').hidden = false;
-    $('collapse').addEventListener('click', () => {
-      const alwaysShowSidebar = !state.appearance.alwaysShowSidebar;
-      void callBridge('setAppearance', { alwaysShowSidebar }).then(async (result) => {
-        state.appearance = normalizeAppearance(result);
-        applyAppearance(state.appearance);
-        await api.storage.local.set({ [APPEARANCE_REV_KEY]: Date.now() });
-      }).catch((error) => showToast(`Couldn’t change the sidebar. ${errorText(error)}`));
-    });
-  }
   document.addEventListener('keydown', (event) => {
     if (event.altKey && event.shiftKey && !event.metaKey && !event.ctrlKey && event.code === 'KeyN' &&
         !event.defaultPrevented && !event.isComposing && !event.repeat && !state.drag &&

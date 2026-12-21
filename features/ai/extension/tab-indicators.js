@@ -34,7 +34,10 @@ export function createTabIndicators(sidebar, render, showToast) {
   let watching = false;
   function setFloating(value) {
     floating = value || {};
-    if (prefs.media) render();
+    if (!prefs.media) return;
+    // Cached rows repaint only when the revision changes.
+    revision++;
+    render();
   }
   function watchPip() {
     if (watching || !session?.onChanged) return;
@@ -75,7 +78,7 @@ export function createTabIndicators(sidebar, render, showToast) {
   function toggle(field, on, off) {
     return { label: prefs[field] ? off : on, run: () => save({ [field]: !prefs[field] }) };
   }
-  function row(node, page) {
+  function decorate(node, page) {
     if (prefs.domains === true && node.children[1]?.textContent === node.title) {
       const tooltip = hoverTitle(node.title, page);
       if (tooltip !== node.title) node.title = tooltip;
@@ -84,28 +87,44 @@ export function createTabIndicators(sidebar, render, showToast) {
     if (origin && !hidden.has(origin)) node.dataset.local = '';
     else if (node.dataset.local !== undefined) delete node.dataset.local;
   }
+  function clearBadge(node) {
+    if (node.dataset.badge === undefined) return;
+    delete node.dataset.badge;
+    delete node.dataset.muted;
+    node.style.removeProperty('--tab-badge');
+    node.removeAttribute('aria-description');
+  }
+  // Sleeping tabs report stale titles and no media, so only live tabs get status.
+  function status(tab) {
+    const live = tab && !tab.discarded;
+    return {
+      count: live && prefs.unread && unreadCount(tab.title),
+      audio: live && prefs.media && (tab.mutedInfo?.muted ? 'muted' : tab.audible ? 'playing audio' : ''),
+      pip: live && prefs.media && Boolean(tab.pictureInPicture || floating[tab.id]),
+    };
+  }
+  function paint(node, parts, spoken) {
+    node.dataset.badge = parts.filter(Boolean).join(' ');
+    node.setAttribute('aria-description', spoken.filter(Boolean).join(', '));
+  }
+  const counter = count => count > 99 ? '99+' : String(count);
   return {
     get revision() { return revision; },
-    row,
+    // Rows already carry a mute button, so their badge adds only PiP and unread state.
+    row(node, page, tab) {
+      decorate(node, page);
+      const { count, pip } = status(tab);
+      if (!count && !pip) return clearBadge(node);
+      paint(node, [pip && '▣', count && counter(count)], [pip && 'picture-in-picture', count && count + ' unread']);
+      node.style.setProperty('--tab-badge', JSON.stringify(node.dataset.badge));
+    },
     tile(node, tab, page) {
-      row(node, page);
-      const live = tab && !tab.discarded;
-      const count = live && prefs.unread && unreadCount(tab.title);
-      const audio = live && prefs.media && (tab.mutedInfo?.muted ? 'muted' : tab.audible ? 'playing audio' : '');
-      const pip = live && prefs.media && (tab.pictureInPicture || floating[tab.id]);
-      if (!count && !audio && !pip) {
-        if (node.dataset.badge !== undefined) {
-          delete node.dataset.badge;
-          delete node.dataset.muted;
-          node.removeAttribute('aria-description');
-        }
-        return;
-      }
+      decorate(node, page);
+      const { count, audio, pip } = status(tab);
+      if (!count && !audio && !pip) return clearBadge(node);
       if (audio === 'muted') node.dataset.muted = '';
       else delete node.dataset.muted;
-      const badge = [audio && '♫', pip && '▣', count && (count > 99 ? '99+' : count)];
-      node.dataset.badge = badge.filter(Boolean).join(' ');
-      node.setAttribute('aria-description', [audio, pip && 'picture-in-picture', count && count + ' unread'].filter(Boolean).join(', '));
+      paint(node, [audio && '♫', pip && '▣', count && counter(count)], [audio, pip && 'picture-in-picture', count && count + ' unread']);
     },
     get reloadHome() { return prefs.reloadHome === true; },
     menu: () => [

@@ -10,6 +10,7 @@ const suites = {
     'panel-browser.mjs', 'research-browser.mjs', 'reply-widgets-browser.test.mjs',
   ]),
   'assistant-chat': under('tests/ai', [
+    'agent-reader-browser.test.mjs',
     'browser-page.mjs', 'docs-editor-browser.mjs', 'chat-archive-browser.test.mjs', 'clipboard-image-browser.test.mjs',
   ]),
   workspace: under('tests/ai', [
@@ -25,7 +26,8 @@ const suites = {
   ])],
   // These fixtures load unpacked extensions and require the full Chromium binary.
   'desktop-extensions': under('tests/ai', [
-    'command-bar-permissions-browser.test.mjs', 'filter-lists-native.test.mjs', 'link-actions-browser.test.mjs', 'link-routing-browser.test.mjs',
+    'agent-control-browser.test.mjs', 'command-bar-permissions-browser.test.mjs',
+    'filter-lists-native.test.mjs', 'link-actions-browser.test.mjs', 'link-routing-browser.test.mjs',
     'live-pins-browser.test.mjs', 'media-tools-browser.test.mjs', 'meeting-calendar-browser.test.mjs',
     'mouse-gestures-browser.test.mjs', 'reading-tools-browser.test.mjs', 'shortcut-guide-browser.test.mjs',
     'site-controls-browser.test.mjs', 'tab-workflow-browser.test.mjs', 'workspace-tools-integration.test.mjs',
@@ -36,6 +38,7 @@ const suites = {
   ]),
   'settings-core': [
     ...under('tests/ai', [
+      'agent-consent-browser.test.mjs',
       'browser-theme-browser.test.mjs', 'browser-settings-sidebar-browser.test.mjs', 'filter-lists-browser.test.mjs',
       'history-view-browser.test.mjs', 'report-problem-browser.test.mjs', 'sidebar-appearance-browser.test.mjs',
       'sidebar-plugins-browser.test.mjs',

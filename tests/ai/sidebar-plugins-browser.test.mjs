@@ -94,3 +94,88 @@ test('a pending review cannot revive a disabled version or overwrite another rev
   });
   assert.deepEqual(result, [['fulfilled', 'rejected'], null, '1']);
 });
+
+test('safe mode suspends existing actions, rejects pending approvals and keeps revoked links disabled', { skip }, async t => {
+  const page = await (await suite.browser()).newPage();
+  t.after(() => page.close());
+  page.setDefaultTimeout(5000);
+  await page.addInitScript(installFixture, { seed: seed() });
+  await page.goto(await suite.base() + '/sidebar-plugins.html');
+  const click = name => page.getByRole('button', { name, exact: true }).click();
+  await page.evaluate(async () => {
+    const { changePlugin, getPluginActions } = await import('/sidebar-plugins.js');
+    for (const id of ['one', 'two']) {
+      await changePlugin(chrome, undefined, 'approve', {
+        id, name: id, version: '1', actions: [{ label: id, url: 'https://' + id + '.test/' }],
+      });
+    }
+    globalThis.messages = [];
+    globalThis.actions = () => getPluginActions({
+      api: chrome, createTab: () => messages.push('opened'), showToast: message => messages.push(message),
+    });
+    globalThis.old = (await actions())[0];
+  });
+  await click('Enter safe mode');
+  await page.locator('#safe-note').waitFor();
+  assert.equal(await page.locator('#choose').isDisabled(), true);
+  assert.equal(await page.evaluate(async () => (await actions()).length), 0);
+  assert.match(await page.evaluate(async () => { await old.run(); return messages.join(); }), /disabled/);
+  assert.match(await page.evaluate(async () => {
+    const { readPlugins, changePlugin } = await import('/sidebar-plugins.js');
+    const [saved] = await readPlugins(chrome);
+    try { await changePlugin(chrome, saved, 'approve', saved.current); }
+    catch (error) { return error.message; }
+    return '';
+  }), /safe mode/);
+  await page.locator('section article').first().getByText('Disable', { exact: true }).click();
+  await page.getByText('Disabled', { exact: true }).waitFor();
+  await click('Exit safe mode');
+  await page.getByText('Enabled', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(async () => (await actions()).map(action => action.pluginId)), ['two']);
+});
+
+test('watching a local file stops at review, cancellation, permission loss or an explicit stop', { skip }, async t => {
+  const page = await (await suite.browser()).newPage();
+  t.after(() => page.close());
+  page.setDefaultTimeout(8000);
+  await page.addInitScript(installFixture, { seed: seed() });
+  await page.goto(await suite.base() + '/sidebar-plugins.html');
+  const click = name => page.getByRole('button', { name, exact: true }).click();
+  await page.evaluate(async () => {
+    const { changePlugin } = await import('/sidebar-plugins.js');
+    const plugin = { id: 'one', name: 'One', version: '1', actions: [{ label: 'News', url: 'https://one.test/' }] };
+    const file = await (await navigator.storage.getDirectory()).getFileHandle('plugin.json', { create: true });
+    globalThis.replace = async url => {
+      const stream = await file.createWritable();
+      await stream.write(JSON.stringify(url ? { ...plugin, version: '2', actions: [{ label: 'News', url }] } : plugin));
+      await stream.close();
+    };
+    globalThis.showOpenFilePicker = async () => [file];
+    await replace();
+    await changePlugin(chrome, undefined, 'approve', plugin);
+  });
+  await click('Watch file');
+  await page.getByText(/Watching One/).waitFor();
+  await click('Stop watching');
+  await page.evaluate(() => replace('https://two.test/'));
+  await click('Watch file');
+  await page.getByText('Review file changes').waitFor();
+  assert.equal(await page.locator('#stop').isVisible(), false);
+  assert.match(await page.textContent('#changes'), /Added 1 · Removed 1/);
+  await click('Cancel');
+  assert.equal(await page.textContent('section dd'), 'https://one.test/');
+  await page.evaluate(() => replace());
+  await click('Watch file');
+  await page.getByText(/Watching One/).waitFor();
+  await page.evaluate(() => replace('https://two.test/'));
+  await page.getByText('Review file changes').waitFor();
+  await click('Approve and enable');
+  await page.locator('section dd').filter({ hasText: 'https://two.test/' }).waitFor();
+  await page.evaluate(() => {
+    globalThis.showOpenFilePicker = async () => [{ async getFile() { throw new Error('Permission lost'); } }];
+  });
+  await click('Watch file');
+  await page.getByText('Permission lost').waitFor();
+  assert.equal(await page.locator('#stop').isVisible(), false);
+  assert.equal(await page.textContent('section dd'), 'https://two.test/');
+});

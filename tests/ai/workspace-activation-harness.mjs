@@ -1,3 +1,5 @@
+import { slotOrder } from '../../features/ai/extension/numbered-slots.js';
+import { mediaTimeLabel, watchMutedSites, siteSoundEntries } from '../../features/ai/extension/workspace-media.js';
 import { localStorageChanges } from '../../features/ai/extension/storage-events.js';
 import { mountMeetingCalendar } from '../../features/ai/extension/meeting-calendar.js';
 import { livePinActions } from '../../features/ai/extension/live-pins.js';
@@ -131,6 +133,7 @@ export async function harness(source, sharedStorage, options = {} = {}) {
     setTimeout(fn, delay) { if (delay === 50) counters.refreshScheduled++; timers.set(++serial, { fn, delay }); return serial; },
     clearTimeout(id) { timers.delete(id); },
   });
+  Object.assign(context, { slotOrder, mediaTimeLabel, watchMutedSites, siteSoundEntries });
   context.window = context;
   context.mountMeetingCalendar = mountMeetingCalendar;
   context.livePinActions = livePinActions;

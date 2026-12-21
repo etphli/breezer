@@ -84,6 +84,24 @@
 .panes:has(#other-page:not([hidden])) .story h2 { font-size: 40px; }
 .tour-switch { margin: 0 auto 22px; }
 #demo, #benchmarks { scroll-margin-top: 12px; }
+#agent-cli .charts { margin-block: 0 20px; }
+.agent-copy { display: grid; align-content: start; gap: 22px; }
+.agent-example {
+  padding: 18px 22px; background: var(--deep); border: 1px solid var(--line-2);
+  border-radius: 14px; font-size: .95rem;
+}
+.agent-example p { color: var(--mist); margin-bottom: 12px; }
+.agent-example code { display: block; line-height: 1.9; overflow-wrap: anywhere; }
+.agent-example code::before { content: "$ "; color: var(--lights); }
+#agent-cli figure b { margin-bottom: 12px; }
+.agent-method, .agent-link { font-size: .95rem; color: var(--mist); }
+.agent-method summary { cursor: pointer; }
+.agent-method p { max-width: 76ch; margin-top: 12px; }
+.agent-link { margin-top: 14px; }
+@media (min-width: 761px) and (max-width: 920px) {
+  .home .nav nav a { padding-inline: 6px; font-size: .875rem; }
+}
+
 .bench-choices { justify-content: flex-start; margin-block: 28px; }
 .bench-inner section > p { max-width: 68ch; color: var(--mist); }
 .bench-inner .source { font-size: .95rem; }

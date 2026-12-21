@@ -32,18 +32,34 @@ def build_inputs_dirty():
 
 
 def copy_tracked_host(destination):
-    """Copy only committed or staged host files, never untracked local files."""
+    """Stage the host and adjacent CLI from tracked inputs only."""
     host = FEATURE / "host"
-    names = [name for name in git("ls-files", "-z", "--", host.relative_to(ROOT).as_posix()).split("\0") if name]
+    names = [name for name in git("ls-files", "-z", "--", "features/ai/host", "features/ai/cli").split("\0") if name]
     if not names:
         raise ValueError(f"No tracked AI host files under {host}.")
     for name in names:
         source = ROOT / name
         if not source.is_file():
             continue  # Deleted in the working tree; build_inputs_dirty() reports it.
-        target = destination / source.relative_to(host)
+        if source.is_symlink():
+            raise ValueError(f"Unexpected symlink in AI host or CLI: {source}")
+        target = destination.parent / source.relative_to(FEATURE)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
+
+
+def build_agent_peer(host, architecture):
+    source = host / "agent-peer.m"
+    if not source.exists():
+        return
+    if platform.system() == "Darwin":
+        helper = host / "agent-peer"
+        subprocess.run(["/usr/bin/xcrun", "clang", "-arch", {"arm64": "arm64", "x64": "x86_64"}[architecture],
+                        "-mmacosx-version-min=11.0", "-O2", "-Wall", "-Wextra", "-Werror", "-fobjc-arc",
+                        str(source), "-framework", "Foundation", "-framework", "Security", "-lbsm",
+                        "-o", str(helper)], check=True)
+        helper.chmod(0o755)
+    source.unlink()
 
 
 def verify_archive(archive, checksum):
@@ -181,6 +197,7 @@ def package(app, architecture, cache, memory_packet=None, rust_local_host=None):
         staged = Path(temporary) / "breezer_ai"
         staged.mkdir()
         copy_tracked_host(staged / "host")
+        build_agent_peer(staged / "host", architecture)
         shutil.copyfile(FEATURE / "integration/native-host-manifest.json", staged / "io.github.etphli.breezer.ai.json")
         (staged / "host/launch.sh").chmod(0o755)
         if rust_local_host is not None:

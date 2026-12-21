@@ -830,7 +830,7 @@ try {
     assert.equal(saved.activeSpaceId, id);
   }
   pass('emptySpaceDotsViaRenderer', 'held clicks selected both Settings-created empty spaces, opened real tabs, and returned to the original space; physical macOS pointer routing is unverified');
-  assert.equal(await hostA.evaluate(`document.getElementById('collapse').hidden`), true, 'The native toolbar owns sidebar visibility');
+  assert.equal(await hostA.evaluate(`document.getElementById('collapse') === null`), true, 'The native toolbar owns sidebar visibility');
   await hostA.click(`document.querySelector('#spaces [aria-selected="true"]')`, { button: 'right' });
   await waitFor('space menu expanded', () => hostA.evaluate(`document.querySelector('#spaces [aria-selected="true"]').getAttribute('aria-expanded') === 'true'`));
   await hostA.click(`[...document.querySelectorAll('#menu [role="menuitem"]')].find(item => item.textContent === 'New space')`, { holdMs: 120 });

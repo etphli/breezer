@@ -13,7 +13,7 @@ test('shortcut settings read real extension commands and refresh after editing',
     await rm(dir, { recursive: true, force: true });
   });
   for (const file of ['shortcut-guide.html', 'shortcut-guide.css', 'shortcut-guide.js',
-    'shortcut-guide-page.js', 'link-routing.css', 'platform.js']) {
+    'shortcut-guide-page.js', 'numbered-slots.js', 'link-routing.css', 'platform.js']) {
     await copyFile(join(extensionRoot, file), join(dir, file));
   }
   const { commands } = JSON.parse(await readFile(join(extensionRoot, 'manifest.json')));
@@ -33,7 +33,17 @@ test('shortcut settings read real extension commands and refresh after editing',
   await page.locator('#extension dt').first().waitFor();
   assert.equal(await page.locator('#extension dt').count(), Object.keys(commands).length);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  await page.selectOption('select', 'unassigned');
+  await page.locator('summary').click();
+  await page.locator('#slots select').first().selectOption('8');
+  assert.equal(await page.locator('#slots select').last().inputValue(), '1');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.reload();
+  await page.locator('#extension dt').first().waitFor();
+  assert.equal(await page.locator('#slots select').first().inputValue(), '8');
+  await page.locator('summary').click();
+  await page.click('#reset-slots');
+  assert.equal(await page.locator('#slots select').first().inputValue(), '1');
+  await page.selectOption('.filters select', 'unassigned');
   await page.getByText('Translate page', { exact: true }).waitFor();
   const opened = context.waitForEvent('page');
   await page.click('#edit');
@@ -46,7 +56,7 @@ test('shortcut settings read real extension commands and refresh after editing',
     chrome.commands.getAll = async () => [{ name: 'translate-page', description: 'Translate page', shortcut: 'Command+8' }];
     window.dispatchEvent(new Event('focus'));
   });
-  await page.selectOption('select', 'conflicts');
+  await page.selectOption('.filters select', 'conflicts');
   await page.fill('input', 'translate');
   await page.getByText('Also used by Open saved slot 8').waitFor();
   await page.fill('input', '⌘8');
