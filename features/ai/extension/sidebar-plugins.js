@@ -1,4 +1,5 @@
 export const pluginKey = 'sidebar.plugins.v1';
+export const safeModeKey = 'sidebar.plugins.safeMode';
 export const maxFileBytes = 16384;
 const maxPlugins = 8;
 
@@ -45,8 +46,10 @@ export function validateManifest(value) {
   return { id, name, version, actions: links };
 }
 
-export async function readPlugins(api) {
-  const records = (await api.storage.local.get(pluginKey))[pluginKey] ?? [];
+export async function readPluginState(api) {
+  const values = await api.storage.local.get([pluginKey, safeModeKey]);
+  const paused = values[safeModeKey] !== undefined && values[safeModeKey] !== false;
+  const records = values[pluginKey] ?? [];
   if (!Array.isArray(records) || records.length > maxPlugins) throw new Error('Invalid plugin list.');
   const plugins = [];
   for (const record of records) {
@@ -61,13 +64,27 @@ export async function readPlugins(api) {
       plugins.push({ current, previous, approval });
     } catch { /* One invalid plugin must not break the Organize menu. */ }
   }
-  return plugins;
+  return { plugins, paused };
+}
+
+export async function readPlugins(api) {
+  return (await readPluginState(api)).plugins;
+}
+
+export function setPluginSafeMode(api, paused) {
+  return navigator.locks.request(pluginKey, () => api.storage.local.set({ [safeModeKey]: paused }));
+}
+
+async function availablePlugins(api) {
+  const { plugins, paused } = await readPluginState(api);
+  return paused ? [] : plugins;
 }
 
 // Serialize changes across settings tabs and refuse to replace a newer review.
 export async function changePlugin(api, expected, operation, candidate) {
   return navigator.locks.request(pluginKey, async () => {
-    const plugins = await readPlugins(api);
+    const { plugins, paused } = await readPluginState(api);
+    if (paused && operation === 'approve') throw new Error('Exit safe mode to enable a plugin.');
     const id = expected?.current.id ?? candidate?.id;
     const index = plugins.findIndex(plugin => plugin.current.id === id);
     const saved = plugins[index];
@@ -91,14 +108,14 @@ export async function changePlugin(api, expected, operation, candidate) {
 
 export async function getPluginActions({ api, createTab, showToast, staleMessage = 'Plugin changed or disabled. Reopen Organize tabs.' }) {
   try {
-    const plugins = await readPlugins(api);
+    const plugins = await availablePlugins(api);
     return plugins.filter(plugin => plugin.approval).flatMap(({ current, approval }) =>
       current.actions.map(({ label, url }, index) => ({
         id: `plugin-${current.id}-${index}`, pluginId: current.id, pluginName: current.name, title: label, url,
         label: `Link · ${current.name} · ${label}`,
         async run() {
           try {
-            if (!(await readPlugins(api)).some(plugin => plugin.approval === approval)) {
+            if (!(await availablePlugins(api)).some(plugin => plugin.approval === approval)) {
               return showToast(staleMessage);
             }
             await createTab({ url });

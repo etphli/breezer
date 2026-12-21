@@ -13,7 +13,12 @@
   <a href="workspace.html#/settings">‹ Settings</a>
   <h1>Sidebar plugins</h1>
   <p>Add links to the sidebar’s Organize tabs menu. Each link opens in a new tab only when you choose it. Plugins stay on this device and can’t run code or read your tabs.</p>
-  <button class="primary" id="choose" disabled>Choose JSON file</button>
+  <footer>
+    <button class="primary" id="choose" disabled>Choose JSON file</button>
+    <button id="safe-mode" aria-pressed="false" disabled>Enter safe mode</button>
+    <button id="stop" hidden>Stop watching</button>
+  </footer>
+  <p id="safe-note" hidden>All plugin links are paused. Exiting safe mode restores only links that still have approval.</p>
   <input type="file" accept=".json,application/json" hidden>
   <details>
     <summary>How to make a plugin</summary>
@@ -35,6 +40,7 @@
 </main>
 <dialog aria-labelledby="review">
   <h2 id="review"></h2>
+  <p id="changes" hidden></p>
   <article></article>
   <p>Check each address before enabling. Sites open with your usual cookies and may redirect you.</p>
   <footer>
