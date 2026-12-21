@@ -5,20 +5,41 @@ import { tabPreference, visibleTabs } from './workspace-store.js';
 export function createTabPlacement({ state, tabs, createTab, activeTab, activate, now = Date.now }) {
   const origins = new Map();
   const visits = new Map();
+  // Moves issued but not yet reflected in the cached snapshot. A refresh that
+  // sees a reorder replaces the tab object, which retires the plan.
+  const planned = new Map();
   let sequence = 0;
   const below = () => state.store?.prefs.belowCurrent;
   const firstToday = () => state.model?.today[0]?.index;
   const after = source => source.pinned ? firstToday() : source.index + 1;
   // Successive children of one source keep their opening order: each joins
   // the end of the run of earlier siblings directly below the source.
+  // The result is the child's final index with the child itself excluded,
+  // which is what tabs.create and tabs.move expect. Cached indices can be
+  // stale after creation (only the new entry is fresh), so use them for
+  // relative order only; on a tie the more recently recorded entry was
+  // inserted there last and therefore comes first. Pending moves are then
+  // replayed in the order they were issued.
   function afterSiblings(source, child) {
-    let index = after(source);
-    if (source.pinned || index === undefined) return index;
-    const byIndex = new Map();
-    for (const tab of state.tabs.values()) {
-      if (tab.windowId === source.windowId && tab.id !== child.id) byIndex.set(tab.index, tab);
+    const seen = [...state.tabs.values()];
+    const order = new Map(seen.map((tab, i) => [tab.id, i]));
+    const others = seen.filter(tab => tab.windowId === source.windowId && tab.id !== child.id)
+      .sort((a, b) => a.index - b.index || order.get(b.id) - order.get(a.id));
+    for (const [id, plan] of planned) {
+      if (state.tabs.get(id) !== plan.tab || plan.until < now()) { planned.delete(id); continue; }
+      const at = others.findIndex(tab => tab.id === id);
+      if (at >= 0) others.splice(Math.min(plan.index, others.length - 1), 0, ...others.splice(at, 1));
     }
-    while (origins.get(byIndex.get(index)?.id) === source.id) index++;
+    let index;
+    if (source.pinned) {
+      const today = new Set((state.model?.today || []).map(tab => tab.id));
+      index = others.findIndex(tab => today.has(tab.id));
+      if (index < 0) return undefined;
+    } else {
+      index = others.findIndex(tab => tab.id === source.id) + 1;
+      if (!index) return after(source);
+    }
+    while (index < others.length && origins.get(others[index].id) === source.id) index++;
     return index;
   }
 
@@ -26,16 +47,17 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
     if (!tab || !source || tab.id === source.id || tab.windowId !== source.windowId || tab.pinned) return;
     const target = afterSiblings(source, tab);
     origins.set(tab.id, source.id);
+    // Record the destination before any await so rapid siblings see it.
+    const cached = state.tabs.get(tab.id);
+    if (cached && target !== undefined) planned.set(tab.id, { tab: cached, index: target, until: now() + 2000 });
     // Chromium may already have inherited the group. Joining an existing
     // group can append the tab, so correct its position afterwards.
     try {
       if (source.groupId >= 0 && source.groupId !== tab.groupId && tabs.group) {
         await tabs.group({ groupId: source.groupId, tabIds: [tab.id] });
       } else if (tab.index === target) return;
-      let index = target;
-      if (index === undefined) return;
-      if (!source.pinned && tab.index < index) index--;
-      await tabs.move(tab.id, { index });
+      if (target === undefined) return;
+      await tabs.move(tab.id, { index: target });
     } catch {
       // A closed group, drag or detached tab can invalidate the destination.
       // Keep the newly created tab at Chromium's chosen position.
@@ -104,6 +126,7 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
 
   function forget(id) {
     origins.delete(id);
+    planned.delete(id);
     visits.delete(id);
   }
 

@@ -147,3 +147,40 @@ test('above prefers the previous tab and falls back below', () => {
   assert.equal(placement.successor(today, today[1], [2]).id, 1);
   assert.equal(placement.successor(today, today[0], [1]).id, 2);
 });
+
+test('rapid children with stale cached indices keep opening order', () => {
+  const { state, calls, placement } = fixture({ newTabPosition: 'below' });
+  // Chromium appended all three before any refresh; cached indices never update.
+  for (const id of [5, 6, 7]) {
+    const tab = { id, windowId: 7, index: id - 1, openerTabId: 2 };
+    state.tabs.set(id, tab);
+    placement.created(tab);
+  }
+  assert.deepEqual(calls, [['move', 5, { index: 2 }], ['move', 6, { index: 3 }], ['move', 7, { index: 4 }]]);
+});
+
+test('a child Chromium inserts ahead of an older sibling moves after it', () => {
+  const { state, calls, placement } = fixture({ newTabPosition: 'below' });
+  // Refreshed window: 1, 2, 5 (child of 2), 3, 4. The next child lands at index 2.
+  state.tabs = new Map([[1, 0], [2, 1], [5, 2], [3, 3], [4, 4]].map(([id, index]) => [id, { id, windowId: 7, index }]));
+  placement.created({ ...state.tabs.get(5), openerTabId: 2 });
+  calls.length = 0;
+  for (const [id, index] of [[5, 3], [3, 4], [4, 5]]) state.tabs.set(id, { id, windowId: 7, index });
+  const child = { id: 6, windowId: 7, index: 2, openerTabId: 2 };
+  state.tabs.set(6, child);
+  placement.created(child);
+  assert.deepEqual(calls, [['move', 6, { index: 3 }]]);
+});
+
+test('children of a pinned opener start at the first Today tab and keep order', () => {
+  const { state, today, calls, placement } = fixture({ newTabPosition: 'below' });
+  const pin = { id: 9, windowId: 7, index: 0, pinned: true };
+  for (const tab of today) tab.index++;
+  state.tabs = new Map([[9, pin], ...today.map(tab => [tab.id, tab])]);
+  for (const id of [5, 6]) {
+    const tab = { id, windowId: 7, index: id, openerTabId: 9 };
+    state.tabs.set(id, tab);
+    placement.created(tab);
+  }
+  assert.deepEqual(calls, [['move', 5, { index: 1 }], ['move', 6, { index: 2 }]]);
+});
