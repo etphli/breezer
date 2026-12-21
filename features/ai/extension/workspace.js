@@ -141,13 +141,6 @@ export function applyAppearance(appearance) {
   else root.style.removeProperty('--custom-seed');
   root.dataset.sidebarMode = appearance.sidebarMode;
   root.style.setProperty('--sidebar-font-size', `${sidebarFontSize(appearance)}px`);
-  const collapse = $('collapse');
-  if (collapse) {
-    const label = appearance.alwaysShowSidebar ? 'Auto-hide sidebar' : 'Keep sidebar visible';
-    collapse.setAttribute('aria-label', label);
-    collapse.setAttribute('aria-pressed', String(appearance.alwaysShowSidebar));
-    collapse.title = appearance.alwaysShowSidebar ? 'Let the sidebar hide when you leave it' : 'Keep the sidebar open beside your page';
-  }
   const scheme = appearance.colorMode === 'system' ? (darkQuery.matches ? 'dark' : 'light') : appearance.colorMode;
   root.dataset.scheme = scheme;
   root.style.colorScheme = scheme;
@@ -3293,17 +3286,6 @@ function bindSidebar() {
       void Promise.resolve(switchSpace(next.id)).then(() => $('spaces').querySelector('[aria-selected="true"]')?.focus());
     }
   });
-  if (typeof api.breezerPrivate?.setAppearance === 'function' && typeof api.breezerPrivate?.focusLocationBar !== 'function') {
-    $('collapse').hidden = false;
-    $('collapse').addEventListener('click', () => {
-      const alwaysShowSidebar = !state.appearance.alwaysShowSidebar;
-      void callBridge('setAppearance', { alwaysShowSidebar }).then(async (result) => {
-        state.appearance = normalizeAppearance(result);
-        applyAppearance(state.appearance);
-        await api.storage.local.set({ [APPEARANCE_REV_KEY]: Date.now() });
-      }).catch((error) => showToast(`Couldn’t change the sidebar. ${errorText(error)}`));
-    });
-  }
   document.addEventListener('keydown', (event) => {
     if (event.altKey && event.shiftKey && !event.metaKey && !event.ctrlKey && event.code === 'KeyN' &&
         !event.defaultPrevented && !event.isComposing && !event.repeat && !state.drag &&

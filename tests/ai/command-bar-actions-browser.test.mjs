@@ -206,11 +206,15 @@ test('plugin links load on search, identify their source and recheck approval be
   await page.waitForFunction(() => fx.actions.length === 1);
   await input.fill('> daybook');
   await weather.waitFor();
+  await page.evaluate(() => chrome.storage.local.set({ 'sidebar.plugins.safeMode': true }));
+  await weather.waitFor({ state: 'detached' });
+  await page.evaluate(() => chrome.storage.local.set({ 'sidebar.plugins.safeMode': false }));
+  await weather.waitFor();
   // Simulate a newer approval in storage before the change notification arrives.
   await page.evaluate(() => {
     const get = chrome.storage.local.get;
-    chrome.storage.local.get = async key => key === 'sidebar.plugins.v1'
-      ? { [key]: [fx.approve({ ...fx.plugin, version: '2' })] } : get(key);
+    chrome.storage.local.get = async key => [key].flat().includes('sidebar.plugins.v1')
+      ? { 'sidebar.plugins.v1': [fx.approve({ ...fx.plugin, version: '2' })] } : get(key);
   });
   await weather.click();
   await page.locator('#composer-status').filter({ hasText: 'Plugin changed or disabled' }).waitFor({ state: 'attached' });

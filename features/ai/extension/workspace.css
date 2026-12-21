@@ -257,8 +257,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
 @keyframes slide-next { from { transform: translateX(12px); opacity: .78; } }
 @keyframes slide-prev { from { transform: translateX(-12px); opacity: .78; } }
 
-#collapse { flex: none; }
-#collapse[aria-pressed="true"] { color: var(--accent); background: var(--hover); }
 
 .tree { display: flex; flex-direction: column; gap: 2px; }
 .tree.pinned.empty { min-height: 4px; }

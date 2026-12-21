@@ -22,7 +22,7 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
   let sites = [], tabs = [], folders = [], saved = [], current, folder, index, pending, timer;
   let disposed = false, ready = false, remoteAllowed = false;
 
-  let pluginKey, pluginQuery;
+  let pluginKeys, pluginQuery;
   function cancel() {
     pluginQuery = undefined;
     clearTimeout(timer);
@@ -104,7 +104,7 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
     try {
       const plugins = await import('./sidebar-plugins.js');
       if (session !== index || session.links !== links) return;
-      pluginKey = plugins.pluginKey;
+      pluginKeys = [plugins.pluginKey, plugins.safeModeKey];
       const actions = await plugins.getPluginActions({
         staleMessage: 'Plugin changed or disabled. Search again.',
         api, createTab: tab => api.tabs.create(tab), showToast: message => say(message, 'error'),
@@ -255,7 +255,7 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
       if (ready) apply(changes[PREF].newValue);
       else startupPreferenceChange = changes[PREF];
     }
-    if (index && area === 'local' && pluginKey && changes[pluginKey]) {
+    if (index && area === 'local' && pluginKeys?.some(key => changes[key])) {
       index.links = undefined;
       if (pluginQuery !== undefined) redraw();
     }
