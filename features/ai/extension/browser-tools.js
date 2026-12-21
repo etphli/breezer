@@ -7,7 +7,7 @@ export const CONTROL_DISABLED = 'Browser control is disabled for this profile.';
 export const STOP_BINDING = '__breezerAIStop';
 const pageOperations = new Set(['snapshot', 'bind-editor', 'editor-focus', 'resolve', 'resolve-point', 'pointer', 'check-focus', 'select-content', 'control-check', 'overlay-start', 'overlay-stop', 'screenshot-mask', 'screenshot-mask-stop', 'screenshot-mask-check', 'scroll-point']);
 const keyCodes = { Enter: 13, Tab: 9, Escape: 27, Backspace: 8, Delete: 46, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, PageUp: 33, PageDown: 34 };
-const keyParams = key => {
+export const keyParams = key => {
   if (key === 'Space') return { key: ' ', code: 'Space', windowsVirtualKeyCode: 32 };
   if (typeof key === 'string' && /^[a-z0-9]$/.test(key)) {
     const virtualKey = key.toUpperCase().charCodeAt(0);
@@ -41,15 +41,16 @@ const overlayBootstrap = id => `(() => {
 })();`;
 
 export class BrowserTools {
-  constructor(api, onStop = () => {}) {
+  constructor(api, onStop = () => {}, overlayLabel) {
     this.api = api;
+    this.overlayLabel = overlayLabel;
     this.onStop = onStop;
     this.grants = new Map();
     this.session = null;
     // captureVisibleTab reads whichever tab is active in the window, so count
     // activations to discard pixels when the user switched tabs during capture.
     this.activations = 0;
-    api.tabs?.onActivated?.addListener(() => { this.activations++; });
+    if (!overlayLabel) api.tabs?.onActivated?.addListener(() => { this.activations++; });
   }
 
   authorize(tab) {
@@ -260,7 +261,7 @@ export class BrowserTools {
       await this.protocol(session, 'Page.addScriptToEvaluateOnNewDocument', { worldName: CONTROL_WORLD, source: overlayBootstrap(id) }, result => {
         session.bootScript = result.identifier;
       });
-      await this.injectControl(session, 'overlay-start', { sessionId: id });
+      await this.injectControl(session, 'overlay-start', { label: this.overlayLabel, sessionId: id });
       await this.check(session);
       return session;
     } catch (error) { await this.stop(session, error.message); throw error; }
@@ -313,7 +314,7 @@ export class BrowserTools {
             const { executionContextId } = await send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: CONTROL_WORLD });
             await send('Runtime.callFunctionOn', { executionContextId, functionDeclaration: pageContext.toString(), arguments: [{ value: 'overlay-stop' }, { value: { sessionId: session.id } }], returnByValue: true, awaitPromise: true });
           }
-        })());
+        })(), this.overlayLabel ? 75 : 750);
         cleanupActive = false;
         await this.detach(session);
       }
@@ -340,7 +341,7 @@ export class BrowserTools {
     try {
       const tab = await this.activeTab(session);
       if (tab.status === 'loading') return;
-      await this.injectControl(session, 'overlay-start', { sessionId: session.id });
+      await this.injectControl(session, 'overlay-start', { label: this.overlayLabel, sessionId: session.id });
       if (session.stopped) return;
       const latest = await this.activeTab(session);
       if (latest.status === 'loading') return;
@@ -362,7 +363,7 @@ export class BrowserTools {
       try {
         const message = JSON.parse(params.payload);
         if (message.sessionId !== session.id) return;
-        if (message.kind === 'ready') void this.injectControl(session, 'overlay-start', { sessionId: session.id }).catch(() => {});
+        if (message.kind === 'ready') void this.injectControl(session, 'overlay-start', { label: this.overlayLabel, sessionId: session.id }).catch(() => {});
         else void this.stop(session);
       } catch {}
     } else if (method === 'Page.frameStartedLoading' && params.frameId === session.mainFrameId) {

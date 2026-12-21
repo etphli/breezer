@@ -99,6 +99,7 @@ import { publicSearchQuery, SEARCH_KEY, searchPublicWeb, sourceExcerpt, validGen
 import { installReleaseNotes } from './release-notes.js';
 import { installWorkspaceSync } from './workspace-sync.js';
 import { installUsage } from './usage.js';
+import { installAgentControl } from './agent-control.js';
 import { BrowserTools, CONTROL_DISABLED, CONTROL_ENABLED_KEY, isWebURL } from './browser-tools.js';
 import { applyPersonality, CHAT_ID_PREFIX, FULL_CHAT_PATH, FULL_CHAT_PREFIX, installNativeAddressExperiments, installSavedChats, PENDING_REPLY_PREFIX, readExperiments, saveChatTurn, validChatId } from './experiments.js';
 import { readBrowserStats } from './browser-stats.js';
@@ -669,6 +670,11 @@ export function installBackground(api) {
       else releaseNative(run.panel);
     }
   };
+  // External agent connections own separate, explicitly granted tab sessions.
+  const agents = installAgentControl(api, NATIVE_HOST);
+  api.debugger.onEvent.addListener((...args) => agents.debuggerEvent(...args));
+  api.debugger.onDetach.addListener(source => agents.detached(source));
+
   const tools = new BrowserTools(api, (id, reason) => {
     for (const panel of panels) post(panel.port, { type: 'activity', id, active: false, label: '' });
     const run = controlRun();

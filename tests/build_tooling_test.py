@@ -167,6 +167,8 @@ class PackageIdentityTest(Temporary):
     def test_untracked_host_files_are_not_shipped_and_dirty_inputs_are_marked(self):
         repo = committed_repo(self.root / 'repo', {
             'features/ai/host/launch.sh': '#!/bin/sh\n', 'features/ai/host/main.mjs': 'export {};\n',
+            'features/ai/cli/breezer.mjs': 'export {};\n',
+            'features/ai/cli/mcp.mjs': 'export {};\n',
             'features/ai/integration/native-host-manifest.json': '{}',
             'features/ai/runtime.lock.json': json.dumps({'version': '24.0.0', 'distributions': {'arm64': {}}}),
         })
@@ -174,6 +176,8 @@ class PackageIdentityTest(Temporary):
         target, identity = self.package(repo)
         self.assertEqual(identity, {'commit': commit})
         self.assertTrue(os.access(target / 'host/launch.sh', os.X_OK))
+        self.assertTrue((target / 'cli/breezer.mjs').is_file())
+        self.assertTrue((target / 'cli/mcp.mjs').is_file())
 
         (repo / 'features/ai/host/scratch.mjs').write_text('local experiment\n')
         target, identity = self.package(repo)
