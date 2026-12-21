@@ -41,7 +41,7 @@ const suites = {
       'agent-consent-browser.test.mjs',
       'browser-theme-browser.test.mjs', 'browser-settings-sidebar-browser.test.mjs', 'filter-lists-browser.test.mjs',
       'history-view-browser.test.mjs', 'report-problem-browser.test.mjs', 'sidebar-appearance-browser.test.mjs',
-      'sidebar-plugins-browser.test.mjs',
+      'sidebar-plugins-browser.test.mjs', 'tab-placement-browser.test.mjs',
       'settings-redesign-browser.test.mjs', 'ui-polish-browser.test.mjs', 'windows-component.test.mjs',
     ]),
     'tests/sync/setup-browser.test.mjs',
