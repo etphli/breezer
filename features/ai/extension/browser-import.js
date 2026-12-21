@@ -1,7 +1,7 @@
 import { parseBinaryPlist } from './browser-import-plist.js';
 import { addEntry, addFolder } from './workspace-store.js';
 
-const invalid = 'Choose a bookmarks HTML export, a Chromium Bookmarks file (Bookmarks or .json), or a Safari XML or binary plist.';
+const invalid = 'Choose a bookmarks HTML export, a Chromium Bookmarks file (Bookmarks or .json), a Firefox or Zen bookmark backup (.json or .jsonlz4), or a Safari XML or binary plist.';
 const tooLarge = 'Choose a smaller export with up to 2,000 links and 24 folder levels.';
 const label = (value, max) => value.replace(/\s+/g, ' ').trim().slice(0, max).replace(/[\ud800-\udbff]$/, '').trim();
 
@@ -78,13 +78,7 @@ function readSafari(input, add) {
   visit(root, []);
 }
 
-function readChromium(text, add) {
-  let roots;
-  try {
-    roots = JSON.parse(text)?.roots;
-  } catch {
-    throw new Error(invalid);
-  }
+function readChromium(roots, add) {
   if (!roots || typeof roots !== 'object' || Array.isArray(roots)) throw new Error(invalid);
 
   function visit(node, path, depth) {
@@ -109,14 +103,108 @@ function readChromium(text, add) {
   }
 }
 
+
+// Firefox and Zen write the same Places backup: nested containers with
+// `children`, ordered by each child's `index`, under fixed root folders.
+const placesRoots = {
+  menu________: 'Bookmarks Menu', toolbar_____: 'Bookmarks Toolbar',
+  unfiled_____: 'Other Bookmarks', mobile______: 'Mobile Bookmarks',
+};
+const container = 'text/x-moz-place-container';
+
+function readFirefox(root, add) {
+  function ordered(children) {
+    if (!Array.isArray(children)) throw new Error(invalid);
+    for (const child of children) {
+      if (!child || typeof child !== 'object' || Array.isArray(child)) throw new Error(invalid);
+      if ('index' in child && !Number.isSafeInteger(child.index)) throw new Error(invalid);
+      if (child.title != null && typeof child.title !== 'string') throw new Error(invalid);
+    }
+    // Backups list children in index order already; sort only when every child says otherwise.
+    if (!children.every(child => 'index' in child)) return children;
+    return children.map((child, at) => [child, at]).sort((a, b) => a[0].index - b[0].index || a[1] - b[1]).map(([child]) => child);
+  }
+  function visit(node, path, depth) {
+    if (node.type === 'text/x-moz-place') {
+      if (typeof node.uri !== 'string' || 'children' in node) throw new Error(invalid);
+      add(path, node.title ?? '', node.uri);
+    } else if (node.type === container) {
+      if (!('children' in node)) return;
+      if (depth >= 24) throw new Error(tooLarge);
+      // Tag folders repeat bookmarks already filed elsewhere.
+      if (node.root === 'tagsFolder' || node.guid === 'tags________') return;
+      const name = depth ? label(placesRoots[node.guid] ?? node.title ?? '', 80) : '';
+      const next = name ? [...path, name] : path;
+      for (const child of ordered(node.children)) visit(child, next, depth + 1);
+    } else if (node.type !== 'text/x-moz-place-separator') {
+      throw new Error(invalid);
+    }
+  }
+  visit(root, [], 0);
+}
+
+function readJSON(text, add) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error(invalid);
+  }
+  if (data?.type === container && Array.isArray(data.children)) readFirefox(data, add);
+  else readChromium(data?.roots, add);
+}
+
+// Firefox stores automatic backups as mozLz40: magic, little-endian size, raw LZ4 block.
+const mozLz4Magic = 'mozLz40\0';
+function decodeMozLz4(buffer) {
+  const input = new Uint8Array(buffer);
+  if (input.length < 12 || String.fromCharCode(...input.subarray(0, 8)) !== mozLz4Magic) throw new Error(invalid);
+  const size = new DataView(buffer).getUint32(8, true);
+  if (size > 32 * 1024 * 1024) throw new Error('Choose a backup that expands to less than 32 MiB.');
+  const output = new Uint8Array(size);
+  let at = 12;
+  let out = 0;
+  const length = () => {
+    let total = 0;
+    let byte;
+    do {
+      if (at >= input.length) throw new Error(invalid);
+      byte = input[at++];
+      total += byte;
+    } while (byte === 255);
+    return total;
+  };
+  while (at < input.length) {
+    const token = input[at++];
+    let literals = token >> 4;
+    if (literals === 15) literals += length();
+    if (at + literals > input.length || out + literals > size) throw new Error(invalid);
+    output.set(input.subarray(at, at + literals), out);
+    at += literals;
+    out += literals;
+    if (at === input.length) break;
+    if (at + 2 > input.length) throw new Error(invalid);
+    const offset = input[at] | input[at + 1] << 8;
+    at += 2;
+    let match = token & 15;
+    if (match === 15) match += length();
+    match += 4;
+    if (!offset || offset > out || out + match > size) throw new Error(invalid);
+    for (let end = out + match; out < end; out++) output[out] = output[out - offset];
+  }
+  if (out !== size) throw new Error(invalid);
+  return output.buffer;
+}
+
 export async function parseExport(file) {
   let read;
   if (/\.(xml|plist)$/i.test(file.name)) read = readSafari;
   else if (/\.html?$/i.test(file.name)) read = readHTML;
-  else if (/^Bookmarks$|\.json$/i.test(file.name)) read = readChromium;
+  else if (/^Bookmarks$|\.json(lz4)?$/i.test(file.name)) read = readJSON;
   else throw new Error(invalid);
   if (file.size > 8 * 1024 * 1024) throw new Error('Choose an export smaller than 8 MiB.');
-  const buffer = await file.arrayBuffer();
+  let buffer = await file.arrayBuffer();
+  if (/\.jsonlz4$/i.test(file.name)) buffer = decodeMozLz4(buffer);
   const binary = /\.plist$/i.test(file.name) &&
     String.fromCharCode(...new Uint8Array(buffer).subarray(0, 6)) === 'bplist';
   let input = buffer;

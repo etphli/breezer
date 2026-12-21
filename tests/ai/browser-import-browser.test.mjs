@@ -278,3 +278,124 @@ test('malformed or excessive binary plists clear review without importing partia
   }
   assert.deepEqual(await state(), before);
 });
+
+// Firefox and Zen Places backups, as written by Bookmarks › Backup and bookmarkbackups/.
+const place = (title, uri, index) => ({ type: 'text/x-moz-place', title, uri, ...(index === undefined ? {} : { index }) });
+const box = (guid, title, children, extra = {}) => ({ guid, title, type: 'text/x-moz-place-container', children, ...extra });
+const firefoxFile = (...toolbar) => JSON.stringify(box('root________', '', [
+  box('menu________', 'menu', [
+    place('Most Visited', 'place:sort=8&maxResults=10', 0),
+    { type: 'text/x-moz-place-separator', index: 1 },
+    box('a', 'Recipes', [place('Bread', 'https://example.org/bread')], { index: 2 }),
+  ], { index: 0, root: 'bookmarksMenuFolder' }),
+  box('toolbar_____', 'toolbar', toolbar, { index: 1, root: 'toolbarFolder' }),
+  box('tags________', 'tags', [box('t', 'tagged', [place('Tag copy', 'https://example.org/tagged')])], { index: 2, root: 'tagsFolder' }),
+  box('unfiled_____', 'unfiled', [place(null, 'https://EXAMPLE.org')], { index: 3, root: 'unfiledBookmarksFolder' }),
+  box('mobile______', 'mobile', [], { index: 4, root: 'mobileFolder' }),
+], { root: 'placesRoot' }));
+
+// Minimal greedy LZ4 block encoder so the fixture carries real back-references.
+function mozLz4(text) {
+  const src = Buffer.from(text);
+  const out = [];
+  const lengthBytes = n => { for (; n >= 255; n -= 255) out.push(255); out.push(n); };
+  const emit = (from, to, offset, match) => {
+    const literals = to - from;
+    out.push(Math.min(literals, 15) << 4 | (offset ? Math.min(match - 4, 15) : 0));
+    if (literals >= 15) lengthBytes(literals - 15);
+    out.push(...src.subarray(from, to));
+    if (!offset) return;
+    out.push(offset & 255, offset >> 8);
+    if (match - 4 >= 15) lengthBytes(match - 19);
+  };
+  const seen = new Map();
+  let anchor = 0;
+  let matches = 0;
+  for (let i = 0; i + 12 < src.length;) {
+    const key = src.readUInt32LE(i);
+    const candidate = seen.get(key);
+    seen.set(key, i);
+    if (candidate === undefined || i - candidate > 65535) { i++; continue; }
+    let match = 4;
+    while (i + match < src.length - 5 && src[candidate + match] === src[i + match]) match++;
+    emit(anchor, i, i - candidate, match);
+    matches++;
+    i += match;
+    anchor = i;
+  }
+  emit(anchor, src.length);
+  assert.ok(matches > 3);
+  const header = Buffer.alloc(12);
+  header.write('mozLz40\0', 'latin1');
+  header.writeUInt32LE(src.length, 8);
+  return Buffer.concat([header, Buffer.from(out)]);
+}
+
+test('Firefox and Zen JSON backups keep index order, nested folders and repeat safety', { skip }, async t => {
+  const { page, choose, state, button, status } = await open(t);
+  const before = await state();
+  // Children listed out of order must follow their Places index.
+  const source = firefoxFile(
+    place('Last', 'https://example.org/end', 3),
+    place('First', 'https://example.org/first', 0),
+    box('r', 'Research', [
+      place('<img src=x>', 'https://example.org/a', 1), place('', 'https://example.org/b', 0),
+    ], { index: 1 }),
+    place('Script', 'javascript:alert(1)', 2),
+  );
+  await choose('bookmarks-2026-12-01.json', source);
+  assert.deepEqual(await page.locator('summary').allTextContents(), [
+    'Bookmarks Menu › Recipes (1)', 'Bookmarks Toolbar (1)', 'Bookmarks Toolbar › Research (2)',
+    'Bookmarks Toolbar (1)', 'Other Bookmarks (1)',
+  ]);
+  assert.match(await status.innerText(), /6 new links.*0 duplicates.*2 unsupported/);
+  assert.equal(await page.locator('img').count(), 0);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(await state(), before);
+  await captureScreenshot(page, { path: evidenceDir() + '/browser-import-firefox-backup.png', fullPage: true });
+  await button.click();
+  await page.getByText(/Imported 6/).waitFor();
+  const after = await state();
+  assert.deepEqual(after.spaces[0].pinned.slice(0, 2), before.spaces[0].pinned);
+  assert.deepEqual(after.spaces[0].pinned.slice(2).map(f => [f.name, ...f.children.map(c => c.title)]), [
+    ['Bookmarks Menu › Recipes', 'Bread'], ['Bookmarks Toolbar', 'First'],
+    ['Bookmarks Toolbar › Research', 'example.org', '<img src=x>'], ['Bookmarks Toolbar', 'Last'],
+    ['Other Bookmarks', 'example.org'],
+  ]);
+  // The compressed automatic backup of the same tree is a no-op repeat.
+  await choose('bookmarks-2026-12-01_7_abc.jsonlz4', mozLz4(source));
+  assert.match(await status.innerText(), /No new links/);
+  assert.ok(await button.isDisabled());
+  assert.deepEqual(await state(), after);
+});
+
+test('Firefox jsonlz4 backups import, and malformed backups invalidate the whole preview', { skip }, async t => {
+  const { page, choose, state, button, status } = await open(t);
+  const before = await state();
+  const first = place('First', 'https://example.org/', 0);
+  const good = firefoxFile(first, place('Second', 'https://example.org/second', 1));
+  await choose('Backup.JSONLZ4', mozLz4(good));
+  assert.deepEqual(await page.locator('summary').allTextContents(), [
+    'Bookmarks Menu › Recipes (1)', 'Bookmarks Toolbar (2)', 'Other Bookmarks (1)',
+  ]);
+  assert.ok(await button.isEnabled());
+  let deep = first;
+  for (let i = 0; i < 24; i++) deep = box('d', 'D', [deep]);
+  const compressed = mozLz4(good);
+  const tweak = (offset, value) => { const copy = Buffer.from(compressed); copy[offset] = value; return copy; };
+  for (const [name, bad] of [
+    ['b.json', firefoxFile(first, null)], ['b.json', firefoxFile(first, { type: 'text/x-moz-place', title: 'x', uri: 4 })],
+    ['b.json', firefoxFile(first, { type: 'text/x-moz-unknown' })], ['b.json', firefoxFile(first, { ...first, index: 'a' })],
+    ['b.json', firefoxFile(first, { ...first, title: {} })], ['b.json', firefoxFile(box('x', 'X', {}))],
+    ['b.json', firefoxFile(deep)], ['b.json', firefoxFile(...Array(2001).fill(first))],
+    ['b.jsonlz4', Buffer.from(good)], ['b.jsonlz4', compressed.subarray(0, 11)],
+    ['b.jsonlz4', compressed.subarray(0, -3)], ['b.jsonlz4', tweak(8, compressed[8] + 1)],
+    ['b.jsonlz4', tweak(11, 255)], ['b.jsonlz4', Buffer.concat([compressed, Buffer.from([0x0f, 0, 0])])],
+  ]) {
+    await choose(name, bad);
+    assert.ok(await button.isDisabled(), name);
+    assert.match(await status.innerText(), /Choose/, name);
+    assert.equal(await page.locator('summary').count(), 0);
+  }
+  assert.deepEqual(await state(), before);
+});
