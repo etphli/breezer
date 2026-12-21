@@ -1,4 +1,4 @@
-import { openCompact, toggleCompact } from './compact-window.js';
+import { linkHome, openCompact, toggleCompact } from './compact-window.js';
 export { toggleCompact };
 
 // Only remove known advertising parameters. Re-serializing URLSearchParams
@@ -53,9 +53,7 @@ export function registerLinkActions(api) {
     }
     if (!/^https?:\/\//i.test(info.linkUrl)) return;
     if (info.menuItemId === openId) {
-      return openCompact(api, info.linkUrl, {
-        windowId: tab.windowId, index: tab.index + 1, sourceId: tab.id,
-      }).catch(() => {});
+      return linkHome(api, tab).then(home => openCompact(api, info.linkUrl, home)).catch(() => {});
     } else if (info.menuItemId === copyId) {
       void api.scripting.executeScript({
         target: { tabId: tab.id },

@@ -45,6 +45,17 @@ async function resolveHome(api, origin) {
   return { window: home, index: index >= 0 ? index + 1 : origin.index, sourceId };
 }
 
+// Both link commands inherit the original regular window when a compact
+// page opens another link. Never use the popup itself as a return address.
+export async function linkHome(api, tab) {
+  const win = await api.windows.get(tab.windowId).catch(() => null);
+  if (!win || win.id !== tab.windowId || win.incognito !== false) return null;
+  if (regular(win)) return { windowId: win.id, index: tab.index + 1, sourceId: tab.id };
+  if (win.type !== 'popup') return null;
+  const home = await compactHome(api, tab);
+  return home && { windowId: home.window.id, index: home.index, sourceId: home.sourceId };
+}
+
 // Open a web link in a compact window. `returnTo` names the regular window
 // and index that promotion should use, normally beside the tab where the link
 // was clicked. Without one, promotion opens a new full window.
