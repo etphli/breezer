@@ -11,6 +11,7 @@ function fixture() {
   chrome.tabs.query = async () => [
     { id: 7, windowId: 1, title: 'New Tab' },
     { id: 3, windowId: 2, title: 'Notes', url: 'https://docs.test/path/notes', lastAccessed: 10, pinned: true },
+    { id: 8, windowId: 2, title: 'Calendar', url: 'https://calendar.test/' },
     { id: 4, windowId: 1, title: 'Inbox', url: 'https://mail.test/', lastAccessed: 6 },
   ];
   chrome.tabs.update = record('tab');
@@ -84,25 +85,33 @@ test('empty results, typed pins, keyboard actions, cancellation and folder filin
 
 test('tab commands need a verb, close tabs and bring other-window tabs here', { skip }, () => open(async (page, input, rows) => {
   await page.evaluate(() => {
+    chrome.tabs.get = async id => (await chrome.tabs.query()).find(tab => tab.id === id);
     chrome.tabs.remove = async id => fx.actions.push(['remove', id]);
     chrome.tabs.move = async (id, to) => fx.actions.push(['move', id, to]);
   });
   await input.fill('inbox');
   assert.doesNotMatch((await rows.allTextContents()).join(), /Close Inbox/);
   await input.fill('close inbox');
+  assert.doesNotMatch((await rows.allTextContents()).join(), /Close InboxClose tab/);
+  await input.fill('> close inbox');
   assert.match((await rows.allTextContents()).join(), /Close InboxClose tab/);
   await input.fill('> move');
-  assert.match((await rows.allTextContents()).join(), /Move Notes here/);
+  assert.match((await rows.allTextContents()).join(), /Move Calendar here/);
+  assert.doesNotMatch((await rows.allTextContents()).join(), /Move Notes here/);
   if (process.env.BREEZER_COMMAND_EVIDENCE) await page.screenshot({ path: process.env.BREEZER_COMMAND_EVIDENCE });
   await input.fill('move inbox');
   assert.doesNotMatch((await rows.allTextContents()).join(), /Move Inbox here/);
-  for (const query of ['> close inbox', '> move notes']) {
+  for (const query of ['> close inbox', '> move calendar']) {
     await input.fill(query);
     await input.press('Enter');
   }
   await page.waitForFunction(() => fx.actions.length === 3);
+  await input.fill('> close inbox');
+  await page.evaluate(() => { chrome.tabs.get = async () => ({ id: 4, windowId: 1, url: 'https://changed.test/' }); });
+  await input.press('Enter');
+  await page.waitForFunction(() => document.body.textContent.includes('Tab changed. Search again.'));
   assert.deepEqual(await page.evaluate(() => fx.actions), [
-    ['remove', 4], ['move', 3, { windowId: 1, index: -1 }], ['tab', 3, { active: true }],
+    ['remove', 4], ['move', 8, { windowId: 1, index: -1 }], ['tab', 8, { active: true }],
   ]);
 }));
 

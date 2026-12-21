@@ -397,18 +397,32 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
       actions.push(row('split-' + tab.id, (tab.splitViewId >= 0 ? 'Exit split view for ' : 'Split view with ') + tab.label,
         'Split view', () => bridge.toggleSplitView(tab.id), null, '◫'));
     }
-    // Tab management needs an explicit verb so ordinary typing never puts a
-    // close row next to the tab it names.
-    if (current && /^>?\s*(?:close|move|bring)\b/i.test(query)) for (const tab of tabs) {
-      if (api.tabs.remove) actions.push(row('close-' + tab.id, 'Close ' + tab.label, 'Close tab', async () => {
-        await api.tabs.remove(tab.id);
-        say('Closed ' + tab.label + '.');
-      }, null, '×', 'close tab ' + (tab.title || '')));
-      if (api.tabs.move && tab.windowId !== current.windowId) actions.push(row('move-' + tab.id, 'Move ' + tab.label + ' here',
-        'Bring tab to this window', async () => {
-          await api.tabs.move(tab.id, { windowId: current.windowId, index: -1 });
+    // Keep potentially destructive actions out of ordinary searches. Recheck
+    // the target because results can outlive a navigation or window change.
+    const destination = current?.windowId;
+    const verb = /^>\s*(close|move|bring)\b/i.exec(query)?.[1].toLowerCase();
+    if (current && verb && api.tabs.get) for (const tab of tabs) {
+      const closing = verb === 'close';
+      if (closing ? !api.tabs.remove : !api.tabs.move || tab.windowId === current.windowId ||
+          tab.groupId >= 0 || tab.splitViewId >= 0 || tab.pinned) continue;
+      const run = async () => {
+        const live = await api.tabs.get(tab.id).catch(() => null);
+        const here = await api.tabs.getCurrent();
+        if (!live || live.incognito || live.pendingUrl || live.url !== tab.url ||
+            live.windowId !== tab.windowId || !here || here.windowId !== destination ||
+            (!closing && (live.groupId >= 0 || live.splitViewId >= 0 || live.pinned))) {
+          return say('Tab changed. Search again.', 'error');
+        }
+        if (closing) {
+          await api.tabs.remove(tab.id);
+        } else {
+          await api.tabs.move(tab.id, { windowId: here.windowId, index: -1 });
           await api.tabs.update(tab.id, { active: true });
-        }, null, '⇤', 'bring move tab window ' + (tab.title || '')));
+        }
+      };
+      actions.push(closing
+        ? row('close-' + tab.id, 'Close ' + tab.label, 'Close tab', run, null, '×', 'close tab ' + (tab.title || ''))
+        : row('move-' + tab.id, 'Move ' + tab.label + ' here', 'Bring tab to this window', run, null, '⇤', 'bring move tab window ' + (tab.title || '')));
     }
     const folderRows = folders.map(item => row('folder-' + item.id, item.name, 'Folder in ' + item.space, () => {
       folder = item;

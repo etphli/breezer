@@ -19,8 +19,8 @@ links so assignment titles open their task inside Organato.
 ## Optional command bar
 
 Use **Command bar settings** on New Tab to enable browser actions. Type `>`
-to search commands. Start with `close`, `move` or `bring` to close an open tab
-or move a tab from another window into this one. Save a named HTTPS destination or add `{q}` to a path or
+to search commands. Start with `> close`, `> move` or `> bring` to close an open tab
+or bring an ordinary ungrouped tab here from another window. Save a named HTTPS destination or add `{q}` to a path or
 query to substitute search text. A keyword such as `docs` can be used as
 `docs search terms` or `search terms !docs`. Site definitions use browser sync
 when available.
