@@ -19,20 +19,30 @@ async function readOrigins(api) {
 
 const regular = win => win?.type === 'normal' && win.incognito === false;
 
-// The window a compact page belongs to: its recorded origin while that is
-// still a regular window in this profile, otherwise none.
+// Routed links follow their live source. A detached tab, or a link whose
+// source closed, uses the original window and insertion point instead.
 export async function compactHome(api, tab) {
   if (!Number.isInteger(tab?.id) || !Number.isInteger(tab.windowId)) return null;
   const origin = (await readOrigins(api)).find(entry => entry.tabId === tab.id && entry.popupId === tab.windowId);
-  if (!origin) return null;
-  const home = await api.windows.get(origin.windowId, { populate: true }).catch(() => null);
-  if (!regular(home)) return null;
-  return { window: home, index: returnIndex(home.tabs || [], origin), sourceId: origin.sourceId };
+  return resolveHome(api, origin);
 }
 
-function returnIndex(tabs, origin) {
-  const current = Number.isInteger(origin.sourceId) ? tabs.findIndex(tab => tab.id === origin.sourceId) : -1;
-  return current < 0 ? origin.index : current + 1;
+async function resolveHome(api, origin) {
+  if (!origin) return null;
+  const { sourceId, windowId } = origin;
+  const getWindow = id => api.windows.get(id, { populate: true }).catch(() => null);
+  if (Number.isInteger(sourceId)) {
+    const source = await api.tabs.get(sourceId).catch(() => null);
+    if (source?.id === sourceId && source.incognito === false && source.windowId !== windowId) {
+      const moved = await getWindow(source.windowId);
+      const index = regular(moved) ? moved.tabs?.findIndex(tab => tab.id === sourceId) : -1;
+      if (index >= 0) return { window: moved, index: index + 1, sourceId };
+    }
+  }
+  const home = await getWindow(windowId);
+  if (!regular(home)) return null;
+  const index = Number.isInteger(sourceId) ? home.tabs?.findIndex(tab => tab.id === sourceId) : -1;
+  return { window: home, index: index >= 0 ? index + 1 : origin.index, sourceId };
 }
 
 // Open a web link in a compact window. `returnTo` names the regular window
@@ -85,11 +95,12 @@ function transfer(api, tab, allowCompact) {
     if (popup?.type !== 'popup' || popup.incognito !== false) return null;
     const origins = await readOrigins(api);
     const origin = origins.find(entry => entry.tabId === live.id && entry.popupId === popup.id);
-    const home = origin && await api.windows.get(origin.windowId, { populate: true }).catch(() => null);
+    const destination = await resolveHome(api, origin);
+    const home = destination?.window;
     let result = null;
     if (regular(home)) {
       const tabs = home.tabs || [];
-      let index = Math.min(Math.max(0, returnIndex(tabs, origin)), tabs.length);
+      let index = Math.min(Math.max(0, destination.index), tabs.length);
       // Never split a tab group that now spans the recorded position.
       while (tabs[index]?.groupId >= 0 && tabs[index - 1]?.groupId === tabs[index].groupId) index++;
       try {

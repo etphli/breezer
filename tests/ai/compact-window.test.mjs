@@ -125,3 +125,19 @@ test('a routed popup follows the source tab after reordering and falls back afte
     assert.deepEqual(await promoteCompact(api, tab), { windowId: 42, index: present ? 4 : 1 });
   }
 });
+
+test('a routed popup follows a live source moved to another regular window', async () => {
+  const { api, windows, tab } = fixture();
+  const source = { id: 24, incognito: false, windowId: 81 };
+  windows[81] = { id: 81, type: 'normal', incognito: false, tabs: [{ id: 5 }, source] };
+  api.tabs.get = async id => id === source.id ? source : tab;
+  await api.storage.session.set({ [ORIGINS_KEY]: [
+    { tabId: 9, popupId: 70, windowId: 42, sourceId: 24, index: 1 },
+  ] });
+  assert.equal((await compactHome(api, tab)).window.id, 81);
+  windows[81].incognito = true;
+  assert.equal((await compactHome(api, tab)).window.id, 42);
+  windows[81].incognito = false;
+  delete windows[42];
+  assert.deepEqual(await promoteCompact(api, tab), { windowId: 81, index: 2 });
+});
