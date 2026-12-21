@@ -50,6 +50,7 @@ function fixture(code, count = 1, viewportIndex = -1) {
       };
     }, body: root, documentElement: root, contentType: 'text/html', createTreeWalker() {
       return { root, currentNode: root, nextNode() {
+        if (!root.contains(this.currentNode)) return null;
         for (let i = this.currentNode.index + 1; i < nodes.length; i++) {
           if (nodes[i].isConnected) return this.currentNode = nodes[i];
         }
@@ -310,4 +311,16 @@ test('a mutation between viewport slices preserves visible-first translation and
   h.mutate();
   h.command('cancel');
   assert.equal(h.timers.size, 0);
+});
+
+test('viewport lookahead restarts if a page removes the cursor node', async () => {
+  const h = fixture(source, 3, 2);
+  h.nodes[0].data = 'above';
+  h.nodes[2].data = 'visible';
+  h.start();
+  await h.step();
+  h.nodes[1].isConnected = false;
+  h.mutate();
+  await h.drain();
+  assert.deepEqual(h.messages.find(m => m.type === 'batch').texts, ['visible']);
 });

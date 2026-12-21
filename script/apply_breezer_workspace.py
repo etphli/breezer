@@ -538,6 +538,7 @@ def _tab_api_replacements():
     // The tabs API doesn't expose dirty documents or silent calls to the
     // sidebar. Check on the UI sequence immediately before replacing the tab.
     if (extension() && extension()->id() == "@COMPONENT@") {
+      using LiveState = performance_manager::PageLiveStateDecorator;
       auto* target = tab_list->GetTab(tab_index);
       auto* lifecycle =
           resource_coordinator::TabLifecycleUnitExternal::FromWebContents(
@@ -548,6 +549,11 @@ def _tab_api_replacements():
           contents->GetVisibility() != content::Visibility::HIDDEN ||
           contents->GetController().GetPendingEntry() || contents->IsLoading() ||
           contents->IsCurrentlyAudible() || contents->IsBeingCaptured() ||
+          LiveState::IsCapturingAudio(contents) ||
+          LiveState::IsCapturingVideo(contents) ||
+          LiveState::IsCapturingWindow(contents) ||
+          LiveState::IsCapturingDisplay(contents) ||
+          LiveState::IsBeingMirrored(contents) ||
           !contents->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
         return RespondNow(Error("Protected tab cannot be discarded."));
       }
@@ -564,6 +570,7 @@ def _tab_api_replacements():
 """.replace("@COMPONENT@", COMPONENT_ID)
     return [
         (include, include + """
+#include "components/performance_manager/public/decorators/page_live_state_decorator.h"
 #include "components/performance_manager/public/graph/frame_node.h"
 #include "components/performance_manager/public/graph/page_node.h"
 #include "components/performance_manager/public/performance_manager.h"

@@ -2,19 +2,29 @@
 // flight. Only local synthetic pages are used. Filtering stays enabled.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
+import { readyBlocker } from './blocker-ready.mjs';
 import { CDP } from '../../script/benchmark_browsers.mjs';
 
 const executablePath = resolve(process.argv[2]);
 const profile = await mkdtemp(join(tmpdir(), 'breezer-pending-'));
 const requests = [];
-let resume, failNext = true;
+let stopInitial, resume, failNext = true, attempts = 0;
 const server = createServer((req, res) => {
+  if (req.url === '/retained') {
+    if (++attempts === 1) {
+      // HTTP 204 ends the navigation without committing a document.
+      stopInitial = () => res.writeHead(204).end();
+      return;
+    }
+    return res.writeHead(200, { 'Content-Type': 'text/html' }).end('<title>Retried</title>');
+  }
   if (req.url === '/failed' && failNext) return res.destroy();
   if (!['/previous', '/destination', '/stable', '/failed'].includes(req.url)) return res.writeHead(404).end();
   requests.push(req.url);
@@ -25,24 +35,43 @@ const server = createServer((req, res) => {
   if (req.url === '/destination' && !resume) resume = send;
   else send();
 });
-let context, cdp;
+let context, cdp, browser;
 try {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const origin = 'http://127.0.0.1:' + server.address().port;
-  context = await chromium.launchPersistentContext(profile, {
-    executablePath, headless: true,
-    ignoreDefaultArgs: ['--disable-extensions', '--disable-component-extensions-with-background-pages', '--no-sandbox'],
-    args: ['--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-sync',
-      '--use-mock-keychain', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--remote-debugging-port=0'],
-  });
+  // Defer Playwright attachment to keep the initial document untouched.
+  browser = spawn(executablePath, ['--user-data-dir=' + profile, '--headless',
+    '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-sync',
+    '--use-mock-keychain', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
+    '--remote-debugging-port=0', 'about:blank'], { stdio: 'ignore' });
+  for (let i = 0; i < 200; i++) {
+    if (await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '')) break;
+    await delay(50);
+  }
   const [port, path] = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).trim().split('\n');
   cdp = await CDP.connect(`ws://127.0.0.1:${port}${path}`);
-  const { targetInfos } = await cdp.send('Target.getTargets');
-  const blocker = targetInfos.find(t => t.url === 'chrome-extension://blockjmkbacgjkknlgpkjjiijinjdanf/background.html');
-  assert.ok(blocker, 'Missing built-in blocker');
-  const session = await cdp.attach(blocker.targetId);
-  await cdp.evaluate(session, "(async () => { const {background} = await import(chrome.runtime.getURL('js/start.js')); await background.default.isReadyPromise; })()");
+  const session = await readyBlocker(cdp);
+  // Cancel the first browser-initiated load in an untouched tab. Chromium
+  // retains this pending entry even though there is no request to protect.
+  const retained = origin + '/retained';
+  await cdp.send('Target.createTarget', { url: retained });
+  for (let i = 0; !attempts && i < 100; i++) await delay(50);
+  assert.equal(attempts, 1);
+  const id = await cdp.evaluate(session, `chrome.tabs.query({}).then(tabs => tabs.find(t => t.pendingUrl === ${JSON.stringify(retained)}).id)`);
+  stopInitial();
+  const inspect = () => cdp.evaluate(session, `chrome.tabs.get(${id}).then(({ pendingUrl, url, status }) => ({ pendingUrl, url, status }))`);
+  let tab = await inspect();
+  for (let i = 0; tab.status === 'loading' && i < 100; i++) { await delay(50); tab = await inspect(); }
+  console.log('Stopped initial navigation', tab);
+  assert.equal(tab.status, 'complete');
+  assert.equal(tab.pendingUrl, retained);
+  await cdp.evaluate(session, `chrome.tabs.reload(${id})`);
+  for (let i = 0; i < 100 && (await inspect()).url !== retained; i++) await delay(50);
+  assert.equal((await inspect()).url, retained);
+  assert.equal(attempts, 2);
+  console.log('PASS recovery of a retained first navigation');
+  context = (await chromium.connectOverCDP(`ws://127.0.0.1:${port}${path}`)).contexts()[0];
   const page = await context.newPage();
   const stable = await context.newPage();
   await stable.goto(origin + '/stable');
@@ -84,8 +113,14 @@ try {
   assert.deepEqual(requests.sort(), ['/destination', '/stable']);
 } finally {
   resume?.();
+  await context?.browser()?.close().catch(() => {});
+  await cdp?.send('Browser.close', {}, undefined, 2000).catch(() => {});
   cdp?.socket.close();
-  await context?.close();
+  if (browser && browser.exitCode === null && !browser.signalCode) {
+    const kill = setTimeout(() => browser.kill(), 3000);
+    await once(browser, 'exit');
+    clearTimeout(kill);
+  }
   server.close();
   await rm(profile, { recursive: true, force: true });
 }

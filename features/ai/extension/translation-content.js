@@ -60,12 +60,19 @@
   // Look ahead once before normal document traversal. Yield between slices
   // and cap retained nodes even on pages with many overlapping elements.
   function prioritizeViewport() {
-    const cursor = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+    let cursor;
     const range = document.createRange();
     let visited = 0;
     function collect() {
       viewportTimer = null;
       if (!active || checkNavigation()) return;
+      const root = document.body || document.documentElement;
+      if (!cursor || cursor.root !== root || !root.contains(cursor.currentNode)) {
+        // Detached cursors cannot advance. Rebuild the queue without resetting
+        // the work limit, even if the site keeps replacing the same content.
+        cursor = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        priority = [];
+      }
       const deadline = performance.now() + 8;
       let node;
       while (visited < 50000 && priority.length < 256 && (node = cursor.nextNode())) {
