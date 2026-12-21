@@ -1,0 +1,58 @@
+name: Breezer Linux packaging
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/linux-packaging.yml
+      - packaging/linux/**
+      - script/*linux*.py
+      - script/breezer_release.py
+      - script/breezer_platform_cache.py
+      - script/apply_breezer_workspace.py
+      - tests/linux*
+      - tests/platform_cache_test.py
+      - features/ai/extension/icon128.png
+      - features/ai/extension/manifest.json
+      - features/ai/extension/platform.js
+      - features/ai/extension/release-info.js
+      - features/ai/extension/workspace.js
+      - LICENSE
+      - LICENSE.ungoogled_chromium
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-packaging-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  package-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Check desktop entry and launcher
+        run: |
+          if ! command -v desktop-file-validate; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends desktop-file-utils
+          fi
+          desktop-file-validate packaging/linux/breezer.desktop
+          sh -n packaging/linux/breezer
+          node --check tests/linux_desktop.mjs
+      - name: Build and check disposable packages with dpkg-deb
+        run: python tests/linux_package_test.py -v
+      - name: Check cache sizing and PDF tab ancestry
+        run: |
+          command -v clang++
+          python tests/platform_cache_test.py -v

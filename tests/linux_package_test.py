@@ -81,9 +81,25 @@ class LinuxPackageTest(unittest.TestCase):
         self.assertEqual(deb.read_bytes(), linux.package(self.build, self.root / 'again').read_bytes())
         with self.assertRaises(FileExistsError):
             linux.package(self.build, self.release)
+
+    def test_package_commands(self):
+        command = [sys.executable, ROOT / 'script/package_breezer_linux.py', 'package', self.build, self.release]
+        deb = Path(subprocess.check_output(command, text=True).strip())
+        digest = hashlib.sha256(deb.read_bytes()).hexdigest()
+        verify = [sys.executable, ROOT / 'script/verify_breezer_linux.py', deb, '--sha256', digest]
+        subprocess.run([*verify, '--upgrade-from', '1.3.7'], check=True, capture_output=True)
+        rejected = subprocess.run([*verify, '--upgrade-from', self.version], capture_output=True, text=True)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn('newer stable version', rejected.stderr)
         if sys.platform == 'linux':
-            self.assertEqual(subprocess.check_output(['dpkg-deb', '-f', deb, 'Version'], text=True).strip(),
-                             self.version)
+            subprocess.run(['sha256sum', '--check', deb.name + '.sha256'], cwd=self.release, check=True)
+            metadata = subprocess.check_output(
+                ['dpkg-deb', '--show', '--showformat=${Package} ${Version} ${Architecture}', deb], text=True)
+            self.assertEqual(metadata, f'breezer {self.version} amd64')
+            unpacked = self.root / 'unpacked'
+            subprocess.run(['dpkg-deb', '--extract', deb, unpacked], check=True)
+            for name, path in linux.payload(self.build).items():
+                self.assertEqual((unpacked / name).read_bytes(), path.read_bytes(), name)
 
     def test_prepare_only_staged_platform(self):
         target = self.root / 'components/breezer_ai/platform.js'
@@ -202,6 +218,11 @@ class LinuxPackageTest(unittest.TestCase):
             (self.build / 'chrome').write_bytes(bytes(120))
             with self.assertRaisesRegex(ValueError, 'Installed file differs'):
                 verifier.verify(deb, self.version, digest, installed=True)
+            # --installed must still enforce architecture when disk and package agree.
+            with patch.object(linux, 'payload', return_value=files):
+                invalid = linux.package(self.build, self.root / 'invalid')
+            with self.assertRaisesRegex(ValueError, 'x86-64 Linux ELF'):
+                verifier.verify(invalid, self.version, linux.sha256(invalid), installed=True)
 
     def test_launcher_isolates_profile_and_preserves_arguments(self):
         script = (linux.LINUX / 'breezer').read_text()

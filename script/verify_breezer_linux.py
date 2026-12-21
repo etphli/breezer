@@ -88,17 +88,19 @@ def verify(deb, version, digest, *, previous=None, installed=False):
             raise ValueError(f'Invalid payload size or permissions: {name}')
         files.add(name)
         size += (item.size + 1023) // 1024
+        if Path(name).name in linux.EXECUTABLES | {'chrome-sandbox'} or '.so' in name:
+            # Leave the stream positioned at byte zero for the installed-file comparison.
+            linux.check_elf(stream.peek(64)[:64], item.size, name)
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest() if installed or name in linux.DESKTOP else None
+        if name in linux.DESKTOP and digest != linux.sha256(linux.DESKTOP[name]):
+            raise ValueError(f'Unexpected desktop integration: {name}')
         if installed:
             target = Path('/') / name
             info = target.lstat()
             if (not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_gid
                     or stat.S_IMODE(info.st_mode) != item.mode or info.st_size != item.size
-                    or linux.sha256(target) != hashlib.file_digest(stream, 'sha256').hexdigest()):
+                    or linux.sha256(target) != digest):
                 raise ValueError(f'Installed file differs from package: {name}')
-        elif Path(name).name in linux.EXECUTABLES | {'chrome-sandbox'} or '.so' in name:
-            linux.check_elf(stream.read(64), item.size, name)
-        elif name in linux.DESKTOP and stream.read() != linux.DESKTOP[name].read_bytes():
-            raise ValueError(f'Unexpected desktop integration: {name}')
 
     read_tar(deb, 'data', check_data)
     missing = (required | linux.DESKTOP.keys()) - files

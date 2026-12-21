@@ -68,4 +68,12 @@ python3 tests/platform_cache_test.py -v
 node --check tests/linux_desktop.mjs
 ```
 
-Wire the Python and syntax checks into Linux source CI. Reserve desktop tests for an authorized native runner. A release still needs matching source and third-party notices, signing and provenance review, dependency and desktop evidence, a published artifact and independent download verification. Only then expose the exact pair on the download page and in the README. This workflow uses manual full-package apt upgrades. It provides no signed apt repository, nightly channel, delta updates, automatic rollback, AppImage, RPM, Arch or Flatpak artifact.
+The [Linux packaging workflow](../.github/workflows/linux-packaging.yml) runs on relevant pull requests and manual dispatch. It checks the desktop file, package commands, SHA-256 sidecar, dpkg metadata and unpacked fixture contents without installing Breezer. It checks the desktop harness syntax only. Reserve desktop tests for an authorized native runner.
+
+### Evidence and remaining gates
+
+On 21 December 2026 the macOS arm64 host passed all 10 synthetic packaging tests with Python 3.11 and 3.14 using bsdtar, plus the three platform source tests and shell and Node syntax checks. The installed-file fixture simulates dpkg status and root ownership. A malformed executable that matched the simulated installation passed before the verifier fix and was rejected after it. No Linux browser ran on this host. The Linux-specific dpkg and desktop-file checks still need a runner.
+
+Record the source SHA, OS, architecture, package digest, dpkg output and sandbox status for each native run. Attach clean launch and upgrade logs, blocker and pin results, cache measurements, dictionary and PDF results and rollback evidence. Keep fixture archives out of release assets.
+
+A release still needs matching source and third-party notices, signing and provenance review, dependency and desktop evidence, a published artifact and independent download verification. Only then expose the exact pair on the download page and in the README. This workflow uses manual full-package apt upgrades. It provides no signed apt repository, nightly channel, delta updates, automatic rollback, AppImage, RPM, Arch or Flatpak artifact.
