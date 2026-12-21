@@ -1,4 +1,4 @@
-"""Check Breezer's explicit discard branch against the pinned Chromium call site."""
+"""Check Breezer's reload and discard guards against the pinned Chromium call site."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,11 +11,23 @@ import apply_breezer_workspace as workspace
 
 SOURCE = "chrome/browser/extensions/api/tabs/tabs_api.cc"
 BEFORE = b"""#include "chrome/browser/resource_coordinator/tab_lifecycle_unit_external.h"
+  web_contents->GetController().Reload(
     contents = tab_list->DiscardTab(tab_list->GetTab(tab_index)->GetHandle());
 """
 
 
 class SleepTests(unittest.TestCase):
+    def test_pending_navigation_takes_priority_over_blocker_recovery(self):
+        source = workspace.transform(SOURCE, BEFORE).decode()
+        guard, reload_call = source.split('  web_contents->GetController().Reload(')
+        self.assertIn('extension()->id() == "blockjmkbacgjkknlgpkjjiijinjdanf" &&', guard)
+        self.assertIn('params->tab_id && !bypass_cache && !user_gesture() &&', guard)
+        self.assertIn('web_contents->GetController().GetPendingEntry()', guard)
+        self.assertIn('return RespondNow(NoArguments());', guard)
+        self.assertNotIn('GetPendingEntry()', reload_call.split('#if')[0])
+        with self.assertRaises(ValueError):
+            workspace.transform(SOURCE, BEFORE.replace(b'Reload(', b'OtherReload('))
+
     def test_only_named_component_discards_are_guarded(self):
         after = workspace.transform(SOURCE, BEFORE)
         self.assertEqual(after, workspace.transform(SOURCE, after))

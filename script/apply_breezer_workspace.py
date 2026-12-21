@@ -520,8 +520,18 @@ def _bookmark_bar_replacements():
     )]
 
 
-def _sleep_replacements():
-    """Apply only to explicit discards from the bundled component."""
+def _tab_api_replacements():
+    """Guard background reloads and explicit discards by bundled extensions."""
+    reload_call = '  web_contents->GetController().Reload('
+    reload_guard = """  // Blocker startup can request a recovery reload of the old document
+  // while the next navigation is awaiting response headers. Reload would
+  // cancel that navigation. Keep explicit user and cache-bypass reloads.
+  if (extension() && extension()->id() == "blockjmkbacgjkknlgpkjjiijinjdanf" &&
+      params->tab_id && !bypass_cache && !user_gesture() &&
+      web_contents->GetController().GetPendingEntry()) {
+    return RespondNow(NoArguments());
+  }
+"""
     include = '#include "chrome/browser/resource_coordinator/tab_lifecycle_unit_external.h"'
     discard = '    contents = tab_list->DiscardTab(tab_list->GetTab(tab_index)->GetHandle());'
     guard = """#if BUILDFLAG(ENABLE_EXTENSIONS)
@@ -558,6 +568,7 @@ def _sleep_replacements():
 #include "components/performance_manager/public/graph/page_node.h"
 #include "components/performance_manager/public/performance_manager.h"
 """.rstrip()),
+        (reload_call, reload_guard + reload_call),
         (discard, guard + discard),
     ]
 
@@ -1016,7 +1027,7 @@ def replacements():
                 ');\n',
             ),
         ],
-        "chrome/browser/extensions/api/tabs/tabs_api.cc": _sleep_replacements(),
+        "chrome/browser/extensions/api/tabs/tabs_api.cc": _tab_api_replacements(),
         "chrome/browser/ui/browser_command_controller.cc": _numbered_tab_replacements(),
         AVATAR_STATE: _avatar_replacements(),
         HIDDEN_SCROLLBAR: hidden_scrollbar_replacements(),
