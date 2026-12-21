@@ -376,6 +376,9 @@ try {
       return tabs.length === 2 && tabs[0].splitViewId >= 0 &&
         tabs[0].splitViewId === tabs[1].splitViewId && tabs;
     });
+    const markerCount = () => hostB.evaluate('document.querySelectorAll("#today > .row[data-pane]:not(.leaving)").length');
+    await waitFor('both split markers in window B', async () => (await markerCount()) === 2);
+    await hostB.screenshot('host-window-b-split.png');
     assert.equal((await splitCommand('createSplitView', alphaB, peer.id)).ok, false);
     assert.equal((await splitCommand('editSplitView', alphaB, alphaA, 'exit')).ok, false);
     assert.equal((await splitCommand('editSplitView', alphaB, -1, 'exit')).ok, false);
@@ -388,6 +391,7 @@ try {
     assert.ok((await splitCommand('editSplitView', alphaB, peer.id, 'exit')).ok);
     assert.ok((await windowTabs(windowB)).every(tab => !(tab.splitViewId >= 0)));
     assert.equal((await splitCommand('editSplitView', alphaB, peer.id, 'swap')).ok, false);
+    await waitFor('split markers cleared', async () => (await markerCount()) === 0);
     pass('splitControls', 'Validated pair identity, swap, layout commands and exit within the owning window');
   } finally {
     await worker.evaluate(id => chrome.tabs.remove(id), peer.id);
