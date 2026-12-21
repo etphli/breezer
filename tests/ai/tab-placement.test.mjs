@@ -215,3 +215,26 @@ test('a window query cannot retire a sibling still joining the opener group', as
   placement.created(second);
   assert.deepEqual(calls, [['move', 5, { index: 2 }], ['move', 6, { index: 3 }]]);
 });
+
+test('an inherited sibling waits for an older group join before moving', async () => {
+  const { state, today, tabs, placement } = fixture({ newTabPosition: 'below' });
+  today[1].groupId = today[2].groupId = 8;
+  const order = [1, 2, 3, 4, 5];
+  let release;
+  tabs.group = () => new Promise(resolve => { release = resolve; });
+  tabs.move = async (id, { index }) => {
+    order.splice(order.indexOf(id), 1);
+    order.splice(index, 0, id);
+  };
+  const first = { id: 5, index: 4, windowId: 7, openerTabId: 2 };
+  state.tabs.set(5, first);
+  placement.created(first);
+  placement.refreshed(placement.snapshot());
+  order.splice(2, 0, 6);
+  const second = { ...first, id: 6, index: 2, groupId: 8 };
+  state.tabs.set(6, second);
+  placement.created(second);
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(order, [1, 2, 5, 6, 3, 4]);
+});

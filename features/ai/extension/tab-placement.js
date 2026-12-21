@@ -8,6 +8,7 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
   // A single tab update can arrive while its neighbours still have stale
   // indices. Only retire pending moves on a complete window snapshot.
   const planned = new Map();
+  const groupMoves = new Map();
   let sequence = 0;
   let settled = 0;
   // A query can start during a group join and return after the move.
@@ -58,22 +59,33 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
     // Record the destination before any await so rapid siblings see it.
     const plan = { index: target, until: Infinity, settled: Infinity };
     if (target !== undefined && state.tabs.has(tab.id)) planned.set(tab.id, plan);
-    // Chromium may already have inherited the group. Joining an existing
-    // group can append the tab, so correct its position afterwards.
-    try {
-      if (source.groupId >= 0 && source.groupId !== tab.groupId && tabs.group) {
-        await tabs.group({ groupId: source.groupId, tabIds: [tab.id] });
-      } else if (tab.index === target) return;
-      if (target === undefined) return;
-      await tabs.move(tab.id, { index: target });
-    } catch {
-      if (planned.get(tab.id) === plan) planned.delete(tab.id);
-      // A closed group, drag or detached tab can invalidate the destination.
-      // Keep the newly created tab at Chromium's chosen position.
-    } finally {
-      plan.settled = ++settled;
-      plan.until = now() + 2000;
+    // Joining a group appends the new tab. Apply the group's moves in
+    // creation order even when a later child has inherited the group.
+    const group = source.groupId;
+    const previous = group >= 0 && groupMoves.get(group);
+    async function move() {
+      try {
+        if (previous) {
+          await previous;
+          if (!state.tabs.has(tab.id) || !state.tabs.has(source.id)) return;
+        }
+        if (group >= 0 && group !== tab.groupId && tabs.group) {
+          await tabs.group({ groupId: group, tabIds: [tab.id] });
+        } else if (!previous && tab.index === target) return;
+        if (target !== undefined) await tabs.move(tab.id, { index: target });
+      } catch {
+        // A closed group, drag or detached tab can invalidate the destination.
+        if (planned.get(tab.id) === plan) planned.delete(tab.id);
+      } finally {
+        plan.settled = ++settled;
+        plan.until = now() + 2000;
+      }
     }
+    const pending = move();
+    if (!(group >= 0)) return pending;
+    groupMoves.set(group, pending);
+    await pending;
+    if (groupMoves.get(group) === pending) groupMoves.delete(group);
   }
 
   async function newTab() {
