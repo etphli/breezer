@@ -39,7 +39,10 @@ class Overlay(unittest.TestCase):
             self.assertLess(tabs.index('if (is_pwa)'), tabs.index('BZAddBrowserWebKitCommands'))
             self.assertLess(tabs.index('BZAddBrowserWebKitCommands'), tabs.index('return item;'))
             self.assertIn('BZRemoveWebKitProfile', storage.read_text())
-            self.assertIn('BZCloseWebKitWindows', storage.read_text())
+            for notification in ('NotifyIsSigninRequiredChanged', 'NotifyProfileIsManagedChanged'):
+                method = storage.read_text().split('ProfileAttributesStorage::' + notification + '(')[1].split('\n}')[0]
+                self.assertEqual(method.count('BZCloseWebKitWindows(profile_path.value().c_str());'), 1)
+                self.assertNotIn('BZRemoveWebKitProfile', method)
             for folder in (webkit.COCOA, webkit.PROFILES):
                 self.assertEqual((tree / folder / 'BUILD.gn').read_text().count(
                     '//chrome/browser/ui/breezer_webkit:webkit_host'), 1)
