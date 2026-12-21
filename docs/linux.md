@@ -1,0 +1,81 @@
+# Breezer Linux amd64 candidate
+
+**Release blocked.** The tools below package an existing Linux x86-64 build. There is no verified Linux download or completed native acceptance run here. Keep `linux-download`, `ardia-38` and `ardia-62` open until their [queue criteria](update-queue.md) have evidence. Follow the [release policy](../RELEASE_POLICY.md) before publication.
+
+## Input and package
+
+Use Python 3.11 or newer, a trusted Linux build host and an isolated, clean checkout of the candidate commit. Record the commit, toolchain, GN args, engine revision and build logs. A full Linux Chromium checkout, Helium platform patches, Breezer branding, workspace, blocker, AI component and Linux GN configuration must already be available. The macOS preparation and signing scripts do not produce these inputs.
+
+After staging the shared extension into `components/breezer_ai`, run the Linux preparation step **before** compiling. Repeat it if staging overwrites the component. It changes only the prepared copy of `platform.js` and leaves the macOS updater and native helper disabled. Use a non-component Release build with an external V8 context snapshot, bundled ANGLE, Crashpad, sandbox helper and English locale. From the repository root with `SRC` pointing at the prepared tree, run
+
+```sh
+python3 script/package_breezer_linux.py prepare "$SRC"
+(cd "$SRC" && autoninja -C out/Release chrome chrome_sandbox)
+python3 script/package_breezer_linux.py package "$SRC/out/Release" build/linux-candidate
+```
+
+The [Helium Linux 0.20.1.1 patches](https://github.com/imputnet/helium-linux/blob/0.20.1.1/patches/helium/linux/rename-chrome-binary.patch) keep the `chrome` build target and emit `helium` and `helium_crashpad_handler`. Keep those filenames together. The launcher sets [`HELIUM_DESKTOP`](https://github.com/imputnet/helium-linux/blob/0.20.1.1/patches/helium/linux/change-chromium-branding.patch) to `breezer.desktop` and uses `breezer` for the window class and [Wayland app ID](https://github.com/chromium/chromium/blob/156.0.8078.47/chrome/browser/ui/views/frame/browser_native_widget_aura_linux.cc).
+
+The destination must be new. Expect `Breezer-vVERSION-linux-amd64.deb` and its `.deb.sha256` sidecar. The version comes from the extension manifest and release metadata. Packaging checks the generated native identity, selected [GRIT resources](https://chromium.googlesource.com/chromium/src/+/HEAD/tools/grit/grit/format/data_pack.py) in the final pack and ELF headers. It packages only listed runtime files, locales, licenses, the existing 128 px Breezer icon, [launcher](../packaging/linux/breezer) and [desktop entry](../packaging/linux/breezer.desktop). These checks cannot attest the build or establish that its code runs.
+
+All files in the [Debian archive](https://manpages.debian.org/bookworm/dpkg-dev/deb.5.en.html) are root-owned. Only the sandbox helper at `/opt/breezer/chrome-sandbox` has mode 4755. Review that helper against the trusted build before any install. Never package an untrusted output directory. There are no maintainer scripts, profile migrations, remote downloads or changes to system sandbox policy. The launcher supplies a dedicated [Chromium user data directory](https://chromium.googlesource.com/chromium/src/+/HEAD/docs/user_data_dir.md) under `$XDG_CONFIG_HOME/breezer` or `~/.config/breezer`. An explicit user data directory takes precedence.
+
+## Verify before installing
+
+Obtain the expected SHA-256 from a separately authenticated build or release record. A sidecar alone can be replaced along with the package. Keep the candidate in a private directory. Use the matching source checkout and set `DEB` to the absolute package path, `VERSION` to the expected stable version and `DIGEST` to the trusted lowercase hash.
+
+```sh
+python3 script/verify_breezer_linux.py "$DEB" --version "$VERSION" --sha256 "$DIGEST"
+dpkg-deb --info "$DEB"
+dpkg-deb --contents "$DEB"
+desktop-file-validate packaging/linux/breezer.desktop
+```
+
+The verifier reads the package via dpkg on Linux or bsdtar on macOS without extracting it. It checks the exact checksum record, name, Debian metadata, allowed paths, ownership and modes. On Linux, use `--installed` after installation to check dpkg status, architecture and version and compare each installed file against the package. Verify each older build with its own matching packaging sources if those have changed.
+
+## Clean desktop and upgrade rehearsal
+
+Only perform installation in an explicitly authorized, disposable amd64 desktop VM with no personal data or mounted host profiles. Take a VM snapshot first. Use Debian and Ubuntu images with normal sandbox policy. Record OS and display session versions and all command output. Install the test harness dependencies from the repository with Node 24 and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --prefix tests/ai`. The test launches the installed application under a regular account.
+
+1. Check that Breezer is absent. Verify the candidate as above, review the apt simulation for dependency gaps and unexpected removals, then run the clean installation in the VM.
+
+   ```sh
+   apt -s install "$DEB"
+   sudo apt install "$DEB"
+   python3 script/verify_breezer_linux.py "$DEB" --version "$VERSION" --sha256 "$DIGEST" --installed
+   BREEZER_TEST_CACHE=1 node tests/linux_desktop.mjs "$VERSION"
+   ```
+
+2. Check menu launch, desktop icon, window grouping, open-with for links and PDFs, private window and the actual default profile path in `chrome://version`. Check `chrome://sandbox`, absence of sandbox bypass flags and native Wayland on a Wayland session. Repeat on X11. Verify opt-in login launch via the desktop's startup applications settings, then remove that choice and log in again. Installation itself must leave login and default-browser choices alone.
+3. On a second clean VM, install a verified earlier Breezer amd64 build. If no earlier Linux release exists, build an accurately versioned baseline from earlier source and label it as a rehearsal. Keep this separate from a released upgrade claim. Preserve a snapshot of the baseline with synthetic bookmarks, tabs and logins. Set `OLD` to the installed version and verify the new artifact before continuing.
+
+   ```sh
+   OLD="$(dpkg-query -W -f='${Version}' breezer)"
+   python3 script/verify_breezer_linux.py "$DEB" --version "$VERSION" --sha256 "$DIGEST" --upgrade-from "$OLD"
+   BREEZER_TEST_CACHE=1 node tests/linux_desktop.mjs "$OLD" "$VERSION"
+   ```
+
+   When the test pauses with all its windows closed, use another terminal in the VM to run the apt simulation, installation and installed verification from step 1. Confirm apt reports an upgrade of `breezer`. Resume the test. Check the separate baseline desktop profile and synthetic logins manually too.
+4. Repeat with a corrupted copy. Verification must stop before apt. On a disposable snapshot, simulate startup failure by withholding a required runtime file, confirm failure and restore the complete pre-upgrade VM snapshot. Verify the baseline launches with its original data. Never open a migrated profile with an older executable. Record the recovery result before accepting rollback.
+
+The [desktop test](../tests/linux_desktop.mjs) creates a private home and profile. It checks live renderer seccomp and no-new-privileges status, follows a loopback link, requires a blocked ad script with no request reaching the fixture, writes a pin through the packaged workspace store and checks its URL on relaunch and after upgrade. The optional cache run sends 640 MiB of loopback data and checks the observed HTTP disk cache after shutdown. Repeat on independent profiles and investigate path or accounting differences. Separately test dictionary download, interrupted download and retry, offline fallback, and a PDF link that opens a new tab with the PDF tab as opener. Record real native results, including any failures.
+
+## Scope and integration
+
+Run these checks without installing a package. The Python tests build synthetic archives and verify rejection cases. They never execute the fake ELF files.
+
+```sh
+python3 tests/linux_package_test.py -v
+python3 tests/platform_cache_test.py -v
+node --check tests/linux_desktop.mjs
+```
+
+The [Linux packaging workflow](../.github/workflows/linux-packaging.yml) runs on relevant pull requests and manual dispatch. It checks the desktop file, package commands, SHA-256 sidecar, dpkg metadata and unpacked fixture contents without installing Breezer. It checks the desktop harness syntax only. Reserve desktop tests for an authorized native runner.
+
+### Evidence and remaining gates
+
+On 21 December 2026 the macOS arm64 host passed all 11 synthetic packaging tests with Python 3.11 and 3.14 using bsdtar, plus the three platform source tests and shell and Node syntax checks. The installed-file fixture simulates dpkg status and root ownership. A malformed executable that matched the simulated installation passed before the verifier fix and was rejected after it. No Linux browser ran on this host. The Linux-specific dpkg and desktop-file checks still need a runner.
+
+Record the source SHA, OS, architecture, package digest, dpkg output and sandbox status for each native run. Attach clean launch and upgrade logs, blocker and pin results, cache measurements, dictionary and PDF results and rollback evidence. Keep fixture archives out of release assets.
+
+A release still needs matching source and third-party notices, signing and provenance review, dependency and desktop evidence, a published artifact and independent download verification. Only then expose the exact pair on the download page and in the README. This workflow uses manual full-package apt upgrades. It provides no signed apt repository, nightly channel, delta updates, automatic rollback, AppImage, RPM, Arch or Flatpak artifact.
