@@ -368,7 +368,12 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
   if (HAS_NATIVE_HELPER && typeof api.runtime?.sendNativeMessage === 'function') mountModelSettings(api);
   if (HAS_NATIVE_HELPER) void mountSearchSettings(api, document);
   mountAutomation(api);
-  mountAgentControls(api);
+  if (PLATFORM === 'mac') mountAgentControls(api);
+  else {
+    $('agent-enabled').closest('.setting-row').remove();
+    $('agent-error').remove();
+    $('agent-grants').remove();
+  }
   const tabCost = $('tab-cost');
   mountTabCost({ api, root: tabCost });
   if (!tabCost.childElementCount) tabCost.closest('section').remove();
