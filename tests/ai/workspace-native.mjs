@@ -299,9 +299,9 @@ try {
     throw new Precondition('chrome.breezerPrivate is absent in the Breezer AI service worker; this binary predates the native workspace.');
   }
   assert.deepEqual(surface.breezerPrivate, [
-    'authorizeCurrentPage', 'captureCurrentPdfContext', 'controlTabMedia', 'createSplitView',
+    'authorizeCurrentPage', 'captureCurrentPdfContext', 'clearRecentlyClosed', 'controlTabMedia', 'createSplitView',
     'editSplitView', 'exchangeWorkspaceSync',
-    'getAppearance', 'getBrowserStats', 'getResearchTabs', 'getSearchEngines', 'getTabCpu',
+    'getAppearance', 'getBrowserStats', 'getRecentlyClosedIds', 'getResearchTabs', 'getSearchEngines', 'getTabCpu',
     'getTabMedia', 'getTabMediaArtwork', 'isCurrentPdf', 'nextOmniboxResult', 'openNetworkPanel', 'openOmnibox',
     'queryOmnibox', 'readResearchTab', 'readWorkspaceSync', 'seekTabMedia',
     'setAppearance', 'setPeekSources', 'setSearchEngine', 'setSidebarCollapsed',

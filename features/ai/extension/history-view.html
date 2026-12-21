@@ -36,6 +36,7 @@
       <option value="30">Last 30 days</option>
     </select>
   </div>
+  <button id="clearClosed" hidden>Clear recently closed…</button>
   <div id="selection" hidden>
     <span id="count" role="status"></span>
     <button id="clear">Deselect</button>
@@ -61,6 +62,11 @@
   <h2 id="eraseTitle">Clear all imported history?</h2>
   <p>This removes all imported visits, including those outside your search. Your original file and Breezer’s browsing history won’t change. You can’t undo this.</p>
   <footer><button id="keep" autofocus>Cancel</button><button id="eraseConfirm">Clear all imported visits</button></footer>
+</dialog>
+<dialog id="closedDialog" aria-labelledby="closedTitle" aria-describedby="closedScope">
+  <h2 id="closedTitle">Clear recently closed in this profile?</h2>
+  <p id="closedScope">This removes all recently closed tabs, groups, splits and windows, including items outside the current search. You won’t be able to reopen them from Recently closed. Your browsing history, imported visits and open tabs stay intact.</p>
+  <footer><button id="keepClosed" autofocus>Cancel</button><button id="confirmClosed">Clear recently closed</button></footer>
 </dialog>
 </body>
 </html>

@@ -140,6 +140,7 @@ namespace breezerPrivate {
   callback AppearanceCallback = void(Appearance appearance);
   callback BooleanCallback = void(boolean allowed);
   callback VoidCallback = void();
+  callback ClosedEntryIdsCallback = void(long[] ids);
 
   dictionary PdfPageContext {
     boolean isPdf;
@@ -250,6 +251,10 @@ namespace breezerPrivate {
   callback TabMediaArtworkCallback = void(DOMString artwork);
 
   interface Functions {
+    // Active History tab only. Confirmation must match the reviewed entries.
+    static void getRecentlyClosedIds(ClosedEntryIdsCallback callback);
+    static void clearRecentlyClosed(long[] ids, optional VoidCallback callback);
+
     static void getSearchEngines(SearchEnginesCallback callback);
     static void setSearchEngine(DOMString id, SearchEnginesCallback callback);
     static void readWorkspaceSync(WorkspaceSyncCallback callback);
