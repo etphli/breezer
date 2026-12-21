@@ -9,19 +9,32 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
   const below = () => state.store?.prefs.belowCurrent;
   const firstToday = () => state.model?.today[0]?.index;
   const after = source => source.pinned ? firstToday() : source.index + 1;
+  // Successive children of one source keep their opening order: each joins
+  // the end of the run of earlier siblings directly below the source.
+  function afterSiblings(source, child) {
+    let index = after(source);
+    if (source.pinned || index === undefined) return index;
+    const byIndex = new Map();
+    for (const tab of state.tabs.values()) {
+      if (tab.windowId === source.windowId && tab.id !== child.id) byIndex.set(tab.index, tab);
+    }
+    while (origins.get(byIndex.get(index)?.id) === source.id) index++;
+    return index;
+  }
 
   async function place(tab, source) {
     if (!tab || !source || tab.id === source.id || tab.windowId !== source.windowId || tab.pinned) return;
+    const target = afterSiblings(source, tab);
     origins.set(tab.id, source.id);
     // Chromium may already have inherited the group. Joining an existing
     // group can append the tab, so correct its position afterwards.
     try {
       if (source.groupId >= 0 && source.groupId !== tab.groupId && tabs.group) {
         await tabs.group({ groupId: source.groupId, tabIds: [tab.id] });
-      } else if (tab.index === after(source)) return;
-      let index = after(source);
+      } else if (tab.index === target) return;
+      let index = target;
       if (index === undefined) return;
-      if (!source.pinned && tab.index <= source.index) index--;
+      if (!source.pinned && tab.index < index) index--;
       await tabs.move(tab.id, { index });
     } catch {
       // A closed group, drag or detached tab can invalidate the destination.
@@ -32,7 +45,7 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
   async function newTab() {
     const position = tabPreference(state.store.prefs, 'newTabPosition');
     const source = position === 'below' ? activeTab() : null;
-    const index = source ? after(source) : position === 'top' ? firstToday() : undefined;
+    const index = source ? afterSiblings(source, {}) : position === 'top' ? firstToday() : undefined;
     const tab = await createTab({ index });
     // A close or detach may have already cleared this tab before create resolved.
     if (source && tab && state.tabs.has(source.id) && state.tabs.has(tab.id)) await place(tab, source);
@@ -84,7 +97,9 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
       if (best) return best;
     }
     const at = visible.findIndex(tab => tab.id === current.id);
-    return visible.slice(at + 1).find(available) || visible.slice(0, at).findLast(available);
+    const next = () => visible.slice(at + 1).find(available);
+    const previous = () => visible.slice(0, at).findLast(available);
+    return state.store.prefs.closeSuccessor === 'above' ? previous() || next() : next() || previous();
   }
 
   function forget(id) {

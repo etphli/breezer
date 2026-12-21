@@ -201,7 +201,7 @@ export function normalizeStore(raw) {
     newTabPosition: prefs.newTabPosition === 'top' ? 'top' : 'bottom',
     // Keep the synced top/bottom field readable by earlier clients.
     ...(prefs.belowCurrent === true ? { belowCurrent: true } : {}),
-    ...(prefs.closeSuccessor === 'recent' ? { closeSuccessor: 'recent' } : {}),
+    ...(['recent', 'above'].includes(prefs.closeSuccessor) ? { closeSuccessor: prefs.closeSuccessor } : {}),
     closeButton: prefs.closeButton === 'always' ? 'always' : 'hover',
     folderColors: FOLDER_COLOR_MODES.includes(prefs.folderColors) ? prefs.folderColors : 'off',
   };
@@ -502,8 +502,8 @@ export function setPrefs(store, patch) {
     }
   }
   if (patch.closeSuccessor !== undefined) {
-    if (!['adjacent', 'recent'].includes(patch.closeSuccessor)) throw new Error('Invalid close successor.');
-    if (patch.closeSuccessor === 'recent') store.prefs.closeSuccessor = 'recent';
+    if (!['adjacent', 'above', 'recent'].includes(patch.closeSuccessor)) throw new Error('Invalid close successor.');
+    if (patch.closeSuccessor !== 'adjacent') store.prefs.closeSuccessor = patch.closeSuccessor;
     else delete store.prefs.closeSuccessor;
   }
   if (patch.closeButton !== undefined) {

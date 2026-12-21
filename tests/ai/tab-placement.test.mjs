@@ -110,7 +110,7 @@ test('settings radios show the saved placement and keyboard-select the next choi
   const { wireRadioGroup, setRadioValue } = await import('../../features/ai/extension/settings-controls.js');
   const { document } = createDom(readFileSync(new URL('../../features/ai/extension/preferences.html', import.meta.url), 'utf8'));
   const { state: { store } } = fixture();
-  for (const [key, from, to] of [['newTabPosition', 'bottom', 'below'], ['closeSuccessor', 'adjacent', 'recent']]) {
+  for (const [key, from, to] of [['newTabPosition', 'bottom', 'below'], ['closeSuccessor', 'adjacent', 'above']]) {
     const group = document.querySelector(`[data-pref="${key}"]`);
     const draw = () => setRadioValue(group, tabPreference(store.prefs, key));
     wireRadioGroup(group, value => {
@@ -125,4 +125,25 @@ test('settings radios show the saved placement and keyboard-select the next choi
     assert.equal(tabPreference(store.prefs, key), to);
     assert.equal(group.querySelector(`[data-value="${to}"]`).getAttribute('aria-checked'), 'true');
   }
+});
+
+test('successive children keep opening order below their source', () => {
+  const { state, calls, placement } = fixture({ newTabPosition: 'below' });
+  // Chromium appends links at the end; each child should follow earlier siblings.
+  const first = { id: 5, windowId: 7, index: 4, openerTabId: 2 };
+  state.tabs.set(5, first);
+  placement.created(first);
+  first.index = 2;
+  for (const tab of state.tabs.values()) if (tab.id !== 5 && tab.index >= 2) tab.index++;
+  const second = { id: 6, windowId: 7, index: 5, openerTabId: 2 };
+  state.tabs.set(6, second);
+  placement.created(second);
+  assert.deepEqual(calls, [['move', 5, { index: 2 }], ['move', 6, { index: 3 }]]);
+});
+
+test('above prefers the previous tab and falls back below', () => {
+  const { today, placement, state } = fixture({ closeSuccessor: 'above' });
+  assert.equal(tabPreference(normalizeStore(structuredClone(state.store)).prefs, 'closeSuccessor'), 'above');
+  assert.equal(placement.successor(today, today[1], [2]).id, 1);
+  assert.equal(placement.successor(today, today[0], [1]).id, 2);
 });

@@ -427,7 +427,7 @@ async function closeTabs(ids) {
   const isClosing = (id) => closing ? closing.has(id) : id === ids[0];
   const current = activeTab();
   const needsFocus = current && isClosing(current.id);
-  const preferred = needsFocus && (state.store.prefs.belowCurrent || state.store.prefs.closeSuccessor === 'recent')
+  const preferred = needsFocus && (state.store.prefs.belowCurrent || state.store.prefs.closeSuccessor)
     ? placement.successor(visible, current, closing ?? ids) : null;
   const at = needsFocus ? visible.findIndex((tab) => tab.id === current.id) : -1;
   // Keep the last survivor before the active tab until we find one after it.
