@@ -22,8 +22,22 @@ async function fixture(t, html) {
     assert.equal(response.exceptionDetails?.exception?.description, undefined);
     return response.result.value;
   }
-  return { page, read };
+  const inWorld = expression => cdp.send('Runtime.evaluate', { contextId: executionContextId, expression });
+  return { page, read, inWorld };
 }
+
+test('background tabs without animation frames still reject moving targets', { skip }, async t => {
+  const { read, inWorld } = await fixture(t, '<button>Approve</button>');
+  const { ref } = await read('by-name', { name: 'Approve' });
+  await inWorld('globalThis.requestAnimationFrame = () => 0');
+  const point = await read('resolve', { ref });
+  assert.ok(point.x > 0, point.message);
+  await inWorld(`globalThis.requestAnimationFrame = () => {
+    queueMicrotask(() => document.querySelector('button').style.marginLeft = '60px');
+    return 0;
+  }`);
+  assert.equal((await read('resolve', { ref })).message, 'Element moved.');
+});
 
 test('stable refs, delta, unique replacement hint and obstruction', { skip }, async t => {
   const { page, read } = await fixture(t, '<button>Juniper</button>');

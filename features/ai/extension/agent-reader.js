@@ -141,11 +141,15 @@ export async function agentReader(method, p = {}) {
       if (method === 'resolve') {
         if (p.scroll) target.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
         const before = box(target);
-        const stable = await new Promise(resolve => {
-          const timer = setTimeout(() => resolve(false), 500);
-          requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(timer); resolve(true); }));
+        // Chromium can suspend animation frames in background tabs. In that
+        // case sample layout again on a timer, with the same hit and ref checks.
+        await new Promise(resolve => {
+          let frame;
+          const timer = setTimeout(() => { cancelAnimationFrame(frame); resolve(); }, 100);
+          frame = requestAnimationFrame(() => {
+            frame = requestAnimationFrame(() => { clearTimeout(timer); resolve(); });
+          });
         });
-        if (!stable) return error('not_actionable', 'No animation frames.');
         if (!attached(target)) return error('stale_ref');
         if (!visible(target) || JSON.stringify(before) !== JSON.stringify(box(target))) return error('not_actionable', 'Element moved.');
       }
