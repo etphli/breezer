@@ -2,6 +2,32 @@
 
 This is the desktop source and test report for the **1.4.1** release plan. No candidate has shipped. The [comparison and 146-release ledger](ardia-gap-audit.md) describe the original baseline. A row here describes the part implemented in this checkout and the remaining acceptance work. Some native tests ran on the earlier Apple Silicon candidate at `d7a70c6e8`. Changes made since that build still need candidate testing.
 
+## Desktop checklist on 21 December 2026
+
+Of the 77 items targeted for 1.4.1, **23 are ready and 54 are open**. Ready means the queue records evidence for a specific commit. Earlier candidate checks still need to be repeated on the final build. Nothing has shipped.
+
+| Ready area | Verified items |
+|---|---|
+| Calendar | Local meeting reminders and temporary meeting groups (`ardia-06`, `ardia-56`) |
+| Tab management | Tidy and duplicate removal, selective cleanup and undo, sustained CPU warnings, saved folder search and tile grouping, pin icons and reload actions (`ardia-07`, `08`, `47`, `48`, `50`) |
+| Other browser tools | Offline game, local developer tools and diagnostic preferences with focus reporting (`ardia-28`, `51`, `60`) |
+| Existing requests | Chat model memory, interface polish and cached Mac update checks (`chat-model-memory`, `ui-polish`, `update-check-cache`) |
+| Sidebar performance | `perf-background-space`, `perf-bulk-close`, `perf-pin-restore`, `perf-tab-focus` |
+| Assistant and translation performance | `perf-chat-previews`, `perf-context-events`, `perf-page-snapshot`, `perf-stream-lists`, `perf-translate-batches`, `perf-verification-fixes` |
+
+### What remains open
+
+These groups break down all 54 queued items by the main work remaining. The [update queue](update-queue.md) records all four groups as queued.
+
+| Items | Main work | Coverage |
+|---:|---|---|
+| 44 | Partial implementation or integration | The other desktop audit rows in the coverage table. These range from implemented controls awaiting native checks to features with only part of the requested behavior. |
+| 5 | Core capability missing | Per-tab account isolation (`ardia-02`), WebKit hosting and browser features (`ardia-29`, `30`), Apple Passwords and iCloud integration (`ardia-31`) and a verified x86-64 Linux package with clean installation and upgrade checks (`linux-download`). |
+| 3 | Release verification | Check all 146 release articles (`ardia-63`), measure the entire browser against the last release (`ardia-64`) and confirm on a rebuilt browser that the startup navigation fix preserves filtering (`perf-startup-navigation`). |
+| 2 | CLI project | External browser control (`ardia-42`) and workflow recording and replay (`ardia-58`). |
+
+The earlier Mac build discarded an unsaved draft during a manual sleep test and cancelled a navigation during a forced blocker reload. Both fixes need a rebuilt browser. See [desktop checks](#desktop-checks-on-21-december-2026) for the reproductions.
+
 ## Where to try the changes
 
 - **Sidebar → Organize tabs** contains the switcher, saved splits, favorite folders, pin visibility, tab appearance, Peek preferences on supported builds, plugin links, Tidy, sorting, selective cleanup and undo. A saved tab’s context menu has further actions. If the Organize button is hidden, right-click the active space or focus it and press Shift+F10 to reach Organize tabs.
@@ -50,7 +76,7 @@ The plan includes 62 desktop audit items, four prior requests for chat model mem
 | ardia-25 | [Reader, hiding and adaptive darkening](../features/ai/extension/reading-tools-content.js) | Reader keeps headings, lists, emphasis and web links, omits media and limits text to 200,000 characters. Selectors can become stale. Native permission prompt acceptance remains unverified |
 | ardia-26 | [On-device translation](../features/ai/extension/translation-content.js) with installed models, visible text first, dynamic sections and reversible exact-host exclusions | Simulated models. Apple Translation integration and real language quality |
 | ardia-27 | [Page, region, element and full capture](../features/ai/extension/page-capture.js) with preview, copy, save PNG and native sharing where available | Large images may be scaled or rejected. Verify system clipboard and share sheet |
-| ardia-28 | [Four-scene offline game](../features/offline-retry/field-guide.ts) and retry | Native recovery after reconnect and localization |
+| ardia-28 | [Four-scene offline game](../features/offline-retry/field-guide.ts) and retry | A signed build recovered after reconnect. Game text is English only |
 | ardia-29 | No WebKit tab host | Engine selection, separate stores, consented session handoff and protected playback |
 | ardia-30 | [Media actions](../features/ai/extension/media-tools.js) target Chromium | WebKit autofill, notifications, blocking, PiP, printing, uploads and inspection |
 | ardia-31 | [Existing WebAuthn routes](passkeys.md) retained | Apple approval, signing entitlements and hardware verification |
@@ -72,7 +98,7 @@ The plan includes 62 desktop audit items, four prior requests for chat model mem
 | ardia-48 | [Closed-folder search](../features/ai/extension/folder-preview.js) with recency and keyboard control. Optional center drops create favorite folders, edge drops reorder | Native tab group search and cross-device folder metadata |
 | ardia-49 | [Stationary pointer delays, clipped URL paths and context menu](../features/ai/extension/folder-preview.js) with keyboard actions and [optional hostname](../features/ai/extension/tab-indicators.js) | Native hover cards and live browser focus behavior |
 | ardia-50 | [Row and tile options](../features/ai/extension/tab-indicators.js), including optional home reload on double-click and hiding the Organize button | Native horizontal tab menu controls |
-| ardia-51 | [Localhost stripes](../features/ai/extension/tab-indicators.js), per-origin toggle and [Network shortcut](../features/workspace/native/chrome/browser/extensions/api/breezer_private/network_panel_api.cc) via Alt+Shift+N | Existing DevTools sessions focus without changing panels. Verify in a native build |
+| ardia-51 | [Localhost stripes](../features/ai/extension/tab-indicators.js), per-origin toggle and [Network shortcut](../features/workspace/native/chrome/browser/extensions/api/breezer_private/network_panel_api.cc) via Alt+Shift+N | The signed build opened Network in a new session. Existing sessions focus without changing panels |
 | ardia-52 | [Command ranking and layout actions](../features/ai/extension/command-bar.js) | Full shortcut precedence and native search integration |
 | ardia-53 | [Clean links](../features/ai/extension/link-actions.js) on copy, share and download source copy. Signed URLs are preserved. The built-in tools use local feedback and request no notification permission | Native website notification icon traffic remains unverified |
 | ardia-54 | [Portable imports](../features/ai/extension/browser-import.js) preserve order and skip duplicate links across Chromium, HTML and Safari exports | Automatic browser discovery, icon, extension and theme reconciliation |
@@ -81,7 +107,7 @@ The plan includes 62 desktop audit items, four prior requests for chat model mem
 | ardia-57 | [Downloads panel](../features/ai/extension/workspace-chrome.js) with speed, reveal archive, copy and open folder | External extraction discovery and native drag-out |
 | ardia-58 | [Local workflow](../features/ai/extension/tab-workflow.js) records up to 50 public reading addresses with confirmed replay and CSV | Restricted to supported reference sites. No form recording, data extraction or screenshot automation |
 | ardia-59 | [Plugin rollback and safe mode](../features/ai/extension/sidebar-plugins.js), stale consent and [review of changed local files](../features/ai/extension/sidebar-plugins-page.js) | No general native plugin process or executable session restoration |
-| ardia-60 | [Diagnostic consent](../features/ai/extension/report-problem.js), opt-out, expiring drafts and coarse window and keyboard focus | Native focus and trace verification. No telemetry added |
+| ardia-60 | [Diagnostic consent](../features/ai/extension/report-problem.js), opt-out, expiring drafts and coarse window and keyboard focus | Focus and opt-out checked in a signed build. No performance traces or telemetry |
 | ardia-62 | [HTTP cache ceiling and PDF opener](../script/breezer_platform_cache.py) plus tab cache cleanup | Verify actual cache sizes, PDF navigation, spellcheck repair and platform integration |
 | ardia-63 | [Source release ledger](ardia-gap-audit.md) and [combined extension test](../tests/ai/workspace-tools-integration.test.mjs) | Candidate checks against all 146 releases are outstanding |
 | ardia-64 | [Model benchmark](../script/benchmark_workspace.mjs), [command refresh checks](../tests/ai/command-bar-refresh.test.mjs) and [membership comparison](../script/verify_workspace_members_efficiency.mjs) | Repeat the [whole-browser protocol](browser-benchmark.md) on a built candidate against the latest release |
@@ -94,7 +120,9 @@ These measurements cover individual components. They do not establish changes to
 
 ## Desktop checks on 21 December 2026
 
-The queue has 23 ready and 54 outstanding items. Five desktop entries gained verification in this pass. The external control and workflow work on `ardia-42` and `ardia-58` remains with the CLI project. The release stays on hold.
+The sidebar no longer repeats the toolbar’s visibility control beside **Clear**. In frameless windows the rectangular top toolbar button and **Settings → Layout → Always show the sidebar** still control the same preference. Pinning individual tabs is unchanged.
+
+The [Chrome sidebar test](../tests/ai/workspace-browser.test.mjs) reproduced the extra pushpin before the change. The updated row passed at 260 px in dark mode and 218 px in light mode. Keyboard focus moves from Organize to Clear to New tab. At 56 px the compact rail hides the divider. The [native source test](../tests/sidebar_placement_test.py) checks the toolbar button against the pinned Chromium and Helium sources. It does not exercise a physical click in a rebuilt browser.
 
 The Apple Silicon candidate came from `d7a70c6e8`. The following checks used disposable profiles. They do not establish that later edits are in the application.
 
@@ -105,7 +133,9 @@ The Apple Silicon candidate came from `d7a70c6e8`. The following checks used dis
 - [Background CPU warnings](../tests/ai/tab-cost-native.mjs) used real minute alarms in a disposable headless browser. Two hidden tabs qualified after three intervals at 54%, 64% and 44% of a core. A 78-second burst did not qualify. Keep running, Sleep and Disable passed for `ardia-47`. Earlier runs were sensitive to system load and to startup reloading a test page. The fixture now preserves the original workload deadline across reloads. A separate `--timing` run measured 21 queries and native samples over three tabs, with 0.5 ms median and 22.9 ms p95 wall time. This measures the calls, not energy use.
 - [Manual sleep](../tests/ai/tab-sleep-native.mjs) discarded an edited text area in the earlier candidate. The new [native guard](../script/apply_breezer_workspace.py) checks the page immediately before explicit component discards. The [source checks](../tests/desktop_sleep_test.py) cover 17 blocking conditions. Repeat the real form test on a rebuilt browser before accepting the fix.
 
-The last combined source run passed 1,730 checks, skipped five and had two browser sessions close unexpectedly. Both affected tests passed on a serial rerun. Three Windows checks, the live LibreTranslate test and a local benchmark report check were skipped. The later focused sleep and workflow run passed all 19 checks. All 37 plugin and command tests passed, including review with a Chromium file handle, a simulated picker and revoked approvals during safe mode. Offline overlay verification passed for 53 workspace targets and 15 extension source files.
+The two focused UI runs passed 66 and 76 checks, including sidebar layout, keyboard navigation, tab pinning, cleanup, folder controls, Settings and command searches. Six native source checks passed. The offline overlays passed for 53 workspace targets and 15 extension source files.
+
+The full extension, sync and benchmark suite ran 1,741 tests. It passed 1,734, failed two and skipped five. A diagnostic video preview timed out and a workflow replay test lost its browser page. Both affected files passed all 11 tests when rerun serially. The original failures remain unexplained. The skips were three Windows checks, live LibreTranslate and a machine-specific benchmark report.
 
 A current native build is still required. Local preflight stopped at Xcode’s first-run and licence check. The full prepared Chromium tree is absent. The installed app and personal profiles were left alone.
 
