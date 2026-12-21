@@ -1,6 +1,101 @@
 import { MUTED_SITES_KEY, SITE_MUTE_MESSAGE, registerSiteMute } from './media-tools-sites.js';
 
 const menu = 'breezer-media-tools';
+const autoMenu = 'breezer-media-autopip';
+const autoScript = 'breezer-media-autopip';
+// One key per approved site. A site floats on every visit only while this key
+// is true and the user's host grant for the site remains.
+export const AUTO_PIP_PREFIX = 'breezer.media.autoPip:';
+
+export function autoPipSite(value) {
+  const url = typeof value === 'string' ? URL.parse(value) : null;
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || !/^[a-z0-9.-]+$/i.test(url.hostname)) return null;
+  return url.protocol + '//' + url.hostname;
+}
+
+async function reconcileAutoPip(api) {
+  const keys = (await api.storage.local.getKeys()).filter(key => key.startsWith(AUTO_PIP_PREFIX));
+  const values = keys.length ? await api.storage.local.get(keys) : {};
+  const matches = [];
+  for (const key of keys) {
+    const site = key.slice(AUTO_PIP_PREFIX.length);
+    const pattern = site + '/*';
+    if (autoPipSite(site) === site && values[key] === true && await api.permissions.contains({ origins: [pattern] })) {
+      matches.push(pattern);
+    } else {
+      await api.storage.local.remove(key); // A later grant for another tool must not reactivate floating.
+    }
+  }
+  const filter = { ids: [autoScript] };
+  const [previous] = await api.scripting.getRegisteredContentScripts(filter);
+  if (!matches.length) {
+    if (previous) await api.scripting.unregisterContentScripts(filter);
+    return;
+  }
+  const script = { id: autoScript, matches, js: ['media-tools-autopip.js'], runAt: 'document_idle' };
+  if (!previous) await api.scripting.registerContentScripts([script]);
+  else if (previous.matches.length !== matches.length || matches.some(match => !previous.matches.includes(match))) {
+    await api.scripting.updateContentScripts([script]);
+  }
+}
+
+// The page menu offers a per-site checkbox. Chrome's menu state is global, so
+// it follows the active tab of the focused window.
+function registerAutoPip(api) {
+  if (!api.permissions?.contains || !api.scripting?.registerContentScripts || !api.storage?.local?.getKeys) return;
+  let pending = Promise.resolve();
+  const run = task => { pending = pending.then(task).catch(() => {}); return pending; };
+  const refresh = () => run(() => reconcileAutoPip(api));
+  const sync = () => run(async () => {
+    const [tab] = await api.tabs.query({ active: true, lastFocusedWindow: true });
+    const site = !tab?.incognito && autoPipSite(tab?.url);
+    const key = site && AUTO_PIP_PREFIX + site;
+    const checked = !!key && (await api.storage.local.get(key))[key] === true;
+    api.contextMenus.update?.(autoMenu, {
+      checked, title: site ? 'Float ' + new URL(site).hostname + ' videos when I switch tabs' : 'Float this site’s videos when I switch tabs',
+    }, () => void api.runtime.lastError);
+  });
+  api.runtime.onStartup?.addListener(refresh);
+  api.runtime.onInstalled?.addListener(refresh);
+  api.permissions.onRemoved?.addListener(() => { refresh(); sync(); });
+  api.storage.onChanged?.addListener((changes, area) => {
+    if (area === 'local' && Object.keys(changes).some(key => key.startsWith(AUTO_PIP_PREFIX))) { refresh(); sync(); }
+  });
+  api.tabs.onActivated?.addListener(sync);
+  api.tabs.onUpdated?.addListener((id, change, tab) => { if (change.url && tab?.active) sync(); });
+  api.windows?.onFocusChanged?.addListener(sync);
+  return {
+    create() {
+      api.contextMenus.remove(autoMenu, () => {
+        void api.runtime.lastError;
+        api.contextMenus.create({
+          id: autoMenu, type: 'checkbox', checked: false, title: 'Float this site’s videos when I switch tabs',
+          contexts: ['video', 'page'], documentUrlPatterns: ['http://*/*', 'https://*/*'],
+        }, () => { void api.runtime.lastError; sync(); });
+      });
+    },
+    // The menu click is the user gesture that lets Chrome ask for this one
+    // site's access, so request it before anything else awaits. The checkbox
+    // state the user saw is their intent.
+    clicked(info, tab) {
+      const site = tab?.active && !tab.incognito && !(info.frameId > 0) && info.pageUrl === tab.url && autoPipSite(tab.url);
+      if (!site) return sync();
+      const key = AUTO_PIP_PREFIX + site;
+      if (!info.checked) {
+        return api.storage.local.remove([key, 'breezerAutoPip:' + new URL(tab.url).origin]).catch(() => {}).then(sync);
+      }
+      return api.permissions.request({ origins: [site + '/*'] }).then(async granted => {
+        if (!granted) return sync();
+        const current = await api.tabs.get(tab.id);
+        if (!current.active || current.incognito || current.url !== tab.url || current.pendingUrl ||
+            current.windowId !== tab.windowId) return sync();
+        await api.storage.local.set({ [key]: true });
+        await refresh();
+        await api.scripting.executeScript({ target: { tabId: tab.id }, files: ['media-tools-autopip.js'] }).catch(() => {});
+      }).catch(() => sync());
+    },
+  };
+}
 
 // A tab keeps its ID across window moves. Store only floating documents so a
 // newly opened sidebar can recover the signal even after the worker sleeps.
@@ -46,7 +141,9 @@ export function registerMediaTools(api) {
   if (!api.contextMenus?.onClicked) return;
   trackPictureInPicture(api);
   registerSiteMute(api);
+  const automatic = registerAutoPip(api);
   api.runtime.onInstalled.addListener(() => {
+    automatic?.create();
     api.contextMenus.remove(menu, () => {
       void api.runtime.lastError;
       api.contextMenus.create({
@@ -56,17 +153,18 @@ export function registerMediaTools(api) {
     });
   });
   api.contextMenus.onClicked.addListener((info, tab) => {
+    if (info.menuItemId === autoMenu) return automatic?.clicked(info, tab);
     if (info.menuItemId !== menu || !tab?.active || tab.incognito || info.frameId > 0 ||
         info.pageUrl !== tab.url || !/^https?:\/\//.test(tab.url)) return;
     return api.scripting.executeScript({
       target: { tabId: tab.id }, func: showMediaControls,
-      args: [tab.url, info.srcUrl || '', pipKey, SITE_MUTE_MESSAGE, MUTED_SITES_KEY],
+      args: [tab.url, info.srcUrl || '', pipKey, SITE_MUTE_MESSAGE, MUTED_SITES_KEY, AUTO_PIP_PREFIX],
     }).catch(() => {}); // Protected page or the activeTab grant expired.
   });
 }
 
 // Runs in Chromium's isolated world, only for this document and selected player.
-async function showMediaControls(url, src, pipKey, siteMessage, sitesKey) {
+async function showMediaControls(url, src, pipKey, siteMessage, sitesKey, approvalPrefix) {
   if (location.href !== url || document.hidden) return;
   globalThis.breezerCloseMediaTools?.();
   const lifetime = new AbortController();
@@ -131,6 +229,7 @@ async function showMediaControls(url, src, pipKey, siteMessage, sitesKey) {
     host.remove();
     if (restore) previousFocus.focus({ preventScroll: true });
     delete globalThis.breezerCloseMediaTools;
+    globalThis.breezerAutoPip?.sync(); // An approved site's own float report resumes.
   }
   globalThis.breezerCloseMediaTools = close;
   document.documentElement.append(host);
@@ -266,9 +365,11 @@ async function showMediaControls(url, src, pipKey, siteMessage, sitesKey) {
 
   async function bind(player, panel, signal) {
     const isVideo = player instanceof HTMLVideoElement;
-    let automatic = false;
+    let automatic = false, exiting = false, focusBefore = null, sessionHandler = false;
     signal.addEventListener('abort', () => {
       if (automatic && document.pictureInPictureElement === player) exit();
+      if (sessionHandler) mediaSession(false);
+      if (globalThis.breezerMediaToolsAuto === automaticRequest) delete globalThis.breezerMediaToolsAuto;
     });
     seekSelected = seek;
     const transport = add(panel, 'div');
@@ -323,13 +424,14 @@ async function showMediaControls(url, src, pipKey, siteMessage, sitesKey) {
     forward.setAttribute('aria-keyshortcuts', 'ArrowRight');
     const pip = button(transport, 'Float', () => {
       if (document.pictureInPictureElement === player) exit();
-      else enter(false);
+      else enter('');
     });
     pip.hidden = !isVideo;
     pip.title = 'Picture-in-picture';
     const hint = add(panel, 'small', isVideo
       ? 'Use ← or → on a button or double-tap either side of the video to skip 10 seconds.'
       : 'Use ← or → on a button to skip 10 seconds.');
+    hint.textContent += isVideo ? ' Return brings a floating video back here.' : '';
     const sound = add(panel, 'div');
     const mute = button(sound, 'Mute', () => { player.muted = !player.muted; });
     const volume = add(sound, 'input');
@@ -370,9 +472,10 @@ async function showMediaControls(url, src, pipKey, siteMessage, sitesKey) {
       mute.textContent = player.muted ? 'Unmute' : 'Mute';
       volume.value = Math.round(player.volume * 100);
       amount.textContent = volume.value + '%';
-      pip.textContent = document.pictureInPictureElement === player ? 'Return' : 'Float';
-      pip.disabled = !available() || !player.videoWidth ||
-        !!(document.pictureInPictureElement && document.pictureInPictureElement !== player);
+      volume.setAttribute('aria-valuetext', amount.textContent + (player.muted ? ', muted' : ''));
+      const floating = document.pictureInPictureElement;
+      pip.textContent = floating === player ? 'Return' : 'Float';
+      pip.disabled = !available() || !player.videoWidth;
       auto.disabled = !available() && !auto.checked;
       if (isVideo && !available()) status.textContent = 'Picture-in-picture is unavailable on this video.';
       else if (status.textContent.startsWith('Picture-in-picture is unavailable')) status.textContent = '';
@@ -389,47 +492,112 @@ async function showMediaControls(url, src, pipKey, siteMessage, sitesKey) {
     refresh();
 
     function exit() {
-      document.exitPictureInPicture().catch(() => { status.textContent = 'Close the floating window to return.'; });
+      exiting = true;
+      document.exitPictureInPicture().catch(() => {
+        exiting = false;
+        status.textContent = 'Close the floating window to return.';
+      });
     }
-    async function enter(isAuto) {
-      if (!available() || !player.isConnected || !player.videoWidth || document.pictureInPictureElement) return;
+    // mode: '' when the user chose Float, which may replace another of this
+    // page's floats; 'tab' on a tab switch; 'session' when Chrome offers an
+    // automatic float through the page's media session.
+    async function enter(mode) {
+      const floating = document.pictureInPictureElement;
+      if (!available() || !player.isConnected || !player.videoWidth || floating === player || (floating && mode)) return;
       status.textContent = '';
+      const active = document.activeElement;
       try {
         await player.requestPictureInPicture();
-        automatic = isAuto;
-        if (isAuto && (!document.hidden || signal.aborted || !auto.checked) && document.pictureInPictureElement === player) exit();
+        automatic = !!mode;
+        focusBefore = active === host ? root.activeElement : active;
+        if (mode && (signal.aborted || !auto.checked || (mode === 'tab' && !document.hidden))) {
+          if (document.pictureInPictureElement === player) exit();
+        } else if (!mode) status.textContent = 'Floating. Choose Return to bring it back.';
       } catch {
-        status.textContent = isAuto ? 'Automatic floating was blocked. Click Float before switching tabs.' : 'This video couldn’t open in picture-in-picture.';
+        status.textContent = mode ? 'Automatic floating was blocked. Click Float before switching tabs.' : 'This video couldn’t open in picture-in-picture.';
       }
     }
-    player.addEventListener('leavepictureinpicture', () => { automatic = false; }, { signal });
+    function automaticRequest() {
+      if (auto.checked) enter('session');
+    }
+    function mediaSession(on) {
+      try {
+        navigator.mediaSession.setActionHandler('enterpictureinpicture', on ? automaticRequest : null);
+        sessionHandler = on;
+      } catch { sessionHandler = false; } // Chrome without automatic picture-in-picture.
+    }
+    // Bring the reader back to the player they floated: keep it in view and,
+    // if the page lost keyboard focus meanwhile, restore it where it was.
+    function returnToSource() {
+      const rect = player.getBoundingClientRect();
+      if (rect.bottom <= 0 || rect.top >= innerHeight || rect.right <= 0 || rect.left >= innerWidth) {
+        player.scrollIntoView({ block: 'center', inline: 'nearest' });
+      }
+      const active = document.activeElement;
+      if ((!active || active === document.body) && focusBefore?.isConnected && focusBefore !== document.body) {
+        focusBefore.focus({ preventScroll: true });
+      }
+    }
+    // Chrome pauses a video whose floating window is closed. Closing the
+    // window should only dismiss it, so playback stopped with it resumes. A
+    // pause the user made earlier, or the end of the video, is kept.
+    let pausedAt = -Infinity, resumeUntil = 0;
+    player.addEventListener('pause', () => {
+      if (performance.now() < resumeUntil) {
+        resumeUntil = 0;
+        player.play().catch(() => {});
+      } else pausedAt = performance.now();
+    }, { signal });
+    player.addEventListener('leavepictureinpicture', () => {
+      const ours = exiting, wasAutomatic = automatic;
+      exiting = automatic = false;
+      if (!ours && !player.ended) {
+        if (!player.paused) resumeUntil = performance.now() + 500;
+        else if (performance.now() - pausedAt < 500) player.play().catch(() => {});
+      }
+      if (document.hidden) return;
+      if (!wasAutomatic) returnToSource();
+      if (!wasAutomatic || ours) status.textContent = 'Back on the page.';
+    }, { signal });
     document.addEventListener('visibilitychange', () => {
       resetTaps();
       if (!host.isConnected || !player.isConnected) return close();
       if (document.hidden) {
-        if (auto.checked && !player.paused && !player.ended && !document.fullscreenElement) enter(true);
+        if (auto.checked && !player.paused && !player.ended && !document.fullscreenElement) enter('tab');
       } else if (automatic && document.pictureInPictureElement === player) exit();
     }, { signal });
 
     if (!isVideo) return;
-    function preference(value) {
-      auto.checked = value === true;
+    // The page menu approves a site for every visit. Only the worker records
+    // that approval; this panel can show or withdraw it.
+    const approvedKey = approvalPrefix + location.protocol + '//' + location.hostname;
+    function preference(saved) {
+      const approved = saved[approvedKey] === true;
+      auto.checked = saved[key] === true || approved;
+      note.textContent = approved
+        ? 'Floats on every visit to ' + location.hostname + '. Turn off here or in the page menu.'
+        : 'Remember for ' + location.host + ' while Media controls are open.';
       if (!auto.checked && automatic && document.pictureInPictureElement === player) exit();
+      // An approved site's own script answers Chrome's automatic request.
+      const handle = auto.checked && !globalThis.breezerAutoPip;
+      if (handle !== sessionHandler) mediaSession(handle);
+      if (auto.checked) globalThis.breezerMediaToolsAuto = automaticRequest;
+      else if (globalThis.breezerMediaToolsAuto === automaticRequest) delete globalThis.breezerMediaToolsAuto;
       refresh();
     }
-    const changed = changes => { if (changes[key]) preference(changes[key].newValue); };
+    const load = () => chrome.storage.local.get([key, approvedKey]).then(saved => { if (!signal.aborted) preference(saved); });
+    const changed = changes => { if (changes[key] || changes[approvedKey]) load().catch(() => {}); };
     chrome.storage.local.onChanged.addListener(changed);
     signal.addEventListener('abort', () => chrome.storage.local.onChanged.removeListener(changed));
     auto.onchange = async () => {
       try {
         if (auto.checked) await chrome.storage.local.set({ [key]: true });
-        else await chrome.storage.local.remove(key);
+        else await chrome.storage.local.remove([key, approvedKey]);
       } catch {
         auto.checked = false;
         status.textContent = 'Couldn’t save this choice.';
       }
     };
-    const saved = await chrome.storage.local.get(key);
-    if (!signal.aborted) preference(saved[key]);
+    await load();
   }
 }

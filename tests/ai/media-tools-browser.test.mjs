@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, copyFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { captureScreenshot, chromium, evidenceDir, executablePath, extensionRoot, serve, skip } from './browser-test-utils.mjs';
+import { captureScreenshot, chromium, evidenceDir, extensionRoot, serve, skip } from './browser-test-utils.mjs';
 
 test('media tools require a context action and respect the selected document', { skip, timeout: 60000 }, async t => {
   const folder = await mkdtemp(join(tmpdir(), 'breezer-media-'));
@@ -33,14 +33,14 @@ test('media tools require a context action and respect the selected document', {
       contextMenus: { remove: chrome.contextMenus.remove, create: chrome.contextMenus.create,
         onClicked: { addListener(fn) { globalThis.menu = fn; } } } });
   `);
-  context = await chromium.launchPersistentContext(join(folder, 'profile'), {
-    channel: 'chromium', executablePath, headless: true,
-    ignoreDefaultArgs: ['--disable-extensions'], args: ['--enable-unsafe-extension-debugging'],
+  context = await chromium.launchPersistentContext('', {
+    channel: 'chromium', headless: true,
+    args: ['--disable-extensions-except=' + folder, '--load-extension=' + folder, '--enable-unsafe-extension-debugging'],
     viewport: { width: 850, height: 520 },
   });
   const cdp = await context.browser().newBrowserCDPSession();
-  const { id } = await cdp.send('Extensions.loadUnpacked', { path: folder });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  const id = new URL(worker.url()).host;
   const page = await context.newPage();
   page.setDefaultTimeout(4000);
   await page.goto(base);
@@ -298,12 +298,25 @@ test('media tools require a context action and respect the selected document', {
   await open();
   await inspect('[title="Picture-in-picture"]', 'click');
   await badge(true);
+  // Each player has its own Float. Choosing it for another player moves the
+  // floating window there without pausing either player.
+  const pipButton = '[title="Picture-in-picture"]';
+  const playing = () => page.evaluate(() => [...document.querySelectorAll('video')].map(item => !item.paused));
+  const before = await playing();
   await inspect(picker, 1);
-  assert.equal((await inspect('[title="Picture-in-picture"]')).disabled, true);
+  assert.deepEqual(await inspect(pipButton).then(({ disabled, text }) => [disabled, text]), [false, 'Float']);
+  await inspect(pipButton, 'click');
+  await page.waitForFunction(() => document.pictureInPictureElement === document.querySelectorAll('video')[1]);
+  await badge(true);
+  assert.equal((await inspect(pipButton)).text, 'Return');
+  assert.deepEqual(await playing(), before);
+  await inspect(picker, 0);
+  assert.equal((await inspect(pipButton)).text, 'Float');
+  await inspect(pipButton, 'click');
   await floating(true);
   await badge(true);
-  await inspect(picker, 0);
-  assert.equal((await inspect('[title="Picture-in-picture"]')).text, 'Return');
+  assert.deepEqual(await playing(), before);
+  assert.equal((await inspect(pipButton)).text, 'Return');
   await page.evaluate(() => document.querySelectorAll('video')[1].remove());
   assert.equal((await inspect('[title="Picture-in-picture"]')).text, 'Return');
   await worker.evaluate(tabId => chrome.windows.create({ tabId }), tabId);
@@ -346,16 +359,19 @@ test('Mute Site silences a site across tabs, navigation and a restart in real Ch
       contextMenus: { remove: chrome.contextMenus.remove, create: chrome.contextMenus.create,
         onClicked: { addListener(fn) { globalThis.menu = fn; } } } });
   `);
+  // Keep the restart profile separate from the unpacked extension.
+  const profile = await mkdtemp(join(tmpdir(), 'breezer-mute-profile-'));
+  t.after(() => rm(profile, { recursive: true, force: true }));
   async function launch() {
-    context = await chromium.launchPersistentContext(join(folder, 'profile'), {
-      channel: 'chromium', executablePath, headless: true,
-      ignoreDefaultArgs: ['--disable-extensions'],
-      args: ['--enable-unsafe-extension-debugging', '--host-resolver-rules=MAP *.test 127.0.0.1'],
+    context = await chromium.launchPersistentContext(profile, {
+      channel: 'chromium', headless: true,
+      args: ['--disable-extensions-except=' + folder, '--load-extension=' + folder,
+        '--enable-unsafe-extension-debugging', '--host-resolver-rules=MAP *.test 127.0.0.1'],
       viewport: { width: 760, height: 460 },
     });
     const cdp = await context.browser().newBrowserCDPSession();
-    const { id } = await cdp.send('Extensions.loadUnpacked', { path: folder });
-    const worker = context.serviceWorkers().find(item => item.url().includes(id)) || await context.waitForEvent('serviceworker');
+    const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+    const id = new URL(worker.url()).host;
     return { cdp, id, worker };
   }
   let { cdp, id, worker } = await launch();
@@ -463,4 +479,271 @@ test('Mute Site silences a site across tabs, navigation and a restart in real Ch
   await expectMuted([reopened, unrelated, userMuted], [false, false, true]);
   assert.deepEqual(await worker.evaluate(async () => chrome.storage.local.get('breezer.media.mutedSites')), {});
   assert.equal((await panel(reopened, siteButton)).text, 'Mute site');
+});
+
+// An audible synthetic video: a canvas track plus an oscillator, started from
+// the page so no network media is needed.
+const cinemaPage = `<!doctype html><title>Cinema</title><input aria-label="Notes"><video width="320" height="180"></video>
+  <div style="height:3000px"></div><script>
+  const video = document.querySelector('video');
+  const canvas = document.createElement('canvas');
+  const stream = canvas.captureStream();
+  setInterval(() => canvas.getContext('2d').fillRect(0, 0, 300, Math.random() * 150), 50);
+  const audio = new AudioContext(), tone = audio.createOscillator(), gain = audio.createGain(), out = audio.createMediaStreamDestination();
+  gain.gain.value = 0.01;
+  tone.connect(gain).connect(out);
+  tone.start();
+  stream.addTrack(out.stream.getAudioTracks()[0]);
+  video.srcObject = stream;
+</script>`;
+
+test('approved sites float on every visit, keep playing when dismissed and return focus to the source', { skip, timeout: 90000 }, async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'breezer-autopip-'));
+  const { base, close } = await serve({ handle(url, res) {
+    res.setHeader('Content-Type', 'text/html');
+    res.end(cinemaPage);
+    return true;
+  } });
+  const port = new URL(base).port;
+  const at = (host, path = '/') => `http://${host}:${port}${path}`;
+  let context;
+  t.after(async () => { await context?.close(); await close(); await rm(folder, { recursive: true, force: true }); });
+  for (const file of ['media-tools.js', 'media-tools-sites.js', 'media-tools-autopip.js']) {
+    await copyFile(join(extensionRoot, file), join(folder, file));
+  }
+  // Headless Chrome leaves a real permission prompt unanswered. The fixture
+  // holds the site's access so Chrome can inject the registered script, and
+  // its permissions object stands in for the user's grant and withdrawal.
+  await writeFile(join(folder, 'manifest.json'), JSON.stringify({
+    name: 'Breezer automatic float fixture', version: '1.0', manifest_version: 3,
+    permissions: ['scripting', 'storage', 'tabs', 'contextMenus'], host_permissions: ['http://video.test/*'],
+    background: { service_worker: 'worker.js', type: 'module' },
+  }));
+  await writeFile(join(folder, 'worker.js'), `
+    import { registerMediaTools } from './media-tools.js';
+    globalThis.menuState = {};
+    globalThis.requested = [];
+    globalThis.allow = true;
+    const api = { runtime: chrome.runtime, tabs: chrome.tabs, storage: chrome.storage, scripting: chrome.scripting,
+      windows: chrome.windows,
+      permissions: {
+        granted: new Set(),
+        async contains({ origins }) { return origins.every(origin => this.granted.has(origin)); },
+        async request({ origins }) {
+          requested.push(origins);
+          if (allow) origins.forEach(origin => this.granted.add(origin));
+          return allow;
+        },
+        onRemoved: { addListener(fn) { globalThis.revoke = origin => { permissions.granted.delete(origin); fn({ origins: [origin] }); }; } },
+      },
+      contextMenus: { remove: chrome.contextMenus.remove, create: chrome.contextMenus.create,
+        update(id, value, done) { menuState[id] = { ...menuState[id], ...value }; chrome.contextMenus.update(id, value, done); },
+        onClicked: { addListener(fn) { globalThis.menu = fn; } } } };
+    const permissions = globalThis.permissions = api.permissions;
+    registerMediaTools(api);
+  `);
+  context = await chromium.launchPersistentContext('', {
+    channel: 'chromium', headless: true,
+    args: ['--disable-extensions-except=' + folder, '--load-extension=' + folder,
+      '--host-resolver-rules=MAP *.test 127.0.0.1', '--autoplay-policy=no-user-gesture-required'],
+    viewport: { width: 760, height: 460 },
+  });
+  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  const start = async () => {
+    await page.evaluate(() => video.play());
+    await page.waitForFunction(() => video.videoWidth && !video.paused && video.readyState >= 2);
+  };
+  await page.goto(at('video.test'));
+  await start();
+  const tabId = await worker.evaluate(async url => (await chrome.tabs.query({ url }))[0].id, page.url());
+  const allowHost = () => worker.evaluate(() => { permissions.granted.add('http://video.test/*'); });
+  const click = (menuItemId, checked) => worker.evaluate(async ([tabId, menuItemId, checked]) => {
+    const tab = await chrome.tabs.get(tabId);
+    await globalThis.menu({ menuItemId, checked, wasChecked: !checked, pageUrl: tab.url, frameId: 0 }, tab);
+  }, [tabId, menuItemId, checked]);
+  const transition = hidden => worker.evaluate(async ([tabId, hidden]) => {
+    await chrome.scripting.executeScript({ target: { tabId }, args: [hidden], func: hidden => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    } });
+  }, [tabId, hidden]);
+  const floating = state => page.waitForFunction(state => (document.pictureInPictureElement === video) === state, state);
+  const badge = expected => worker.evaluate(async ([tabId, expected]) => {
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline) {
+      const saved = (await chrome.storage.session.get('breezer.media.pip'))['breezer.media.pip'];
+      if (Boolean(saved?.[tabId]) === expected) return true;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    return false;
+  }, [tabId, expected]).then(ok => assert.ok(ok, 'PiP signal ' + expected));
+  const registered = () => worker.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).map(item => item.matches));
+  const stored = () => worker.evaluate(async () => Object.keys(await chrome.storage.local.get(null)).sort());
+  const menuChecked = () => worker.evaluate(() => globalThis.menuState['breezer-media-autopip']?.checked);
+  const until = async (read, expected) => {
+    const deadline = Date.now() + 4000;
+    let actual;
+    while (Date.now() < deadline) {
+      actual = await read();
+      if (JSON.stringify(actual) === JSON.stringify(expected)) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.deepEqual(actual, expected);
+  };
+
+  // Before approval nothing runs in the background, even with media playing.
+  assert.deepEqual(await registered(), []);
+  await transition(true);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => document.pictureInPictureElement), null);
+  await transition(false);
+
+  // A declined request records nothing.
+  await worker.evaluate(() => { globalThis.allow = false; });
+  await click('breezer-media-autopip', true);
+  assert.deepEqual(await worker.evaluate(() => globalThis.requested), [['http://video.test/*']]);
+  assert.deepEqual(await stored(), []);
+  assert.deepEqual(await registered(), []);
+  assert.equal(await menuChecked(), false);
+
+  // Approval asks for this one site only, then floats on tab switches without
+  // moving keyboard focus.
+  // A grant made for another reason does not start anything by itself.
+  await worker.evaluate(() => { globalThis.allow = true; });
+  await allowHost();
+  await page.waitForTimeout(300);
+  assert.deepEqual(await registered(), []);
+  await click('breezer-media-autopip', true);
+  assert.deepEqual(await stored(), ['breezer.media.autoPip:http://video.test']);
+  assert.deepEqual(await registered(), [['http://video.test/*']]);
+  await until(menuChecked, true);
+  await page.focus('input');
+  await transition(true);
+  await floating(true);
+  await badge(true);
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'INPUT');
+  await transition(false);
+  await floating(false);
+  await badge(false);
+  assert.equal(await page.evaluate(() => !video.paused), true);
+
+  // The registered script returns after a reload without opening any panel.
+  await page.reload();
+  await start();
+  await page.waitForFunction(() => true);
+  await until(async () => (await worker.evaluate(async tabId => (await chrome.scripting.executeScript({
+    target: { tabId }, func: () => Boolean(globalThis.breezerAutoPip) }))[0].result, tabId)), true);
+  await page.focus('input');
+  await transition(true);
+  await floating(true);
+  await badge(true);
+  assert.equal(await page.evaluate(() => document.activeElement.tagName), 'INPUT');
+
+  // Closing the floating window pauses the video in Chrome; either order of
+  // Chrome's pause and leave events keeps it playing.
+  await page.evaluate(async () => { video.pause(); await document.exitPictureInPicture(); });
+  await page.waitForFunction(() => !video.paused);
+  await badge(false);
+  await transition(false);
+  await transition(true);
+  await floating(true);
+  await page.evaluate(async () => { await document.exitPictureInPicture(); video.pause(); });
+  await page.waitForFunction(() => !video.paused);
+  // A pause the user made before closing is kept.
+  await transition(false);
+  await transition(true);
+  await floating(true);
+  await page.evaluate(() => video.pause());
+  await page.waitForTimeout(700);
+  await page.evaluate(() => document.exitPictureInPicture());
+  await page.waitForTimeout(700);
+  assert.equal(await page.evaluate(() => video.paused), true);
+  await transition(false);
+
+  // Muted videos stay in the page.
+  await page.evaluate(() => { video.muted = true; return video.play(); });
+  await transition(true);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => document.pictureInPictureElement), null);
+  await transition(false);
+  await page.evaluate(() => { video.muted = false; });
+
+  // Media controls show the approval and own floating while open.
+  const open = () => worker.evaluate(async tabId => {
+    const tab = await chrome.tabs.get(tabId);
+    await globalThis.menu({ menuItemId: 'breezer-media-tools', pageUrl: tab.url, frameId: 0, srcUrl: '' }, tab);
+  }, tabId);
+  const inspect = (selector, action = '') => worker.evaluate(async ([tabId, selector, action]) => {
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, args: [selector, action], func: (selector, action) => {
+      const root = chrome.dom.openOrClosedShadowRoot(document.querySelector('html > div'));
+      const node = root.querySelector(selector);
+      if (action === 'click') node.click();
+      return { checked: node.checked, text: node.textContent, value: node.getAttribute('aria-valuetext') };
+    } });
+    return result;
+  }, [tabId, selector, action]);
+  await page.focus('input');
+  await open();
+  assert.equal((await inspect('[type=checkbox]')).checked, true);
+  assert.match((await inspect('label + small')).text, /every visit to video\.test/);
+  assert.match((await inspect('[type=range]')).value, /^\d+%$/);
+  await transition(true);
+  await floating(true);
+  await badge(true);
+  await transition(false);
+  await floating(false);
+
+  // Source focus return: float from the panel, lose focus and scroll away,
+  // then come back through the floating window.
+  await inspect('[title="Picture-in-picture"]', 'click');
+  await floating(true);
+  assert.match((await inspect('p[role=status]:not(:empty)')).text, /Floating/);
+  await page.evaluate(() => { document.activeElement.blur(); scrollTo(0, 2000); });
+  assert.equal(await page.evaluate(() => video.getBoundingClientRect().bottom < 0), true);
+  await page.evaluate(() => document.exitPictureInPicture());
+  await page.waitForFunction(() => document.activeElement?.tagName === 'INPUT');
+  assert.equal(await page.evaluate(() => {
+    const rect = video.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= innerHeight;
+  }), true);
+  assert.match((await inspect('p[role=status]:not(:empty)')).text, /Back on the page/);
+  // Dismissal from the panel's float keeps playing too.
+  await inspect('[title="Picture-in-picture"]', 'click');
+  await floating(true);
+  await page.evaluate(async () => { video.pause(); await document.exitPictureInPicture(); });
+  await page.waitForFunction(() => !video.paused);
+  await captureScreenshot(page, { path: join(evidenceDir(), 'media-tools-autopip.png') });
+
+  // Turning it off in the panel withdraws the approval and the background script.
+  await inspect('[type=checkbox]', 'click');
+  await until(stored, []);
+  await until(registered, []);
+  await until(menuChecked, false);
+  await inspect('header button', 'click');
+  await page.reload();
+  await start();
+  await transition(true);
+  await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => document.pictureInPictureElement), null);
+  await transition(false);
+
+  // A host grant removed elsewhere also ends the approval, and a later grant
+  // for another tool does not bring it back.
+  await click('breezer-media-autopip', true);
+  await until(registered, [['http://video.test/*']]);
+  await worker.evaluate(() => globalThis.revoke('http://video.test/*'));
+  await until(registered, []);
+  await until(stored, []);
+  await allowHost();
+  await page.waitForTimeout(300);
+  assert.deepEqual(await registered(), []);
+
+  // Unchecking in the page menu turns it off.
+  await click('breezer-media-autopip', true);
+  await until(registered, [['http://video.test/*']]);
+  await click('breezer-media-autopip', false);
+  await until(registered, []);
+  await until(stored, []);
 });
