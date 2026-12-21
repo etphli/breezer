@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chromium, executablePath, extensionRoot, browserSuite, captureScreenshot, collectErrors, evidenceDir, skip } from './browser-test-utils.mjs';
+import { chromium, extensionRoot, browserSuite, captureScreenshot, collectErrors, evidenceDir, skip } from './browser-test-utils.mjs';
 import { installFixture, seed } from './workspace-browser-fixture.mjs';
 
 const suite = browserSuite();
@@ -53,7 +53,7 @@ test('opt in, add, import twice, join, dismiss one and disconnect in a narrow vi
   assert.deepEqual(errors, []);
 });
 
-test('temporary Chromium group dissolves without interrupting video, kept group survives', { skip, timeout: 30000 }, async t => {
+test('temporary Chromium group dissolves without interrupting video, kept group survives', { skip, timeout: 60000 }, async t => {
   const folder = await mkdtemp(join(tmpdir(), 'breezer-meetings-'));
   let context;
   t.after(async () => { await context?.close(); await rm(folder, { recursive: true, force: true }); });
@@ -66,12 +66,13 @@ test('temporary Chromium group dissolves without interrupting video, kept group 
     permissions: ['storage', 'tabs', 'tabGroups'], background: { service_worker: 'worker.js', type: 'module' },
   }));
   await writeFile(join(folder, 'worker.js'), "import { registerMeetingCalendar } from './meeting-calendar.js'; registerMeetingCalendar(chrome);");
-  context = await chromium.launchPersistentContext(join(folder, 'profile'), {
-    channel: 'chromium', executablePath, headless: true,
-    ignoreDefaultArgs: ['--disable-extensions'], args: ['--enable-unsafe-extension-debugging'],
+  // Keep Chromium's changing user data outside the unpacked extension.
+  context = await chromium.launchPersistentContext('', {
+    channel: 'chromium', headless: true,
+    args: ['--disable-extensions-except=' + folder, '--load-extension=' + folder, '--enable-unsafe-extension-debugging'],
   });
-  const cdp = await context.browser().newBrowserCDPSession();
-  const { id } = await cdp.send('Extensions.loadUnpacked', { path: folder });
+  const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  const id = new URL(worker.url()).host;
   await context.route('https://meeting.example/**', route => route.fulfill({ contentType: 'text/html',
     body: `<video muted autoplay></video><script>
       const video = document.querySelector('video'), canvas = document.createElement('canvas');
@@ -85,7 +86,12 @@ test('temporary Chromium group dissolves without interrupting video, kept group 
     title: 'Review', start: Date.now() + 60000, url: 'https://meeting.example/call', companion: 'https://meeting.example/notes',
   }] } }));
   for (const temporary of [true, false]) {
-    const opened = context.waitForEvent('page', { timeout: 4500 });
+    // The two pages can attach in either order. Match the committed call
+    // document, never whichever popup Chromium reports first.
+    const opened = context.waitForEvent('page', { timeout: 8000, predicate: async candidate => {
+      await candidate.waitForURL(/^https:\/\/meeting\.example\/(call|notes)$/, { timeout: 7000 });
+      return candidate.url() === 'https://meeting.example/call';
+    } });
     await page.getByText(temporary ? 'Open temporary group' : 'Open and keep group').click();
     await page.waitForFunction(async () => (await chrome.tabGroups.query({ title: 'Review' })).length === 1);
     const [call, companion] = await page.evaluate(async () => {
@@ -93,7 +99,7 @@ test('temporary Chromium group dissolves without interrupting video, kept group 
       return chrome.tabs.query({ groupId: group.id });
     });
     const player = await opened;
-    await player.waitForURL('https://meeting.example/call', { timeout: 4500 });
+    assert.equal(player.url(), 'https://meeting.example/call');
     await player.waitForFunction(() => video.currentTime > 0 && !video.paused);
     const before = await player.evaluate(() => video.currentTime);
     await page.evaluate(id => chrome.tabs.remove(id), companion.id);

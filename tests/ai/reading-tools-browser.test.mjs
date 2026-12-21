@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, copyFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { captureScreenshot, chromium, evidenceDir, executablePath, extensionRoot, serve } from './browser-test-utils.mjs';
+import { captureScreenshot, chromium, evidenceDir, extensionRoot, serve } from './browser-test-utils.mjs';
 
 test('reading tools in disposable Chromium with isolated content scripts', { skip: !chromium, timeout: 90000 }, async t => {
   const folder = await mkdtemp(join(tmpdir(), 'breezer-reading-'));
@@ -41,14 +41,15 @@ test('reading tools in disposable Chromium with isolated content scripts', { ski
       contextMenus: { remove: chrome.contextMenus.remove, create: chrome.contextMenus.create,
         onClicked: { addListener(fn) { globalThis.clickMenu = fn; } } } });
   `);
-  context = await chromium.launchPersistentContext(join(folder, 'profile'), {
-    channel: 'chromium', executablePath, headless: true,
-    ignoreDefaultArgs: ['--disable-extensions'], args: ['--enable-unsafe-extension-debugging'],
+  // Keep Chromium's changing user data outside the unpacked extension.
+  context = await chromium.launchPersistentContext('', {
+    channel: 'chromium', headless: true,
+    args: ['--disable-extensions-except=' + folder, '--load-extension=' + folder, '--enable-unsafe-extension-debugging'],
     viewport: { width: 850, height: 680 },
   });
-  const cdp = await context.browser().newBrowserCDPSession();
-  const { id } = await cdp.send('Extensions.loadUnpacked', { path: folder });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  const id = new URL(worker.url()).host;
+  const cdp = await context.browser().newBrowserCDPSession();
   const page = await context.newPage();
   page.setDefaultTimeout(4000);
   await page.goto(base);
@@ -217,7 +218,13 @@ test('reading tools in disposable Chromium with isolated content scripts', { ski
     await prompt.click('#allow');
     assert.deepEqual(await prompt.evaluate(() => window.requested), origins);
     assert.match(await prompt.locator('[role=status]').innerText(), /declined/);
-    await Promise.all([prompt.waitForEvent('close'), prompt.click('#back')]);
+    // Back closes its own window synchronously. Playwright can lose the
+    // target before its post-click acknowledgement arrives.
+    const closed = prompt.waitForEvent('close');
+    await prompt.click('#back', { noWaitAfter: true }).catch(error => {
+      if (!prompt.isClosed() || !error.message.includes('Target page, context or browser has been closed')) throw error;
+    });
+    await closed;
     await page.bringToFront();
   };
   await decline(['http://127.0.0.1/*']);
