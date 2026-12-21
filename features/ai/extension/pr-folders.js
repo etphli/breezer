@@ -213,12 +213,15 @@ function watchList(expected, token, login) {
   const options = { signal: events.signal };
   let timer;
   const sameLogin = () => (document.head.querySelector('meta[name="user-login"]')?.content.trim().toLowerCase() ?? '') === login;
+  const watched = 'main, .flash-error, [data-testid="error-state"], [data-testid="error-banner"]';
+  const hasListOrError = node => node.matches?.(watched) || node.querySelector?.(watched);
   const observer = new MutationObserver(records => {
     if (!sameLogin()) return stop();
-    // Ignore unrelated page chrome, including our own status messages.
-    if (records.some(record => record.target.parentElement?.closest('main') ||
-        record.target.matches?.('main, .flash-error, [role="alert"]') || [...record.addedNodes].some(node =>
-          node.matches?.('main, .flash-error, [role="alert"]') || node.querySelector?.('main')))) changed();
+    // Banners can sit outside the list. Removing one may be the only DOM
+    // change when GitHub recovers. Ignore unrelated chrome and our status.
+    if (records.some(record => record.target.parentElement?.closest(watched) ||
+        record.target.matches?.(watched) || Array.from(record.addedNodes).some(hasListOrError) ||
+        Array.from(record.removedNodes).some(hasListOrError))) changed();
   });
   function stop() {
     if (events.signal.aborted) return;
