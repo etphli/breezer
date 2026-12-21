@@ -18,7 +18,7 @@ export function keyLabel(key, mac) {
   return arrows[key] || (mac && modifiers[key]) || (key.length > 1 ? key[0] + key.slice(1).toLowerCase() : key);
 }
 
-export function shortcuts(commands, mac) {
+export function shortcuts(commands, mac, order = '12345678') {
   const main = mac ? 'Cmd' : 'Ctrl';
   const rows = [];
   function add(group, label, binding, action = label) {
@@ -33,7 +33,7 @@ export function shortcuts(commands, mac) {
   add('browser', 'Focus the address bar', main + '+L');
   add('browser', 'Toggle Breezer AI', mac ? 'Cmd+K' : 'Ctrl+Shift+K', 'toggle-breezer-ai');
   if (mac) add('browser', 'Open Settings', 'Cmd+,');
-  for (let n = 1; n <= 8; n++) add('browser', 'Open saved slot ' + n, main + '+' + n);
+  for (let n = 1; n <= 8; n++) add('browser', 'Open saved slot ' + order[n - 1], main + '+' + n);
   add('browser', 'Select the last tab', main + '+9');
   add('browser', 'Open a Peek preview in a tab', 'Alt+Shift+Enter');
   add('sidebar', 'Switch profile', 'Alt+Shift+P');

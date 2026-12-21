@@ -1,3 +1,5 @@
+import { MUTED_SITES_KEY, SITE_MUTE_MESSAGE, registerSiteMute } from './media-tools-sites.js';
+
 const menu = 'breezer-media-tools';
 
 // A tab keeps its ID across window moves. Store only floating documents so a
@@ -43,6 +45,7 @@ function trackPictureInPicture(api) {
 export function registerMediaTools(api) {
   if (!api.contextMenus?.onClicked) return;
   trackPictureInPicture(api);
+  registerSiteMute(api);
   api.runtime.onInstalled.addListener(() => {
     api.contextMenus.remove(menu, () => {
       void api.runtime.lastError;
@@ -56,13 +59,14 @@ export function registerMediaTools(api) {
     if (info.menuItemId !== menu || !tab?.active || tab.incognito || info.frameId > 0 ||
         info.pageUrl !== tab.url || !/^https?:\/\//.test(tab.url)) return;
     return api.scripting.executeScript({
-      target: { tabId: tab.id }, func: showMediaControls, args: [tab.url, info.srcUrl || '', pipKey],
+      target: { tabId: tab.id }, func: showMediaControls,
+      args: [tab.url, info.srcUrl || '', pipKey, SITE_MUTE_MESSAGE, MUTED_SITES_KEY],
     }).catch(() => {}); // Protected page or the activeTab grant expired.
   });
 }
 
 // Runs in Chromium's isolated world, only for this document and selected player.
-async function showMediaControls(url, src, pipKey) {
+async function showMediaControls(url, src, pipKey, siteMessage, sitesKey) {
   if (location.href !== url || document.hidden) return;
   globalThis.breezerCloseMediaTools?.();
   const lifetime = new AbortController();
@@ -145,8 +149,39 @@ async function showMediaControls(url, src, pipKey) {
       if (seekSelected?.(event.key === 'ArrowLeft' ? -10 : 10)) event.preventDefault();
     }
   };
+  // Mute Site covers every tab on this host, now and after a restart. The
+  // background worker owns the list; this only asks it to change.
+  function siteControls() {
+    const row = add(panel, 'div');
+    const toggle = button(row, 'Mute site', async () => {
+      toggle.disabled = true;
+      try {
+        const reply = await chrome.runtime.sendMessage({ type: siteMessage, muted: !muted });
+        if (reply?.error) siteStatus.textContent = reply.error;
+      } catch {
+        siteStatus.textContent = 'Couldn’t change this site’s sound.';
+      } finally {
+        if (!signal.aborted) toggle.disabled = false;
+      }
+    });
+    toggle.title = 'Silence every ' + location.hostname + ' tab, including new ones';
+    const siteStatus = add(panel, 'p');
+    siteStatus.setAttribute('role', 'status');
+    let muted = false;
+    const show = value => {
+      muted = Array.isArray(value) && value.includes(location.hostname);
+      toggle.textContent = muted ? 'Unmute site' : 'Mute site';
+      toggle.setAttribute('aria-pressed', String(muted));
+      if (siteStatus.textContent && !siteStatus.textContent.startsWith('Couldn')) siteStatus.textContent = '';
+    };
+    const changed = changes => { if (changes[sitesKey]) show(changes[sitesKey].newValue); };
+    chrome.storage.local.onChanged.addListener(changed);
+    signal.addEventListener('abort', () => chrome.storage.local.onChanged.removeListener(changed));
+    chrome.storage.local.get(sitesKey).then(saved => { if (!signal.aborted) show(saved[sitesKey]); }, () => {});
+  }
   if (!initial) {
     add(panel, 'p', 'No media found. Try opening the player in its own tab.');
+    siteControls();
     return;
   }
 
@@ -174,6 +209,7 @@ async function showMediaControls(url, src, pipKey) {
     option.selected = item === initial;
   }
   const controls = add(panel, 'section');
+  siteControls();
   let selected;
   function choose() {
     selection?.abort();
@@ -278,11 +314,13 @@ async function showMediaControls(url, src, pipKey) {
       }
     }, { signal, passive: false });
     const back = button(transport, '−10 s', () => seek(-10));
+    back.setAttribute('aria-keyshortcuts', 'ArrowLeft');
     const play = button(transport, 'Play', () => {
       if (player.paused) player.play().catch(() => { status.textContent = 'Start playback in the site’s player.'; });
       else player.pause();
     });
     const forward = button(transport, '+10 s', () => seek(10));
+    forward.setAttribute('aria-keyshortcuts', 'ArrowRight');
     const pip = button(transport, 'Float', () => {
       if (document.pictureInPictureElement === player) exit();
       else enter(false);

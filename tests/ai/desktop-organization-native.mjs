@@ -13,7 +13,7 @@ const profile = await mkdtemp(join(tmpdir(), 'breezer-organize-'));
 const origin = 'chrome-extension://namgcidocfgliiedlkdafcmifpdfiakj/';
 const server = createServer((request, response) => {
   const title = request.url.slice(1);
-  if (!/^(Alpha|Zed|Last|Sidebar|Batch[0-9]+)$/.test(title)) return response.writeHead(404).end();
+  if (!/^(Alpha|Zed|Last|Calendar|Sidebar|Batch[0-9]+)$/.test(title)) return response.writeHead(404).end();
   response.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
   response.end('<title>' + title + '</title>');
 });
@@ -56,6 +56,7 @@ async function grouping(enabled) {
 try {
   page = await open();
   const store = seed().local['workspace.v1'];
+  store.favorites[0].url = fixture + 'Calendar';
   const pins = store.spaces[0].pinned;
   pins[0].open = false;
   pins[0].children[1].url = fixture + 'Sidebar';
@@ -78,6 +79,31 @@ try {
   await search.press('Escape');
   assert.equal(await folder.getAttribute('aria-expanded'), 'false');
   console.log('PASS closed folder hover, search, keys, dismissal');
+  const appearance = async name => {
+    await organize('Tab appearance…');
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  };
+  const glyph = folder.locator('.folder-glyph path').first();
+  const closedGlyph = await glyph.evaluate(node => getComputedStyle(node).d);
+  await folder.locator('.folder-row').click();
+  await page.locator('.folder[aria-expanded=true]').waitFor();
+  assert.notEqual(await glyph.evaluate(node => getComputedStyle(node).d), closedGlyph);
+  const pin = page.locator('[data-key="e:e-spec"]');
+  await appearance('Hide favicons');
+  assert.equal(await pin.locator('.favicon').isVisible(), false);
+  assert.ok(await pin.locator('.title').isVisible());
+  await appearance('Show favicons');
+  assert.ok(await pin.locator('.favicon').isVisible());
+  await folder.locator('.folder-row').click();
+  await page.locator('.folder[aria-expanded=false]').waitFor();
+  await appearance('Hide Organize button');
+  await page.locator('#organize-tabs').waitFor({ state: 'hidden' });
+  await page.locator('#spaces [aria-selected=true]').press('Shift+F10');
+  for (const name of ['Organize tabs…', 'Tab appearance…', 'Show Organize button']) {
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  }
+  await page.locator('#organize-tabs').waitFor();
+  console.log('PASS title-only pins, folder glyphs, hide and restore Organize by keyboard');
   await organize('Tidy pins');
   await page.getByText('Tidied pins.', { exact: true }).waitFor();
   const savedPins = () => page.evaluate(async () =>
@@ -171,6 +197,24 @@ try {
   assert.equal(await page.getByRole('menuitem', { name: 'Recently Cleaned' }).getAttribute('aria-disabled'), 'true');
   await page.keyboard.press('Escape');
   console.log('PASS native large cleanup, group metadata, positions, expiry and pin survival');
+  await appearance('Double-click to reload home');
+  const tile = page.locator('[data-key="v:v-cal"]');
+  const [calendar] = await Promise.all([context.waitForEvent('page'), tile.click()]);
+  await calendar.waitForURL(fixture + 'Calendar');
+  await page.bringToFront();
+  const rename = page.getByRole('textbox', { name: 'Name', exact: true });
+  const request = calendar.waitForRequest(req => req.isNavigationRequest() && req.url() === fixture + 'Calendar');
+  await Promise.all([request, tile.dblclick()]);
+  await page.bringToFront();
+  assert.equal(await rename.count(), 0);
+  await tile.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+  await rename.press('Escape');
+  await appearance('Double-click to rename');
+  await tile.dblclick();
+  await page.bringToFront();
+  await rename.press('Escape');
+  console.log('PASS live favorite home reload and independent menu and double-click rename');
   await organize('Collapse pins');
   await folder.waitFor({ state: 'hidden' });
   await context.close();

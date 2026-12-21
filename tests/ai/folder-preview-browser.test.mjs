@@ -4,7 +4,7 @@ import { browserSuite, collectErrors, skip, captureScreenshot, evidenceDir } fro
 import { seed, installFixture } from './workspace-browser-fixture.mjs';
 
 const suite = browserSuite();
-async function sidebar(t, extra = 0, width = 235) {
+async function sidebar(t, extra = 0, width = 235, edit) {
   const initial = seed();
   const model = initial.local['workspace.v1'].spaces[0].pinned[0];
   model.open = false;
@@ -15,6 +15,7 @@ async function sidebar(t, extra = 0, width = 235) {
   for (let i = 0; i < extra; ++i) {
     model.children.push({ kind: 'entry', id: 'page-' + i, title: 'Review ' + i, url: 'https://example.com/page/' + i });
   }
+  edit?.(model);
   const page = await (await suite.browser()).newPage({ viewport: { width, height: 650 } });
   page.setDefaultTimeout(3500);
   const errors = collectErrors(page);
@@ -157,3 +158,89 @@ for (const width of [235, 145]) {
     assert.equal(await folder.getAttribute('aria-expanded'), 'false');
   });
 }
+
+test('a moving pointer postpones the preview until it rests, and leaving cancels it', { skip }, async t => {
+  const { page, row, search } = await sidebar(t);
+  const box = await row.boundingBox();
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 10, y);
+  // Keep drifting beyond the jitter radius for longer than the 400 ms dwell.
+  for (let step = 1; step <= 8; ++step) {
+    await page.waitForTimeout(100);
+    await page.mouse.move(box.x + 10 + step * 8, y);
+  }
+  assert.equal(await search.count(), 0);
+  // Sub-pixel tremor still counts as resting.
+  await page.mouse.move(box.x + 75, y + 1);
+  await search.waitFor({ timeout: 900 });
+  await page.mouse.move(1, 1);
+  await search.waitFor({ state: 'detached' });
+  await page.mouse.move(box.x + 10, y);
+  await page.waitForTimeout(150);
+  await page.mouse.move(1, 1);
+  await page.waitForTimeout(500);
+  assert.equal(await search.count(), 0);
+});
+
+test('the delay choice persists, and disabled previews fall back to a plain tooltip', { skip }, async t => {
+  const { page, row, search } = await sidebar(t);
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Preview delay' }).click();
+  assert.equal(await page.getByRole('menuitemradio', { name: 'Standard (400 ms)' }).getAttribute('aria-checked'), 'true');
+  await page.getByRole('menuitemradio', { name: 'Long (800 ms)' }).click();
+  await page.reload();
+  await page.mouse.move(1, 1);
+  await row.hover();
+  await page.waitForTimeout(550);
+  assert.equal(await search.count(), 0);
+  await search.waitFor({ timeout: 900 });
+  assert.equal(await row.getAttribute('title'), null, 'a rich preview needs no native tooltip');
+  await page.keyboard.press('Escape');
+  await page.mouse.move(1, 1);
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Disable folder previews' }).click();
+  await row.click({ button: 'right' });
+  assert.equal(await page.getByRole('menuitem', { name: 'Preview delay' }).count(), 0);
+  await page.keyboard.press('Escape');
+  await page.mouse.move(1, 1);
+  await row.hover();
+  assert.equal(await row.getAttribute('title'), 'Design review\n2 tabs');
+  await page.waitForTimeout(900);
+  assert.equal(await search.count(), 0);
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Enable folder previews' }).click();
+  await page.mouse.move(1, 1);
+  await row.hover();
+  assert.equal(await row.getAttribute('title'), null);
+  await search.waitFor({ timeout: 1200 });
+});
+
+test('a long path is clipped after the whole host and appears only for the chosen result', { skip }, async t => {
+  const path = '/' + 'nested-section/'.repeat(12) + 'final';
+  const { page, folder, search, options } = await sidebar(t, 0, 235, model => {
+    model.children.push({ kind: 'entry', id: 'deep', title: 'Deep page', url: 'https://docs.breezer.dev' + path });
+  });
+  await folder.press('/');
+  await search.fill('Deep page');
+  const option = options.first();
+  const measure = () => option.locator('small').evaluate(small => {
+    const host = document.createRange();
+    host.selectNodeContents(small.firstChild);
+    const span = small.querySelector('span');
+    const box = small.getBoundingClientRect();
+    const text = host.getBoundingClientRect();
+    return {
+      host: small.firstChild.textContent, hostWhole: text.right <= box.right + 0.5,
+      path: span.textContent, visible: getComputedStyle(span).visibility,
+      clipped: span.scrollWidth > span.clientWidth, ellipsis: getComputedStyle(span).textOverflow,
+    };
+  });
+  const chosen = await measure();
+  assert.deepEqual(chosen, { host: 'docs.breezer.dev', hostWhole: true, path, visible: 'visible', clipped: true, ellipsis: 'ellipsis' });
+  assert.equal(await option.getAttribute('title'), 'Deep page\ndocs.breezer.dev' + path);
+  await search.fill('docs.breezer.dev');
+  await page.mouse.move(1, 1);
+  const other = options.filter({ hasText: 'Deep page' });
+  assert.notEqual(await other.getAttribute('aria-selected'), 'true');
+  assert.equal(await other.locator('span').evaluate(span => getComputedStyle(span).visibility), 'hidden');
+});

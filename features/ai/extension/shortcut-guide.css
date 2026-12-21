@@ -31,3 +31,9 @@ small, #error { display: block; color: light-dark(#95440d, #ffc58d); }
   dl > div { align-items: start; flex-direction: column; }
   dd { justify-content: start; }
 }
+details { margin: 0 0 16px; padding: 12px 16px; }
+summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+#slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr)); gap: 10px 18px; margin-bottom: 16px; }
+#slots label { display: flex; align-items: center; gap: 10px; }
+#slots select { flex: 1; }
+#slot-feedback:empty { display: none; }

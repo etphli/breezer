@@ -31,6 +31,13 @@
   <section id="browser">
     <header><h2>Browser defaults</h2><button id="native">Browser shortcuts</button></header>
     <p>With the custom sidebar, numbered slots open favorites first, then pins. Empty slots select tabs by position.</p>
+    <details class="sheet">
+      <summary>Change numbered slots</summary>
+      <p>Choosing a slot swaps its assignment with the previous one. This only changes the sidebar in this profile. Use Browser shortcuts to change the keys themselves.</p>
+      <div id="slots"></div>
+      <button id="reset-slots">Restore slot order</button>
+      <output id="slot-feedback"></output>
+    </details>
     <dl class="sheet"></dl>
   </section>
   <section id="sidebar">

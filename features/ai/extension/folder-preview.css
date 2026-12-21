@@ -43,12 +43,19 @@
   background: var(--air);
   box-shadow: inset 3px 0 var(--accent);
 }
+/* The host stays whole. Only the revealed path after it is clipped. */
 #folder-results small {
-  display: block;
+  display: flex;
   color: var(--muted);
   overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: nowrap;
   min-height: 1.2em;
 }
-#folder-results span { visibility: hidden; }
+#folder-results small > span {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  visibility: hidden;
+}
 #folder-results :is([aria-selected="true"], :hover) > small > span { visibility: visible; }

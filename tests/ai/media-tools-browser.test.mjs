@@ -20,7 +20,7 @@ test('media tools require a context action and respect the selected document', {
   } });
   let context;
   t.after(async () => { await context?.close(); await close(); await rm(folder, { recursive: true, force: true }); });
-  await copyFile(join(extensionRoot, 'media-tools.js'), join(folder, 'media-tools.js'));
+  for (const file of ['media-tools.js', 'media-tools-sites.js']) await copyFile(join(extensionRoot, file), join(folder, file));
   await writeFile(join(folder, 'manifest.json'), JSON.stringify({
     name: 'Breezer media fixture', version: '1.0', manifest_version: 3,
     permissions: ['activeTab', 'scripting', 'storage', 'tabs', 'contextMenus'], action: {},
@@ -311,4 +311,156 @@ test('media tools require a context action and respect the selected document', {
   await badge(true);
   await page.close();
   await badge(false);
+});
+
+// A finite, silent WAV gives the panel a real timeline without network media.
+const radioPage = `<!doctype html><title>Radio</title><audio controls></audio><script>
+  const samples = 8000 * 30, wav = new Uint8Array(44 + samples).fill(128), view = new DataView(wav.buffer);
+  wav.set(new TextEncoder().encode('RIFF    WAVEfmt ')); wav.set(new TextEncoder().encode('data'), 36);
+  for (const [at, value] of [[4, samples + 36], [16, 16], [24, 8000], [28, 8000], [40, samples]]) view.setUint32(at, value, true);
+  for (const [at, value] of [[20, 1], [22, 1], [32, 1], [34, 8]]) view.setUint16(at, value, true);
+  document.querySelector('audio').src = URL.createObjectURL(new Blob([wav], { type: 'audio/wav' }));
+</script>`;
+
+test('Mute Site silences a site across tabs, navigation and a restart in real Chromium', { skip, timeout: 90000 }, async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'breezer-site-mute-'));
+  const { base, close } = await serve({ handle(url, res) {
+    res.setHeader('Content-Type', 'text/html');
+    res.end(radioPage);
+    return true;
+  } });
+  const port = new URL(base).port;
+  const at = (host, path = '/') => `http://${host}:${port}${path}`;
+  let context;
+  t.after(async () => { await context?.close(); await close(); await rm(folder, { recursive: true, force: true }); });
+  for (const file of ['media-tools.js', 'media-tools-sites.js']) await copyFile(join(extensionRoot, file), join(folder, file));
+  await writeFile(join(folder, 'manifest.json'), JSON.stringify({
+    name: 'Breezer site mute fixture', version: '1.0', manifest_version: 3,
+    permissions: ['activeTab', 'scripting', 'storage', 'tabs', 'contextMenus'], action: {},
+    background: { service_worker: 'worker.js', type: 'module' },
+  }));
+  await writeFile(join(folder, 'worker.js'), `
+    import { registerMediaTools } from './media-tools.js';
+    chrome.action.onClicked.addListener(() => {});
+    registerMediaTools({ runtime: chrome.runtime, tabs: chrome.tabs, storage: chrome.storage, scripting: chrome.scripting,
+      contextMenus: { remove: chrome.contextMenus.remove, create: chrome.contextMenus.create,
+        onClicked: { addListener(fn) { globalThis.menu = fn; } } } });
+  `);
+  async function launch() {
+    context = await chromium.launchPersistentContext(join(folder, 'profile'), {
+      channel: 'chromium', executablePath, headless: true,
+      ignoreDefaultArgs: ['--disable-extensions'],
+      args: ['--enable-unsafe-extension-debugging', '--host-resolver-rules=MAP *.test 127.0.0.1'],
+      viewport: { width: 760, height: 460 },
+    });
+    const cdp = await context.browser().newBrowserCDPSession();
+    const { id } = await cdp.send('Extensions.loadUnpacked', { path: folder });
+    const worker = context.serviceWorkers().find(item => item.url().includes(id)) || await context.waitForEvent('serviceworker');
+    return { cdp, id, worker };
+  }
+  let { cdp, id, worker } = await launch();
+  async function openPage(url) {
+    const tab = await context.newPage();
+    tab.setDefaultTimeout(5000);
+    await tab.goto(url);
+    return tab;
+  }
+  const tabIdOf = tab => worker.evaluate(async url => (await chrome.tabs.query({ url }))[0].id, tab.url());
+  const mutedStates = async (...tabs) => worker.evaluate(async ids =>
+    Promise.all(ids.map(async id => (await chrome.tabs.get(id)).mutedInfo.muted)), await Promise.all(tabs.map(tabIdOf)));
+  const expectMuted = async (tabs, expected) => {
+    const deadline = Date.now() + 5000;
+    let actual;
+    while (Date.now() < deadline) {
+      actual = await mutedStates(...tabs);
+      if (JSON.stringify(actual) === JSON.stringify(expected)) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.deepEqual(actual, expected);
+  };
+  async function openPanel(tab) {
+    await tab.bringToFront();
+    const { targetInfos } = await cdp.send('Target.getTargets', { filter: [{ type: 'tab' }] });
+    const { targetId } = targetInfos.find(info => info.url === tab.url());
+    await cdp.send('Extensions.triggerAction', { id, targetId });
+    await worker.evaluate(async tabId => {
+      const tab = await chrome.tabs.get(tabId);
+      await globalThis.menu({ menuItemId: 'breezer-media-tools', pageUrl: tab.url, frameId: 0, srcUrl: '' }, tab);
+    }, await tabIdOf(tab));
+  }
+  const panel = async (tab, selector, action = '') => worker.evaluate(async ([tabId, selector, action]) => {
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, args: [selector, action], func: (selector, action) => {
+      const root = chrome.dom.openOrClosedShadowRoot(document.querySelector('html > div'));
+      if (selector === ':focus') {
+        const node = root.activeElement;
+        return node && (node.getAttribute('aria-label') || node.textContent);
+      }
+      const node = root.querySelector(selector);
+      if (action === 'click') node.click();
+      return { text: node.textContent, pressed: node.getAttribute('aria-pressed'), keys: node.getAttribute('aria-keyshortcuts') };
+    } });
+    return result;
+  }, [await tabIdOf(tab), selector, action]);
+  const siteButton = 'article > div > button[aria-pressed]';
+
+  const radio = await openPage(at('radio.test', '/a'));
+  const second = await openPage(at('radio.test', '/b'));
+  const other = await openPage(at('other.test'));
+  await radio.waitForFunction(() => Number.isFinite(document.querySelector('audio').duration));
+  await expectMuted([radio, second, other], [false, false, false]);
+
+  // Keyboard order through the panel follows the visual order, skipping the
+  // hidden picker and the video-only Float and automatic controls.
+  await openPanel(radio);
+  const order = [await panel(radio, ':focus')];
+  for (let i = 0; i < 6; i++) {
+    await radio.keyboard.press('Tab');
+    order.push(await panel(radio, ':focus'));
+  }
+  assert.deepEqual(order, ['Close media controls', '−10 s', 'Play', '+10 s', 'Mute', 'Media volume', 'Mute site']);
+  assert.equal((await panel(radio, 'section > div button')).keys, 'ArrowLeft');
+  assert.equal((await panel(radio, 'section > div button:nth-child(3)')).keys, 'ArrowRight');
+  assert.deepEqual(await panel(radio, siteButton), { text: 'Mute site', pressed: 'false', keys: null });
+
+  // Activating the focused button with the keyboard mutes every radio.test tab.
+  await radio.keyboard.press('Enter');
+  await expectMuted([radio, second, other], [true, true, false]);
+  assert.deepEqual(await panel(radio, siteButton), { text: 'Unmute site', pressed: 'true', keys: null });
+  await captureScreenshot(radio, { path: join(evidenceDir(), 'media-tools-site-mute.png') });
+
+  const later = await openPage(at('radio.test', '/later'));
+  await other.goto(at('radio.test', '/moved'));
+  await second.goto(at('other.test', '/left'));
+  await expectMuted([later, other, second], [true, true, false]);
+
+  // The sidebar's tab toggle unmutes one tab; it stays audible on the site.
+  await worker.evaluate(async tabId => chrome.tabs.update(tabId, { muted: false }), await tabIdOf(later));
+  await later.goto(at('radio.test', '/later/next'));
+  await expectMuted([later], [false]);
+  // A tab muted on its own keeps that mute when the site is unmuted.
+  const own = await openPage(at('elsewhere.test'));
+  await worker.evaluate(async tabId => chrome.tabs.update(tabId, { muted: true }), await tabIdOf(own));
+  await own.goto(at('radio.test', '/own'));
+
+  // Restart with the same disposable profile: the choice persists.
+  await context.close();
+  ({ cdp, id, worker } = await launch());
+  assert.deepEqual(await worker.evaluate(async () => (await chrome.storage.local.get('breezer.media.mutedSites'))),
+    { 'breezer.media.mutedSites': ['radio.test'] });
+  const reopened = await openPage(at('radio.test', '/after-restart'));
+  const unrelated = await openPage(at('other.test', '/after-restart'));
+  const userMuted = await openPage(at('radio.test', '/user'));
+  await expectMuted([reopened, unrelated, userMuted], [true, false, true]);
+
+  // Unmute from the panel after the restart; only this feature's mutes lift.
+  await worker.evaluate(async tabId => {
+    await chrome.tabs.update(tabId, { muted: false });
+    await chrome.tabs.update(tabId, { muted: true });
+  }, await tabIdOf(userMuted));
+  await openPanel(reopened);
+  assert.equal((await panel(reopened, siteButton)).text, 'Unmute site');
+  await panel(reopened, siteButton, 'click');
+  await expectMuted([reopened, unrelated, userMuted], [false, false, true]);
+  assert.deepEqual(await worker.evaluate(async () => chrome.storage.local.get('breezer.media.mutedSites')), {});
+  assert.equal((await panel(reopened, siteButton)).text, 'Mute site');
 });
