@@ -13,9 +13,10 @@ import { CDP } from '../../script/benchmark_browsers.mjs';
 const executablePath = resolve(process.argv[2]);
 const profile = await mkdtemp(join(tmpdir(), 'breezer-pending-'));
 const requests = [];
-let resume;
+let resume, failNext = true;
 const server = createServer((req, res) => {
-  if (!['/previous', '/destination', '/stable'].includes(req.url)) return res.writeHead(404).end();
+  if (req.url === '/failed' && failNext) return res.destroy();
+  if (!['/previous', '/destination', '/stable', '/failed'].includes(req.url)) return res.writeHead(404).end();
   requests.push(req.url);
   const send = () => {
     res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
@@ -46,6 +47,21 @@ try {
   const stable = await context.newPage();
   await stable.goto(origin + '/stable');
   await page.goto(origin + '/previous');
+  // A failed request must not suppress future recovery. Wait for the
+  // error document so that the reload is issued after navigation ends.
+  const failed = await context.newPage();
+  await assert.rejects(failed.goto(origin + '/failed'), /ERR_EMPTY_RESPONSE/);
+  await failed.waitForFunction(() => document.documentURI.startsWith('chrome-error:'));
+  failNext = false;
+  const recovered = failed.waitForResponse(origin + '/failed', { timeout: 10000 });
+  await cdp.evaluate(session, `(async url => {
+    const tab = (await chrome.tabs.query({})).find(t => t.url === url);
+    if (!tab) throw Error('Missing failed test tab');
+    await chrome.tabs.reload(tab.id);
+  })(${JSON.stringify(origin + '/failed')})`);
+  assert.equal((await recovered).status(), 200);
+  await failed.waitForFunction(() => document.title === 'failed');
+  console.log('PASS recovery reload after failure');
   requests.length = 0;
   const navigation = page.goto(origin + '/destination', { timeout: 15000 })
     .then(response => response.status(), error => error.message);

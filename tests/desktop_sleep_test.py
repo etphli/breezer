@@ -22,7 +22,10 @@ class SleepTests(unittest.TestCase):
         guard, reload_call = source.split('  web_contents->GetController().Reload(')
         self.assertIn('extension()->id() == "blockjmkbacgjkknlgpkjjiijinjdanf" &&', guard)
         self.assertIn('params->tab_id && !bypass_cache && !user_gesture() &&', guard)
-        self.assertIn('web_contents->GetController().GetPendingEntry()', guard)
+        # A failed request can leave behind a pending entry. Only an
+        # outstanding navigation should prevent a recovery reload.
+        self.assertIn('web_contents->HasUncommittedNavigationInPrimaryMainFrame()', guard)
+        self.assertNotIn('GetPendingEntry()', guard)
         self.assertIn('return RespondNow(NoArguments());', guard)
         self.assertNotIn('GetPendingEntry()', reload_call.split('#if')[0])
         with self.assertRaises(ValueError):

@@ -528,7 +528,7 @@ def _tab_api_replacements():
   // cancel that navigation. Keep explicit user and cache-bypass reloads.
   if (extension() && extension()->id() == "blockjmkbacgjkknlgpkjjiijinjdanf" &&
       params->tab_id && !bypass_cache && !user_gesture() &&
-      web_contents->GetController().GetPendingEntry()) {
+      web_contents->HasUncommittedNavigationInPrimaryMainFrame()) {
     return RespondNow(NoArguments());
   }
 """

@@ -16,7 +16,8 @@ const event = () => {
     fire: m => { for (const f of [...listeners]) f(m); }, listeners };
 };
 
-function fixture(code, count = 1) {
+function fixture(code, count = 1, viewportIndex = -1) {
+  let time = 0;
   const nodes = [], messages = [], timers = new Map(), intervals = new Map(), hooks = new Map(), references = [];
   const counts = { rects: 0, styles: 0, derefs: 0 };
   let serial = 0, observer, observing = false, automatic = true;
@@ -36,7 +37,18 @@ function fixture(code, count = 1) {
     } };
   vm.runInNewContext(code, {
     chrome: { runtime: { onConnect } }, location,
-    document: { body: root, documentElement: root, contentType: 'text/html', createTreeWalker() {
+    scrollY: viewportIndex < 0 ? 0 : 200, innerHeight: 600, innerWidth: 800,
+    performance: { now: () => time += 9 }, // yield after each node
+    document: { createRange() {
+      let selected;
+      return {
+        selectNodeContents(node) { selected = node; },
+        getBoundingClientRect() {
+          const top = selected.index === viewportIndex ? 50 : -100;
+          return { top, bottom: top + 20, left: 10, right: 40 };
+        },
+      };
+    }, body: root, documentElement: root, contentType: 'text/html', createTreeWalker() {
       return { root, currentNode: root, nextNode() {
         for (let i = this.currentNode.index + 1; i < nodes.length; i++) {
           if (nodes[i].isConnected) return this.currentNode = nodes[i];
@@ -283,4 +295,19 @@ test('mutation reset during a pending batch, cancellation after progress and nav
       assert.equal(h.nodes.at(-1).data, 'new');
     }, 96);
   }
+});
+
+test('a mutation between viewport slices preserves visible-first translation and cancellation', async () => {
+  const h = fixture(source, 3, 2);
+  h.nodes[0].data = 'above';
+  h.nodes[2].data = 'visible';
+  h.start();
+  h.mutate();
+  await h.drain();
+  assert.deepEqual(h.messages.find(m => m.type === 'batch').texts, ['visible']);
+  assert.deepEqual(h.nodes.map(n => n.data), ['Tabove', 'Ta', 'Tvisible']);
+  h.start();
+  h.mutate();
+  h.command('cancel');
+  assert.equal(h.timers.size, 0);
 });
