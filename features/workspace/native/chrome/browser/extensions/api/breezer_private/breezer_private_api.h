@@ -261,6 +261,26 @@ class BreezerPrivateSetPeekSourcesFunction final
   ResponseAction RunFunction() override;
 };
 
+class BreezerPrivateGetTabContainerFunction final
+    : public BreezerPrivateFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("breezerPrivate.getTabContainer", UNKNOWN)
+
+ private:
+  ~BreezerPrivateGetTabContainerFunction() override = default;
+  ResponseAction RunFunction() override;
+};
+
+class BreezerPrivateOpenTabContainerFunction final
+    : public BreezerPrivateFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("breezerPrivate.openTabContainer", UNKNOWN)
+
+ private:
+  ~BreezerPrivateOpenTabContainerFunction() override = default;
+  ResponseAction RunFunction() override;
+};
+
 class BreezerPrivateOpenNetworkPanelFunction final
     : public BreezerPrivateFunction {
  public:

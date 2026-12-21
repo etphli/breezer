@@ -3050,6 +3050,10 @@ async function initSidebar(route) {
   draw();
   $('sidebar').hidden = false;
   mountTabCost({ api, windowId: state.windowId });
+  if (api.breezerPrivate?.getTabContainer && api.breezerPrivate.openTabContainer) {
+    void import('./containers.js').then(({ mountContainers }) =>
+      mountContainers({ api, windowId: state.windowId })).catch(error => showToast(errorText(error)));
+  }
   revealActiveSpace();
   if (orphanPinned.length) void adoptPinned(orphanPinned);
 }

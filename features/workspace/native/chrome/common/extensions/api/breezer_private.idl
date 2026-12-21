@@ -250,7 +250,20 @@ namespace breezerPrivate {
   callback TabMediaCallback = void(TabMedia media);
   callback TabMediaArtworkCallback = void(DOMString artwork);
 
+  dictionary TabContainer {
+    long tabId;
+    DOMString containerId;
+    DOMString documentId;
+    DOMString url;
+  };
+  callback TabContainerCallback = void(TabContainer tab);
+
   interface Functions {
+    static void getTabContainer(TabContainerCallback callback);
+    static void openTabContainer(DOMString containerId, DOMString action, long tabId,
+                                 DOMString documentId, DOMString expectedUrl,
+                                 optional VoidCallback callback);
+
     // Active History tab only. Confirmation must match the reviewed entries.
     static void getRecentlyClosedIds(ClosedEntryIdsCallback callback);
     static void clearRecentlyClosed(long[] ids, optional VoidCallback callback);

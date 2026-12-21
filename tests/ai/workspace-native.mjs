@@ -301,8 +301,8 @@ try {
   assert.deepEqual(surface.breezerPrivate, [
     'authorizeCurrentPage', 'captureCurrentPdfContext', 'clearRecentlyClosed', 'controlTabMedia', 'createSplitView',
     'editSplitView', 'exchangeWorkspaceSync',
-    'getAppearance', 'getBrowserStats', 'getRecentlyClosedIds', 'getResearchTabs', 'getSearchEngines', 'getTabCpu',
-    'getTabMedia', 'getTabMediaArtwork', 'isCurrentPdf', 'nextOmniboxResult', 'openNetworkPanel', 'openOmnibox',
+    'getAppearance', 'getBrowserStats', 'getRecentlyClosedIds', 'getResearchTabs', 'getSearchEngines', 'getTabContainer', 'getTabCpu',
+    'getTabMedia', 'getTabMediaArtwork', 'isCurrentPdf', 'nextOmniboxResult', 'openNetworkPanel', 'openOmnibox', 'openTabContainer',
     'queryOmnibox', 'readResearchTab', 'readWorkspaceSync', 'seekTabMedia',
     'setAppearance', 'setPeekSources', 'setSearchEngine', 'setSidebarCollapsed',
     'showExtensionsMenu', 'showProfileChooser', 'switchProfile', 'toggleSplitView',
