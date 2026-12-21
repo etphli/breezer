@@ -175,9 +175,11 @@ test('the bar itself is translucent, with opaque text and a high-contrast fallba
   });
   const [red, green, blue, alpha] = await rgba();
   assert.ok(red === green && green === blue && red < 80, 'Dark glass stays neutral even on Mint');
+  assert.ok(Math.abs(alpha - 171) <= 1, 'Dark mode lets a third of the page through');
   await page.locator('html').evaluate(el => { el.dataset.scheme = 'light'; });
-  assert.deepEqual(await rgba(), [255, 255, 255, alpha]);
-  assert.ok(alpha > 190 && alpha < 255, 'The backdrop remains visible through the tinted surface');
+  const light = await rgba();
+  assert.deepEqual(light.slice(0, 3), [255, 255, 255]);
+  assert.ok(Math.abs(light[3] - 158) <= 1, 'Light mode lets 38% of the page through');
   assert.equal(await input.evaluate(el => getComputedStyle(el).opacity), '1');
   await page.setViewportSize({ width: 340, height: 380 });
   assert.equal(await surface.evaluate(el => el.scrollWidth <= el.clientWidth), true);

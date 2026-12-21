@@ -29,6 +29,7 @@
 #include "chrome/browser/ui/helium/breezer_workspace_prefs.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+#include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "components/prefs/pref_service.h"
 #include "components/omnibox/browser/autocomplete_classifier.h"

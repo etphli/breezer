@@ -112,8 +112,8 @@ void readAppearance(chrome).then(appearance => {
   document.documentElement.dataset.scheme = scheme;
 });
 void readExperiments(chrome).then(({ glass, glassOpacity }) => {
-  // The page can contain arbitrary text directly behind the bar. Keep a
-  // contrast floor even for themes with almost transparent chrome.
-  const opacity = glass ? Math.max(76, Math.round(40 + glassOpacity * .6)) : 100;
+  // Let more of the page show through than the surrounding chrome. CSS
+  // provides a contrast floor for each scheme, even over solid black or white.
+  const opacity = glass ? Math.max(0, 100 - Math.round((100 - glassOpacity) * 1.15)) : 100;
   document.documentElement.style.setProperty('--opacity', opacity + '%');
 });

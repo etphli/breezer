@@ -4,8 +4,9 @@
   color-scheme: light;
   --surface: #fff;
   --card: #fff;
-  --ink: #1b1b1c;
-  --secondary: #484849;
+  --ink: #111;
+  --secondary: #202020;
+  --minimum-opacity: 62%;
   --muted: var(--secondary);
   --accent: var(--ink);
   --line: color-mix(in srgb, var(--ink) 12%, transparent);
@@ -19,11 +20,12 @@
 }
 :root[data-scheme="dark"] {
   color-scheme: dark;
-  --surface: #303030;
-  --card: #303030;
+  --surface: #1c1c1c;
+  --card: #1c1c1c;
   --ink: #fff;
-  --secondary: #dedede;
-  --selection: rgb(255 255 255 / 15%);
+  --secondary: #fff;
+  --minimum-opacity: 67%;
+  --selection: rgb(255 255 255 / 8%);
   --edge: rgb(255 255 255 / 17%);
   --danger: #ffaaa3;
 }
@@ -32,8 +34,8 @@ html { overflow-x: clip; }
 main {
   max-width: 100vw;
   border-radius: 18px;
-  background: color-mix(in srgb, var(--surface) var(--opacity, 80%), transparent);
-  backdrop-filter: blur(22px);
+  background: color-mix(in srgb, var(--surface) max(var(--minimum-opacity), var(--opacity, 62%)), transparent);
+  backdrop-filter: blur(17px);
   box-shadow: inset 0 0 0 1px var(--edge), inset 0 1px 0 var(--edge);
   padding: 7px;
 }
