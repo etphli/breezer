@@ -1,0 +1,16 @@
+input { font: inherit; max-width: 100%; margin: 12px 0 20px; }
+input::file-selector-button {
+  font: inherit; color: var(--ink); background: var(--mint); border: 1px solid var(--edge);
+  padding: 8px 14px; border-radius: 8px; margin-right: 12px; cursor: pointer;
+}
+#folders {
+  margin: 10px 0 18px; max-height: 42vh; overflow: auto; overflow-wrap: anywhere;
+  background: var(--paper); border: 1px solid var(--edge); border-radius: 10px;
+}
+details + details { border-top: 1px solid var(--edge); }
+summary { padding: 10px 14px; font-weight: 600; cursor: pointer; background: var(--mint); }
+summary:focus-visible { outline-offset: -3px; }
+ol { padding-left: 44px; margin: 10px 12px 14px 0; }
+li + li { margin-top: 8px; }
+li::marker { color: var(--quiet); }
+fieldset { margin-bottom: 10px; }

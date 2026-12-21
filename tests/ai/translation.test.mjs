@@ -70,13 +70,51 @@ function harness() {
     contextMenus: { onClicked: event(), remove(id, fn) { fn(); }, create() {} }, commands: { onCommand: event() },
     tabs: { async get() { return { id: 7, url: 'https://example.com/read', incognito: false }; }, async query() { return [{ id: 7 }]; }, connect(id, options) { assert.equal(id, 7); assert.equal(options.documentId, 'doc-1'); return content; } },
     scripting: { async executeScript(value) { injected.push(value); return [{ documentId: 'doc-1' }]; } },
-    storage: { local: { async get() { return stored; }, async set(value) { Object.assign(stored, value); } } },
+    storage: { onChanged: event(), local: { async get() { return stored; }, async set(value) { Object.assign(stored, value); } } },
     permissions: { async contains() { return true; } }, windows: { async create(value) { opened.push(value); } },
   };
   const ui = { name: 'breezer-translation-ui', sender: { id: 'test-id', url: api.runtime.getURL('translation.html?tab=7') }, onMessage: event(), onDisconnect: event(), postMessage: m => sent.push(m) };
   installTranslation(api);
   return { api, ui, content, sent, pageSent, stored, opened, injected };
 }
+
+test('excluded hosts skip injection and provider discovery, including stale start commands', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => reply(languages));
+  const h = harness();
+  h.stored['translation.excluded.example.com'] = true;
+  h.api.runtime.onConnect.fire(h.ui);
+  h.ui.onMessage.fire({ type: 'languages' });
+  h.ui.onMessage.fire({ type: 'start', consent: true, source: 'es', target: 'en' });
+  await settle();
+  assert.equal(h.sent.at(-1).type, 'excluded');
+  assert.equal(h.injected.length, 0);
+  assert.equal(h.pageSent.length, 0);
+  assert.equal(fetch.mock.callCount(), 0);
+
+  const other = harness();
+  other.stored['translation.excluded.docs.example.com'] = true;
+  other.api.runtime.onConnect.fire(other.ui);
+  await settle();
+  assert.equal(other.injected.length, 1);
+});
+
+test('excluding a host in another window stops provider batches and restores the page', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => reply(languages));
+  const h = harness();
+  h.api.runtime.onConnect.fire(h.ui);
+  h.ui.onMessage.fire({ type: 'languages' });
+  h.ui.onMessage.fire({ type: 'start', consent: true, source: 'es', target: 'en', dynamic: true });
+  await settle();
+  assert.equal(h.pageSent.at(-1).type, 'start');
+  h.api.storage.onChanged.fire({ 'translation.excluded.example.com': { newValue: true } }, 'local');
+  h.content.onMessage.fire({ type: 'batch', id: 1, texts: ['Private'] });
+  await settle();
+  assert.equal(h.pageSent.at(-1).type, 'exclude');
+  assert.equal(h.sent.at(-1).type, 'excluded');
+  assert.equal(fetch.mock.callCount(), 1, 'only language discovery ran');
+  h.ui.onDisconnect.fire();
+  assert.equal(h.api.storage.onChanged.listeners.size, 0);
+});
 
 test('the translation session refuses requests until its provider cooldown expires', async t => {
   const h = harness();
@@ -129,9 +167,14 @@ test('background enforces consent and language pairs, forwards batches, aborts o
   h.ui.onMessage.fire({ type: 'start', consent: true, source: 'es', target: 'en' }); await settle(); assert.match(h.sent.at(-1).message, /Page changed/);
 });
 
-test('manifest grants only exact optional provider origins and keeps native selected-text translation untouched', async () => {
+test('translation providers and reading sites remain optional and native selected-text translation stays intact', async () => {
   const manifest = JSON.parse(await readFile(new URL('../../features/ai/extension/manifest.json', import.meta.url)));
-  assert.deepEqual(manifest.optional_host_permissions, Object.values(PROVIDERS).map(p => p.origin));
+  const providers = Object.values(PROVIDERS).map(p => p.origin);
+  const reading = ['http://*/*', 'https://*/*'];
+  assert.deepEqual(manifest.optional_host_permissions, [...providers, ...reading]);
+  assert.ok(!manifest.host_permissions.some(pattern => manifest.optional_host_permissions.includes(pattern)));
+  const connect = manifest.content_security_policy.extension_pages.split('connect-src ')[1].split(';')[0];
+  assert.ok(!connect.includes('*'), 'reading grants must not expand network endpoints');
   assert.ok(manifest.permissions.includes('activeTab')); assert.ok(manifest.permissions.includes('contextMenus'));
   assert.equal(manifest.content_scripts, undefined);
   const patch = await readFile(new URL('../../upstream/helium-macos/patches/helium/macos/native-translation-context-option.patch', import.meta.url), 'utf8');

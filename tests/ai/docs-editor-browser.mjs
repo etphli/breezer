@@ -24,6 +24,7 @@ try {
   const tab = { id: 1, windowId: 1, url };
   const calls = [];
   const api = {
+    storage: { local: { async get() { return {}; } } },
     tabs: { query: async () => [{ ...tab, url: page.url() }] },
     debugger: { attach: async () => {}, detach: async () => {}, sendCommand: async (_target, method, args) => { calls.push(method); return cdp.send(method, args); } },
   };

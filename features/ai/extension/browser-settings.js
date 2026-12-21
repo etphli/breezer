@@ -19,6 +19,7 @@ const groups = [
     zoom,
     pref('webkit.webprefs.default_font_size', 'Default proportional font size', 'Used when a site follows the browser’s text defaults.', [[9, 'Very small'], [12, 'Small'], [16, 'Medium'], [20, 'Large'], [24, 'Very large']]),
     pref('browser.show_home_button', 'Show Home button', 'Add a Home button to the toolbar.'),
+    pref('helium.browser.vertical_right_aligned', 'Show sidebar on the right', 'Turn this off to keep the sidebar on the left.'),
     pref('helium.browser.new_tab_next_to_active', 'Open top tabs beside the current tab', 'Keep related tabs together in the top tab bar.'),
     pref('helium.browser.shift_right_click_context_menu', 'Use Shift + right-click for the browser menu', 'Open Breezer’s context menu on sites that provide their own.'),
   ]],

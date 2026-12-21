@@ -20,17 +20,83 @@ const openPanel = async fake => {
   return { worker, port };
 };
 
+test('panel init and reconnect cannot turn shared scripting access into Context Memory permission', async () => {
+  const fake = fakeChrome();
+  const { worker, port } = await openPanel(fake);
+  port.onDisconnect.emit();
+  const next = panel();
+  fake.api.runtime.onConnect.emit(next);
+  next.onMessage.emit({ type: 'init', windowId: 3 });
+  await settle();
+  assert.equal(worker.tools.grants.has(fake.tab.id), false);
+  assert.equal(fake.calls.some(([name]) => name === 'grant-probe'), false);
+  fake.api.action.onClicked.emit(fake.tab);
+  assert.equal(worker.tools.grants.get(fake.tab.id), new URL(fake.tab.url).origin);
+});
+
 // R1: consent belongs to the page the chip showed, not whatever the tab loads next.
 test('R1: Send refuses to share a tab that redirected away from the page the panel showed', async () => {
   const fake = fakeChrome();
-  const { port } = await openPanel(fake);
+  const { port, worker } = await openPanel(fake);
   // The tab redirected; the Send gesture granted the new origin.
   fake.setTab({ url: 'https://redirected.test/landing' });
   port.onMessage.emit({ type: 'chat', id: 'shown', provider: 'codex', model: 'auto', message: 'Read this', includeContext: true, tabId: 7, pageUrl: 'https://example.test/page' });
   await settle();
   assert.equal(fake.native.sent.some(message => message.type === 'chat' && message.id === 'shown'), false, 'nothing was shared');
   assert.match(port.sent.find(message => message.type === 'error' && message.id === 'shown')?.error || '', /page changed.*Send again/);
+  assert.equal(worker.tools.grants.has(fake.tab.id), false);
   assert.equal(fake.calls.filter(call => call[0] === 'capture').length, 0);
+});
+
+test('same-origin navigation during the Send probe cannot leave an assistant grant', async () => {
+  const fake = fakeChrome();
+  const { worker, port } = await openPanel(fake);
+  const execute = fake.api.scripting.executeScript;
+  fake.api.scripting.executeScript = async options => {
+    const result = await execute(options);
+    fake.setTab({ url: 'https://example.test/another-page' });
+    return result;
+  };
+  port.onMessage.emit({ type: 'chat', id: 'redirect', provider: 'codex', model: 'auto', message: 'Read', includeContext: true, tabId: fake.tab.id, pageUrl: fake.tab.url });
+  await settle();
+  assert.match(port.sent.find(m => m.type === 'error' && m.id === 'redirect')?.error || '', /page changed/i);
+  assert.equal(worker.tools.grants.has(fake.tab.id), false);
+});
+
+test('a redirect during capture does not authorize Context Memory on a failed Send', async () => {
+  const fake = fakeChrome();
+  const { worker, port } = await openPanel(fake);
+  let grantedDuringCapture;
+  fake.api.tabs.captureVisibleTab = async () => {
+    grantedDuringCapture = worker.tools.grants.has(fake.tab.id);
+    fake.setTab({ url: 'https://example.test/redirect' });
+    return 'data:image/jpeg;base64,redirect';
+  };
+  port.onMessage.emit({ type: 'chat', id: 'capture', provider: 'codex', model: 'auto', message: 'Read', includeContext: true, tabId: fake.tab.id, pageUrl: fake.tab.url });
+  await settle();
+  assert.match(port.sent.find(m => m.type === 'error' && m.id === 'capture')?.error || '', /page changed/i);
+  assert.equal(grantedDuringCapture, false);
+  assert.equal(worker.tools.grants.has(fake.tab.id), false);
+});
+
+test('a redirect during debugger attachment blocks initial injection and capture', async () => {
+  const fake = fakeChrome();
+  const tools = new BrowserTools(fake.api);
+  const selected = { ...fake.tab };
+  const attach = fake.api.debugger.attach;
+  fake.api.debugger.attach = async target => {
+    await attach(target);
+    fake.setTab({ url: 'https://example.test/replacement' });
+  };
+  try {
+    await assert.rejects(async () => {
+      const session = await tools.start('redirect', selected, undefined, undefined, selected);
+      await tools.snapshot(selected, session, true, undefined, undefined, selected);
+    }, /page changed/i);
+    assert.equal(fake.calls.some(([type,, operation]) => type === 'script' && operation === 'snapshot'), false);
+    assert.equal(tools.grants.size, 0);
+    assert.equal(tools.session, null);
+  } finally { await tools.stop(); }
 });
 
 test('R1: Send still shares the page the panel showed, ignoring only its fragment', async () => {

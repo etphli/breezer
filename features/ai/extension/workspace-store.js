@@ -2,6 +2,8 @@
 // per-tab space membership that has to survive a browser restart. No DOM code,
 // so it runs under Node with a fake `chrome` in tests/ai/workspace*.test.mjs.
 
+import { createWorkspaceRecovery, intact } from './workspace-recovery.js';
+
 export const STORE_KEY = 'workspace.v1';
 export const MEMBERS_KEY = 'workspace.members.v1';
 export const SESSION_KEY = 'workspace.session';
@@ -167,6 +169,13 @@ export function defaultStore() {
   return { version: 1, rev: 0, spaces: [{ id: 'space-default', name: 'Personal', tone: 'mint', pinned: [] }], favorites: [], prefs: { ...DEFAULT_PREFS } };
 }
 
+// A change notification has no lock. If it looks corrupt, re-read the
+// latest value under the workspace lock instead of displaying fallback data.
+export function validatedWorkspace(raw) {
+  const store = normalizeStore(raw);
+  return intact(raw, store) ? store : null;
+}
+
 export function normalizeStore(raw) {
   const store = defaultStore();
   if (!raw || typeof raw !== 'object' || raw.version !== 1) return store;
@@ -190,6 +199,9 @@ export function normalizeStore(raw) {
   const prefs = raw.prefs || {};
   store.prefs = {
     newTabPosition: prefs.newTabPosition === 'top' ? 'top' : 'bottom',
+    // Keep the synced top/bottom field readable by earlier clients.
+    ...(prefs.belowCurrent === true ? { belowCurrent: true } : {}),
+    ...(prefs.closeSuccessor === 'recent' ? { closeSuccessor: 'recent' } : {}),
     closeButton: prefs.closeButton === 'always' ? 'always' : 'hover',
     folderColors: FOLDER_COLOR_MODES.includes(prefs.folderColors) ? prefs.folderColors : 'off',
   };
@@ -474,10 +486,25 @@ export function restoreRemovedEntry(store, { node, favorite, spaceId, folderId =
   return restored;
 }
 
+export function tabPreference(prefs, key) {
+  if (key === 'newTabPosition' && prefs.belowCurrent) return 'below';
+  if (key === 'closeSuccessor') return prefs.closeSuccessor ?? 'adjacent';
+  return prefs[key];
+}
+
 export function setPrefs(store, patch) {
   if (patch.newTabPosition !== undefined) {
-    if (!['top', 'bottom'].includes(patch.newTabPosition)) throw new Error('Invalid new tab position.');
-    store.prefs.newTabPosition = patch.newTabPosition;
+    if (patch.newTabPosition === 'below') store.prefs.belowCurrent = true;
+    else {
+      if (!['top', 'bottom'].includes(patch.newTabPosition)) throw new Error('Invalid new tab position.');
+      delete store.prefs.belowCurrent;
+      store.prefs.newTabPosition = patch.newTabPosition;
+    }
+  }
+  if (patch.closeSuccessor !== undefined) {
+    if (!['adjacent', 'recent'].includes(patch.closeSuccessor)) throw new Error('Invalid close successor.');
+    if (patch.closeSuccessor === 'recent') store.prefs.closeSuccessor = 'recent';
+    else delete store.prefs.closeSuccessor;
   }
   if (patch.closeButton !== undefined) {
     if (!['hover', 'always'].includes(patch.closeButton)) throw new Error('Invalid close button setting.');
@@ -618,17 +645,23 @@ export function rollSession(members, token) {
 
 // ---------------------------------------------------------------- view model
 
+function tabsInIndexOrder(tabs) {
+  // Window queries normally arrive in strip order. Only copy when sorting.
+  for (let i = 1; i < tabs.length; i++) {
+    if (tabs[i].index < tabs[i - 1].index) return [...tabs].sort((a, b) => a.index - b.index);
+  }
+  return tabs;
+}
+
 // Splits this window's live tabs (Chromium is the truth) into favorites,
 // pinned tree and today list for one space.
 export function buildSidebarModel({ store, records, tabs, activeSpaceId }) {
-  const spaceId = resolveSpaceId(store, activeSpaceId);
-  const space = spaceById(store, spaceId);
+  const space = spaceById(store, activeSpaceId) || store.spaces[0];
   const nodes = indexNodes(store);
   const bound = new Map();
   const today = [];
   const counts = Object.fromEntries(store.spaces.map((s) => [s.id, 0]));
-  const sorted = [...tabs].sort((a, b) => a.index - b.index);
-  for (const tab of sorted) {
+  for (const tab of tabsInIndexOrder(tabs)) {
     const record = records[tab.id];
     const found = record?.e ? nodes.get(record.e) : undefined;
     if (found !== undefined && !bound.has(record.e)) {
@@ -636,14 +669,14 @@ export function buildSidebarModel({ store, records, tabs, activeSpaceId }) {
       if (found) counts[found.id] += 1;
       continue;
     }
-    const tabSpace = resolveSpaceId(store, record?.s);
+    const tabSpace = typeof record?.s === 'string' && Object.hasOwn(counts, record.s) ? record.s : store.spaces[0].id;
     counts[tabSpace] += 1;
-    if (tabSpace === spaceId) today.push(tab);
+    if (tabSpace === space.id) today.push(tab);
   }
   const item = (entry) => ({ entry, tab: bound.get(entry.id) || null });
   const pinned = space.pinned.map((node) => (node.kind === 'folder'
     ? { kind: 'folder', folder: node, children: node.children.map(item) }
-    : { kind: 'entry', ...item(node) }));
+    : { kind: 'entry', entry: node, tab: bound.get(node.id) || null }));
   return {
     space,
     spaces: store.spaces.map((s) => ({ ...s, tabCount: counts[s.id] })),
@@ -656,8 +689,14 @@ export function buildSidebarModel({ store, records, tabs, activeSpaceId }) {
 
 // Tabs the user can see in a space, top to bottom (live pinned first, then today).
 export function visibleTabs(model) {
-  const pinned = model.pinned.flatMap((node) => (node.kind === 'folder' ? node.children : [node])).map((item) => item.tab).filter(Boolean);
-  return [...pinned, ...model.today];
+  const tabs = [];
+  for (const node of model.pinned) {
+    if (node.kind === 'folder') {
+      for (const child of node.children) if (child.tab) tabs.push(child.tab);
+    } else if (node.tab) tabs.push(node.tab);
+  }
+  for (const tab of model.today) tabs.push(tab);
+  return tabs;
 }
 
 export function spaceOfTab(store, records, tabId) {
@@ -693,26 +732,41 @@ const fallbackLocks = createMutex();
 // Read-modify-write transactions over chrome.storage.local, serialized across
 // every window with a Web Lock so no window can lose another window's write.
 export class WorkspaceStore {
+  static recovery = createWorkspaceRecovery(STORE_KEY, normalizeStore);
+
   constructor({ storage, locks = globalThis.navigator?.locks, makeToken = () => uid('session') } = {}) {
     this.storage = storage;
     this.locks = locks || fallbackLocks;
     this.makeToken = makeToken;
   }
 
-  async readStore() {
-    return normalizeStore((await this.storage.local.get([STORE_KEY]))[STORE_KEY]);
+  readStore() {
+    return this.locks.request(LOCK_NAME, async () => {
+      const { local } = this.storage;
+      const values = await local.get([STORE_KEY]);
+      return WorkspaceStore.recovery.read(local, values[STORE_KEY]);
+    });
   }
 
-  async read() {
-    const values = await this.storage.local.get([STORE_KEY, MEMBERS_KEY]);
-    return { store: normalizeStore(values[STORE_KEY]), members: normalizeMembers(values[MEMBERS_KEY]) };
+  read() {
+    return this.locks.request(LOCK_NAME, async () => {
+      const { store, members } = await this.#readLocked();
+      return { store, members };
+    });
+  }
+
+  async #readLocked() {
+    const { local } = this.storage;
+    const values = await local.get([STORE_KEY, MEMBERS_KEY]);
+    const store = await WorkspaceStore.recovery.read(local, values[STORE_KEY]);
+    return { store, members: normalizeMembers(values[MEMBERS_KEY]), firstSave: values[STORE_KEY] === undefined && store.rev === 0 };
   }
 
   // fn(draft) mutates { store, members, session } and may return a value.
   // Only changed keys are written; a changed store increments `rev`.
   transact(fn) {
     return this.locks.request(LOCK_NAME, async () => {
-      const { store, members } = await this.read();
+      const { store, members, firstSave } = await this.#readLocked();
       const beforeStore = JSON.stringify(store);
       const beforeMembers = JSON.stringify(members);
       const session = await this.sessionToken();
@@ -725,6 +779,7 @@ export class WorkspaceStore {
       }
       if (JSON.stringify(members) !== beforeMembers) writes[MEMBERS_KEY] = members;
       if (Object.keys(writes).length) await this.storage.local.set(writes);
+      if (firstSave && writes[STORE_KEY]) await WorkspaceStore.recovery.backup(this.storage.local, store, { firstSave: true });
       return result;
     });
   }
@@ -735,7 +790,7 @@ export class WorkspaceStore {
   }
 
   update(fn) {
-    return this.transact(({ store }) => fn(store));
+    return this.transact(({ store, members }) => fn(store, members));
   }
 
   // Applies this window's membership changes without touching other windows' tabs.

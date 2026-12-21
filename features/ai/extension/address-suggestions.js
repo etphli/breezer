@@ -16,7 +16,7 @@ const svg = (root, tag, attrs, children = []) => {
 };
 const searchGlyph = (root) => svg(root, 'svg', { viewBox: '0 0 16 16' }, [svg(root, 'circle', { cx: 7, cy: 7, r: 4.25 }), svg(root, 'path', { d: 'm10.2 10.2 3.3 3.3' })]);
 
-export function installAddressSuggestions({ api, root, input, list, favicon = () => null, isActive, onOpen, onCount = () => {} }) {
+export function installAddressSuggestions({ api, root, input, list, favicon = () => null, isActive, commands, onOpen, onCount = () => {} }) {
   const bridge = api?.breezerPrivate;
   const available = typeof bridge?.queryOmnibox === 'function' && typeof bridge.openOmnibox === 'function';
   let typed = '', matches = [], revision = null, answered = null;
@@ -38,6 +38,7 @@ export function installAddressSuggestions({ api, root, input, list, favicon = ()
   // Forgets the query. The browser stops its providers when one was running.
   const close = ({ restore = false } = {}) => {
     token += 1;
+    commands?.cancel();
     // A row or ending that was only offered is not part of the draft.
     if (restore && (moved || showing(completion()))) setText(typed);
     const stop = querying;
@@ -50,7 +51,7 @@ export function installAddressSuggestions({ api, root, input, list, favicon = ()
   const mark = () => {
     [...list.children].forEach((row, index) => row.setAttribute('aria-selected', String(index === active)));
     const row = list.children[active];
-    if (moved && row) {
+    if ((moved || commands?.enabled) && row) {
       input.setAttribute('aria-activedescendant', row.id);
       row.scrollIntoView({ block: 'nearest' });
     } else input.removeAttribute('aria-activedescendant');
@@ -79,7 +80,8 @@ export function installAddressSuggestions({ api, root, input, list, favicon = ()
         img.addEventListener('error', () => img.remove());
         img.src = src;
         icon.append(img);
-      } else if (match.kind === 'search') icon.append(searchGlyph(root));
+      } else if (match.symbol) icon.textContent = match.symbol;
+      else if (match.kind === 'search') icon.append(searchGlyph(root));
       row.append(icon,
         make('span', 'suggestion-title', (url && match.description) || match.contents || match.fillIntoEdit),
         make('span', 'suggestion-detail', url ? (match.description ? match.contents : '') : match.description));
@@ -105,10 +107,10 @@ export function installAddressSuggestions({ api, root, input, list, favicon = ()
   const accept = (result) => {
     const wasEnding = completion();
     const chosen = moved ? matches[active] : null;
-    matches = (Array.isArray(result?.matches) ? result.matches : []).slice(0, MAX_SUGGESTIONS);
+    matches = (Array.isArray(result?.matches) ? result.matches : []).slice(0, result?.limit ?? MAX_SUGGESTIONS);
     revision = result?.revision;
     answered = typed;
-    const index = chosen ? matches.findIndex((match) => match.url === chosen.url && match.fillIntoEdit === chosen.fillIntoEdit) : 0;
+    const index = chosen ? matches.findIndex((match) => chosen.id ? match.id === chosen.id : match.url === chosen.url && match.fillIntoEdit === chosen.fillIntoEdit) : 0;
     active = Math.max(index, 0);
     // The chosen row is gone. Go back to the typed text, never to another row.
     if (index < 0) { moved = false; setText(typed); }
@@ -118,22 +120,36 @@ export function installAddressSuggestions({ api, root, input, list, favicon = ()
 
   const query = async () => {
     const mine = ++token;
+    const source = commands?.enabled ? commands.results(typed, preventInline) : null;
+    if (source) {
+      preventInline ||= source.preventInline === true;
+      accept(source.merge([]));
+      if (source.extra) void source.extra.then(rows => {
+        if (mine === token) accept(source.merge(rows));
+      });
+      if (!source.native || !available) {
+        if (querying) void Promise.resolve(bridge.queryOmnibox({ text: '', preventInline: true })).catch(() => {});
+        querying = false;
+        return;
+      }
+    }
     querying = true;
     try {
       let result = await bridge.queryOmnibox({ text: oneLine(typed), preventInline });
       while (mine === token) {
-        accept(result);
+        accept(source ? { ...source.merge(result.matches || []), revision: result.revision } : result);
         if (result.done || typeof bridge.nextOmniboxResult !== 'function') { querying = false; return; }
         result = await bridge.nextOmniboxResult(result.revision);
       }
     } catch {
-      if (mine === token) close();
+      if (mine === token) { querying = false; if (!source) close(); }
     }
   };
 
   const update = (event) => {
-    if (!available) return;
-    if (!isActive() || !input.value.trim() || !fitsAddressText(oneLine(input.value))) { close(); return; }
+    if (!available && !commands?.enabled) return;
+    if (!isActive() || (!input.value.trim() && !commands?.enabled) || !fitsAddressText(oneLine(input.value))) { close(); return; }
+    commands?.cancel();
     typed = input.value;
     moved = false;
     matches = []; answered = null;
@@ -149,6 +165,8 @@ export function installAddressSuggestions({ api, root, input, list, favicon = ()
   return {
     available,
     close,
+    update,
+    selected: () => !list.hidden && answered === typed ? matches[active] : null,
     // True when the key belonged to the suggestions.
     key(key) {
       if (list.hidden) return false;
@@ -169,7 +187,7 @@ export function installAddressSuggestions({ api, root, input, list, favicon = ()
       const fresh = answered !== null && answered === typed && matches.length > 0;
       const unchanged = fresh && matches[0].isDefault && input.value === typed + completion()
         && completion() === (matches[0].inlineAutocompletion || '');
-      if (fresh && (moved || unchanged)) Object.assign(request, { revision, index: active });
+      if (fresh && (moved || unchanged)) Object.assign(request, { revision, index: matches[active].nativeIndex ?? active });
       token += 1;
       querying = false;
       hide();

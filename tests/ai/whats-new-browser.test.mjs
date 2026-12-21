@@ -220,11 +220,22 @@ test('What\'s new page renders, closes its tab and opens Settings', { skip }, as
     await withPage(browser, base, { viewport: { width: 1093, height: 614 }, deviceScaleFactor: 1.25 }, async (page) => {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       await captureScreenshot(page.locator('#more-140'), { path: `${evidence}/whats-new-140-1366-125.png` });
+      await captureScreenshot(page.locator('#patch-141'), {
+        path: `${evidence}/whats-new-141-1366-125.png`, style: '.page-index { position: static }',
+      });
     });
 
     await withPage(browser, base, { viewport: { width: 390, height: 844 } }, async (page) => {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= 390), true);
       await captureScreenshot(page.locator('#more-140'), { path: `${evidence}/whats-new-140-narrow.png` });
+      await page.locator('.page-index a[href="#patch-141"]').click();
+      await page.waitForURL(url => url.hash === '#patch-141');
+      assert.ok(await page.evaluate(() => document.querySelector('#patch-141').getBoundingClientRect().top >=
+        document.querySelector('.page-index').getBoundingClientRect().bottom - 1), 'the wrapped index clears the patch');
+      // Keep the sticky index out of a stitched section-only capture.
+      await captureScreenshot(page.locator('#patch-141'), {
+        path: `${evidence}/whats-new-141-narrow.png`, style: '.page-index { position: static }',
+      });
       const stacked = await page.$$eval('.feature', rows => rows.map(row =>
         row.querySelector('.feature-copy').getBoundingClientRect().top >= row.querySelector('.plate').getBoundingClientRect().bottom));
       assert.deepEqual(stacked, [true, true, true, true, true, true]);

@@ -1,0 +1,29 @@
+fieldset { border: 0; margin: 24px 0 0; padding: 0; min-width: 0; }
+header, footer { flex-wrap: wrap; }
+h1 { margin: 0; }
+main > header { margin-top: 22px; }
+#state, summary { color: var(--accent); font-weight: 600; }
+.sheet { display: grid; grid-template-columns: 2fr 3fr; margin-bottom: 14px; }
+section { min-width: 0; padding: 16px; }
+section + section { border-left: 1px solid var(--edge); }
+section h2 { line-height: 38px; }
+section p { margin: 4px 0 10px; font-size: 14px; }
+textarea, pre {
+  display: block; box-sizing: border-box; width: 100%; padding: 10px;
+  color: inherit; background: var(--mint); border: none; border-radius: 8px;
+  resize: vertical; font: 14px/1.7 ui-monospace, monospace;
+}
+summary { cursor: pointer; }
+pre { max-height: 160px; overflow: auto; }
+#restore { margin-right: auto; }
+#status, #count { overflow-wrap: anywhere; }
+@media (max-width: 670px) {
+  .sheet { grid-template-columns: 1fr; }
+  section + section { border-left: none; border-top: 1px solid var(--edge); }
+  textarea { height: 126px; }
+}
+#subscription { border-block: 1px solid var(--edge); padding: 14px 0; margin-bottom: 14px; }
+#subscription p { margin-bottom: 4px; }
+#source { overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#diff { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }

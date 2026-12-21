@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'">
+  <title>Import saved links · Breezer</title>
+  <link rel="stylesheet" href="browser-setup.css">
+  <link rel="stylesheet" href="browser-import.css">
+  <script type="module" src="browser-import-page.js"></script>
+</head>
+<body>
+<main>
+  <a href="workspace.html#/settings">‹ Settings</a>
+  <h1>Import saved links</h1>
+  <p>Choose a bookmarks HTML file, a Safari XML or binary plist with bookmarks or Reading List items, or a copy of the Bookmarks file from Chrome, Brave, Vivaldi or Opera (named Bookmarks or ending in .json).</p>
+  <p>Breezer reads only the file you choose, on this device.</p>
+  <fieldset disabled>
+    <legend>Choose an export</legend>
+    <!-- Chromium's Bookmarks file has no extension, so extension filters hide it. -->
+    <input type="file" id="file" aria-label="Browser export">
+    <label class="setting-row">Save to space <select id="space"></select></label>
+    <p>New folders follow your existing pins. Nested folders use names like Work › Research. Links already saved in a folder with the same name are skipped. Your workspace sync settings apply.</p>
+    <section hidden>
+      <h2>New folders</h2>
+      <div id="folders"></div>
+    </section>
+    <button disabled>Import saved links</button>
+  </fieldset>
+  <p role="status"></p>
+</main>
+</body>
+</html>

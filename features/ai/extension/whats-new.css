@@ -791,7 +791,7 @@ body {
 .page-index a { color: var(--accent); text-underline-offset: 4px; }
 .page-index a:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
 html { scroll-padding-top: 64px; }
-@media (max-width: 360px) { html { scroll-padding-top: 96px; } }
+@media (max-width: 520px) { html { scroll-padding-top: 96px; } }
 /* Secondary engineering notes keep one reading column in both states. */
 .feature.feature-secondary { display: block; }
 .feature.feature-secondary > .feature-copy, .feature.feature-secondary > .feature-details, .feature-details p { max-width: 64ch; }

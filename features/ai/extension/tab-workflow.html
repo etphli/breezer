@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tab workflow · Breezer</title>
+  <link rel="stylesheet" href="link-routing.css">
+  <link rel="stylesheet" href="tab-workflow.css">
+  <script type="module" src="tab-workflow-page.js"></script>
+</head>
+<body>
+<main>
+  <a href="workspace.html#/settings">‹ Settings</a>
+  <h1>Tab workflow</h1>
+  <p>Record a reading path in one tab. Open an English Wikipedia article, an MDN Web or Learn guide in English, Python 3 documentation or a web.dev article in this window.</p>
+  <section id="setup">
+    <label for="source">Tab to record</label>
+    <div class="test">
+      <select id="source"></select>
+      <button id="refresh">Refresh tabs</button>
+    </div>
+    <p>Start recording saves the current address and up to 49 more page addresses in memory. Breezer skips unsupported links, queries and fragments. It never reads page contents or form input. Closing or reloading this page clears the list.</p>
+    <button class="primary" id="record" disabled>Start recording</button>
+  </section>
+  <p role="status"></p>
+  <button id="stop" hidden>Stop recording</button>
+  <section id="review" hidden>
+    <header>
+      <h2>Recorded addresses</h2>
+      <div id="actions">
+        <button id="export">Export CSV</button>
+        <button id="clear">Clear list</button>
+      </div>
+    </header>
+    <ol class="sheet"></ol>
+    <div id="replay" hidden>
+      <p>Check each address before opening it. Replay visits the site with your usual cookies in a new tab. Return here to confirm each next step.</p>
+      <button id="open" class="primary">Confirm and open first address</button>
+    </div>
+  </section>
+</main>
+</body>
+</html>

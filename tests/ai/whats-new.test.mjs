@@ -193,6 +193,15 @@ test('makes no claim the measurements do not support', () => {
   assert.doesNotMatch(resultsText, /new in 1\.2[^.]*(?:new tab|relaunch)|1\.2 (?:makes|made) new tabs/i);
 });
 
+test('the 1.4.1 patch follows the 1.4 highlights and includes three local illustrations', () => {
+  const patch = html.match(/<section class="patch-notes" id="patch-141"[\s\S]*?<\/section>/)?.[0];
+  assert.ok(patch && html.indexOf(patch) > html.indexOf('id="more-140"'));
+  assert.match(patch, /Update 1\.4\.1/);
+  assert.match(patch, /Saved splits/);
+  assert.equal((patch.match(/<figure class="plate patch-plate" aria-hidden="true">/g) || []).length, 3);
+  assert.match(html, /href="#patch-141"/);
+});
+
 test('illustrates each highlight and uses unique heading IDs', () => {
   const features = [...html.matchAll(/<article class="feature[^"]*" aria-labelledby="([^"]+)">([\s\S]*?)<\/article>/g)];
   assert.equal(features.length, 6);

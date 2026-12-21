@@ -10,29 +10,51 @@ const suites = {
     'panel-browser.mjs', 'research-browser.mjs', 'reply-widgets-browser.test.mjs',
   ]),
   'assistant-chat': under('tests/ai', [
+    'agent-reader-browser.test.mjs',
     'browser-page.mjs', 'docs-editor-browser.mjs', 'chat-archive-browser.test.mjs', 'clipboard-image-browser.test.mjs',
   ]),
   workspace: under('tests/ai', [
     'workspace-browser.test.mjs', 'workspace-chrome.test.mjs', 'workspace-folder-colors-browser.test.mjs',
     'workspace-frame.test.mjs', 'workspace-peek.test.mjs',
   ]),
-  onboarding: under('tests/ai', ['onboarding-browser.test.mjs', 'settings-onboarding-browser.test.mjs']),
+  'sidebar-tools': under('tests/ai', [
+    'active-tab-marker-browser.test.mjs', 'favorite-folders-browser.test.mjs', 'folder-preview-browser.test.mjs',
+    'peek-options-browser.test.mjs', 'pinned-actions-browser.test.mjs', 'pr-folders.test.mjs', 'pr-folders-live.test.mjs',
+    'sidebar-cache-browser.test.mjs', 'split-pairs-browser.test.mjs', 'tab-cost-browser.test.mjs',
+    'tab-indicators-browser.test.mjs', 'tab-switcher-browser.test.mjs', 'workspace-cleanup-browser.test.mjs',
+    'workspace-organization-browser.test.mjs', 'workspace-plugin-menu.test.mjs', 'workspace-recovery-browser.test.mjs',
+  ]),
+  // These fixtures load unpacked extensions and require the full Chromium binary.
+  'desktop-extensions': under('tests/ai', [
+    'agent-control-browser.test.mjs',
+    'filter-lists-native.test.mjs', 'link-actions-browser.test.mjs', 'link-routing-browser.test.mjs',
+    'live-pins-browser.test.mjs', 'media-tools-browser.test.mjs', 'meeting-calendar-browser.test.mjs',
+    'mouse-gestures-browser.test.mjs', 'reading-tools-browser.test.mjs', 'shortcut-guide-browser.test.mjs',
+    'site-controls-browser.test.mjs', 'tab-workflow-browser.test.mjs', 'workspace-tools-integration.test.mjs',
+  ]),
+  onboarding: under('tests/ai', [
+    'onboarding-browser.test.mjs', 'settings-onboarding-browser.test.mjs', 'browser-import-browser.test.mjs',
+    'browser-setup-browser.test.mjs', 'file-preferences-browser.test.mjs', 'shared-folder-browser.test.mjs',
+  ]),
   'settings-core': [
     ...under('tests/ai', [
-      'browser-theme-browser.test.mjs',
+      'agent-consent-browser.test.mjs',
+      'browser-theme-browser.test.mjs', 'browser-settings-sidebar-browser.test.mjs', 'filter-lists-browser.test.mjs',
+      'history-view-browser.test.mjs', 'report-problem-browser.test.mjs', 'sidebar-appearance-browser.test.mjs',
+      'sidebar-plugins-browser.test.mjs',
       'settings-redesign-browser.test.mjs', 'ui-polish-browser.test.mjs', 'windows-component.test.mjs',
     ]),
     'tests/sync/setup-browser.test.mjs',
     'tests/passkeys/component.mjs',
     'tests/passkeys/virtual.mjs',
   ],
-  'new-tab': under('tests/ai', ['newtab-browser.test.mjs']),
+  'new-tab': under('tests/ai', ['newtab-browser.test.mjs', 'command-bar-actions-browser.test.mjs']),
   'page-layout': under('tests/ai', [
     'experiments-browser.test.mjs', 'newtab-address-browser.test.mjs',
-    'visual-polish-browser.test.mjs',
+    'visual-polish-browser.test.mjs', 'page-capture-browser.test.mjs',
   ]),
   'whats-new': under('tests/ai', ['whats-new-browser.test.mjs']),
-  translation: under('tests/ai', ['translation-browser.test.mjs', 'translation-regressions.test.mjs']),
+  translation: under('tests/ai', ['translation-browser.test.mjs', 'translation-local-browser.test.mjs', 'translation-regressions.test.mjs']),
 };
 const browserFiles = Object.values(suites).flat();
 const assigned = new Set(browserFiles);
@@ -42,7 +64,9 @@ const tests = ['tests', 'tests/ai', 'tests/sync', 'tests/filter-source-overlays'
   .flatMap(directory => under(directory, readdirSync(join(root, directory)).filter(file => file.endsWith('.test.mjs'))));
 suites.unit = tests.filter(file => !assigned.has(file));
 for (const file of suites.unit) {
-  if (file.endsWith('-browser.test.mjs') || /['"]playwright['"]/.test(readFileSync(join(root, file), 'utf8'))) {
+  const source = readFileSync(join(root, file), 'utf8');
+  if (file.endsWith('-browser.test.mjs') || /['"]playwright['"]/.test(source)
+      || /import\s*\{[^}]*\b(?:chromium|launch|skip)\b[^}]*\}\s*from ['"]\.\/browser-test-utils\.mjs['"]/.test(source)) {
     throw new Error(`Assign ${file} to a browser suite in tests/run-node-tests.mjs`);
   }
 }

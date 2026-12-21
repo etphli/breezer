@@ -4,7 +4,7 @@ import os
 import subprocess
 
 BROWSERS = ('assistant-panel', 'assistant-chat', 'workspace-core', 'workspace-interactions',
-            'settings-core', 'onboarding', 'new-tab', 'layout-and-whats-new', 'translation', 'site')
+            'sidebar-tools', 'desktop-extensions', 'settings-core', 'onboarding', 'new-tab', 'layout-and-whats-new', 'translation', 'site')
 FULL = {'unit', 'upstream', 'tooling', 'overlays', 'native', 'windows', *BROWSERS}
 
 

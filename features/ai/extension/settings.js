@@ -6,12 +6,13 @@ import { localStorageChanges } from './storage-events.js';
 import {
   APPEARANCE_REV_KEY, MAX_SPACES, STORE_KEY, TONES, TONE_NAMES,
   addSpace, moveSpace, normalizeAppearance, normalizeStore, removeSpace, renameSpace, setPrefs, setSpaceTone,
-  validateAppearancePatch,
+  tabPreference, validateAppearancePatch,
 } from './workspace-store.js';
 import { mountPasswords } from './passwords.js';
 import { mountUsageSettings } from './usage-settings.js';
 import { mountContextSettings } from './context-settings.js';
 import { mountOnboarding } from './settings-onboarding.js';
+import { mountTabCost } from './tab-cost.js';
 import { mountSettingsNav } from './settings-nav.js';
 import { mountBrowserControls } from './browser-settings.js';
 import { mountSearchSettings } from './assistant-search.js';
@@ -200,6 +201,135 @@ function mountModelSettings(api) {
   }, { once: true });
 }
 
+function mountAutomation(api) {
+  const key = 'breezerBrowserControlEnabled';
+  const input = $('automation-enabled');
+  const error = $('automation-error');
+  let revision = 0;
+  const apply = value => {
+    input.checked = value !== false;
+    input.disabled = false;
+    error.hidden = true;
+  };
+  localStorageChanges(api).addListener(changes => {
+    if (changes[key]) { revision++; apply(changes[key].newValue); }
+  });
+  api.storage.local.get(key).then(values => {
+    if (!revision) apply(values[key]);
+  }).catch(() => {
+    if (revision) return;
+    error.textContent = 'Couldn’t read the browser control setting.';
+    error.hidden = false;
+  });
+  input.onchange = async () => {
+    const value = input.checked;
+    const current = ++revision;
+    input.disabled = true;
+    try {
+      await api.storage.local.set({ [key]: value });
+      if (current === revision) apply(value);
+    } catch {
+      if (current !== revision) return;
+      input.checked = !value;
+      input.disabled = false;
+      error.hidden = false;
+    }
+  };
+}
+
+function mountAgentControls(api) {
+  const enabled = 'breezerAgentControlEnabled';
+  const grants = 'breezerAgentGrants';
+  const control = 'breezerBrowserControlEnabled';
+  const input = $('agent-enabled');
+  const error = $('agent-error');
+  const all = $('agent-revoke-all');
+  const changes = localStorageChanges(api);
+  let rows = [];
+  let timer;
+  let revision = 0;
+
+  async function save(action) {
+    error.hidden = true;
+    try {
+      await action();
+    } catch {
+      error.textContent = 'Couldn’t save external program permissions.';
+      error.hidden = false;
+    }
+    refresh();
+  }
+  input.onchange = () => {
+    input.disabled = true;
+    save(() => api.storage.local.set({ [enabled]: input.checked }));
+  };
+  const revokeGrant = options => save(async () => {
+    const result = await api.runtime.sendMessage({ type: 'agent.revoke', ...options });
+    if (!result?.ok) throw Error('Revocation failed');
+  });
+  all.onclick = () => revokeGrant({ all: true });
+
+  async function refresh() {
+    const current = ++revision;
+    let state;
+    try {
+      state = await api.storage.local.get([enabled, grants, control]);
+    } catch {
+      if (current !== revision) return;
+      input.disabled = true;
+      error.textContent = 'Couldn’t read external program permissions.';
+      error.hidden = false;
+      return;
+    }
+    if (current !== revision) return;
+    input.disabled = state[control] === false;
+    input.checked = state[enabled] === true;
+    $('agent-gate').hidden = !input.disabled;
+    clearInterval(timer);
+    rows.forEach(row => row.remove());
+    const entries = state[grants] || [];
+    rows = entries.map(grant => {
+      const row = el('div', 'setting-row');
+      const label = el('div', 'setting-label');
+      const info = el('small');
+      label.append(el('span', '', { text: grant.program.name }), info);
+      const revoke = el('button', 'button danger', { text: 'Revoke', 'aria-label': 'Revoke ' + grant.program.name });
+      revoke.onclick = () => revokeGrant({ id: grant.id });
+      row.append(label, revoke);
+      return row;
+    });
+    $('agent-grants').parentNode.append(...rows);
+    function updateTimes() {
+      let active = 0;
+      entries.forEach((grant, index) => {
+        const seconds = Math.ceil((grant.expires - Date.now()) / 1000);
+        const row = rows[index];
+        row.hidden = Boolean(grant.expires && seconds <= 0);
+        if (row.hidden) return;
+        active++;
+        const mode = grant.mode === 'always' ? 'Always' : grant.mode === 'once' ? 'Once' : '30 minutes';
+        const left = grant.expires ? ` · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')} left` : '';
+        row.querySelector('small').textContent = `${mode}${left} · Added ${new Date(grant.created).toLocaleDateString()}`;
+      });
+      all.hidden = !active;
+      $('agent-empty').hidden = Boolean(active);
+      if (!active) clearInterval(timer);
+    }
+    if (entries.some(grant => grant.expires)) timer = setInterval(updateTimes, 1000);
+    updateTimes();
+  }
+  const changed = delta => {
+    if (delta[enabled] || delta[grants] || delta[control]) refresh();
+  };
+  changes.addListener(changed);
+  globalThis.addEventListener?.('pagehide', () => {
+    revision++;
+    clearInterval(timer);
+    changes.removeListener(changed);
+  }, { once: true });
+  refresh();
+}
+
 export async function mountSettings({ api, workspace, callBridge, loadAppearance, applyAppearance, darkQuery }) {
   $('settings').hidden = false;
   document.title = 'Settings';
@@ -237,6 +367,11 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
   }
   if (HAS_NATIVE_HELPER && typeof api.runtime?.sendNativeMessage === 'function') mountModelSettings(api);
   if (HAS_NATIVE_HELPER) void mountSearchSettings(api, document);
+  mountAutomation(api);
+  mountAgentControls(api);
+  const tabCost = $('tab-cost');
+  mountTabCost({ api, root: tabCost });
+  if (!tabCost.childElementCount) tabCost.closest('section').remove();
   nav = mountSettingsNav({ api });
   mountBrowserControls({ api, callBridge, container: $('browser-controls'), privacy: $('browser-privacy-controls'), onChange: nav.refreshAvailability });
   void featuresReady.then(() => nav.refreshAvailability());
@@ -470,7 +605,7 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
       (target && !target.disabled ? target : list.querySelector(`[data-space="${CSS.escape(restore.id)}"] input`))?.focus();
     }
     $('settings-add-space').hidden = store.spaces.length >= MAX_SPACES;
-    for (const group of document.querySelectorAll('.segmented[data-pref]')) setRadioValue(group, store.prefs[group.dataset.pref]);
+    for (const group of document.querySelectorAll('.segmented[data-pref]')) setRadioValue(group, tabPreference(store.prefs, group.dataset.pref));
   }
 
   function spaceItem(space, index) {
@@ -553,7 +688,7 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
       try {
         await workspace.update((draft) => setPrefs(draft, { [group.dataset.pref]: value }));
         store = await workspace.readStore();
-        setRadioValue(group, store.prefs[group.dataset.pref]);
+        setRadioValue(group, tabPreference(store.prefs, group.dataset.pref));
       } catch (failure) {
         showError(errorId, `Couldn’t save that change. ${errorText(failure)}`);
       }

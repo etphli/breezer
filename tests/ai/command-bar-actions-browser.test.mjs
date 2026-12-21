@@ -1,0 +1,259 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { browserSuite, collectErrors, skip } from './browser-test-utils.mjs';
+import { CONNECTED, installFixture } from './newtab-browser-fixture.mjs';
+
+const suite = browserSuite();
+function fixture() {
+  fx.actions = [];
+  const record = name => async (...args) => { fx.actions.push([name, ...args]); };
+  chrome.tabs.getCurrent = async () => ({ id: 7, windowId: 1 });
+  chrome.tabs.query = async () => [
+    { id: 7, windowId: 1, title: 'New Tab' },
+    { id: 3, windowId: 2, title: 'Notes', url: 'https://docs.test/path/notes', lastAccessed: 10, pinned: true },
+    { id: 4, windowId: 1, title: 'Inbox', url: 'https://mail.test/', lastAccessed: 6 },
+  ];
+  chrome.tabs.update = record('tab');
+  chrome.tabs.create = record('create');
+  chrome.windows = { update: record('window') };
+  chrome.sidePanel = { open: record('panel') };
+  chrome.breezerPrivate = {
+    toggleSplitView: record('split'), setAppearance: record('layout'), showExtensionsMenu: record('menu'),
+    queryOmnibox: async ({ text }) => ({ revision: 33, done: true, matches: [
+      { kind: 'search', contents: text, isDefault: true, fillIntoEdit: text },
+      { kind: 'url', contents: 'Native', fillIntoEdit: 'native.test', url: 'https://native.test/' },
+    ] }),
+    openOmnibox: record('native'),
+  };
+  chrome.storage.sync = {
+    async get() { return JSON.parse(localStorage.getItem('sync') || '{}'); },
+    async set(value) { localStorage.setItem('sync', JSON.stringify(value)); },
+  };
+  void chrome.storage.local.set({ 'workspace.v1': { version: 1, spaces: [
+    { id: 'space', name: 'School', pinned: [{ kind: 'folder', name: 'Projects', id: 'projects', children: [] }] },
+  ] } });
+}
+
+async function open(run) {
+  const base = await suite.base();
+  const context = await (await suite.browser()).newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
+  try {
+    await context.addInitScript({ content: `(${installFixture})(${JSON.stringify({ view: CONNECTED, experiments: { newTabComposer: true } })}); (${fixture})();` });
+    const page = await context.newPage();
+    const errors = collectErrors(page);
+    page.setDefaultTimeout(5000);
+    await page.goto(base + '/newtab.html');
+    const input = page.locator('#composer-input'), rows = page.locator('#composer-suggestions li');
+    await page.locator('#command-options').click();
+    assert.equal(await page.locator('#command-enabled').isChecked(), false);
+    await page.locator('#command-enabled').check();
+    await page.locator('#command-pins').uncheck();
+    await page.locator('#command-done').click();
+    await rows.first().waitFor();
+    assert.equal(await input.evaluate(el => el === document.activeElement), true);
+    await run(page, input, rows);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+}
+
+test('empty results, typed pins, keyboard actions, cancellation and folder filing', { skip }, () => open(async (page, input, rows) => {
+  assert.match(await rows.first().textContent(), /Inbox/);
+  assert.doesNotMatch((await rows.allTextContents()).join(), /Notes/);
+  await input.fill('@notes');
+  await input.press('Control+Shift+c');
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'https://docs.test/path/notes');
+  await input.press('Escape');
+  assert.deepEqual(await page.evaluate(() => fx.actions), []);
+  for (const query of ['@notes', '> horizontal', '> vertical', '> split', '> side panel', '> profile', '> popup', '> manage extensions']) {
+    await input.fill(query);
+    await input.press('Enter');
+  }
+  assert.deepEqual(await page.evaluate(() => fx.actions), [
+    ['tab', 3, { active: true }], ['window', 2, { focused: true }], ['layout', { layout: 'top' }], ['layout', { layout: 'sidebar' }],
+    ['split', 4], ['panel', { windowId: 1 }], ['tab', 7, { url: 'chrome://settings/manageProfile' }],
+    ['menu'], ['tab', 7, { url: 'chrome://extensions/' }],
+  ]);
+  await input.fill('> projects');
+  await input.press('Enter');
+  await input.fill('Save Inbox');
+  await input.press('Enter');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('shortcut-fixture'))['workspace.v1'].spaces[0].pinned[0].children.length === 1);
+  await input.press('Escape');
+  assert.equal(await input.inputValue(), '');
+}));
+
+test('profile commands use native slots only in a regular window', { skip }, () => open(async (page, input, rows) => {
+  await page.evaluate(() => {
+    chrome.extension = { inIncognitoContext: false };
+    chrome.breezerPrivate.switchProfile = async n => fx.actions.push(['profile', n]);
+  });
+  for (const command of ['profile 3', 'next profile', 'previous profile']) {
+    await input.fill('> ' + command);
+    await input.press('Enter');
+  }
+  assert.deepEqual(await page.evaluate(() => fx.actions), [['profile', 3], ['profile', 0], ['profile', -1]]);
+  await page.evaluate(() => { chrome.extension.inIncognitoContext = true; });
+  await input.fill('> profile 3');
+  assert.doesNotMatch((await rows.allTextContents()).join(), /Switch to profile/);
+}));
+
+test('keyword sync, path editing, email ranking, native result identity and Ask', { skip }, () => open(async (page, input, rows) => {
+  await page.locator('#command-options').click();
+  await page.locator('#command-first').check();
+  await page.fill('#command-keyword', 'docs');
+  await page.fill('#command-template', 'https://docs.test/?q={q}');
+  await page.click('#command-site button');
+  await page.reload();
+  await rows.first().waitFor();
+  await input.fill('docs');
+  await input.press('Tab');
+  assert.equal(await input.inputValue(), 'docs ');
+  await input.pressSequentially('a & b');
+  await input.press('Enter');
+  assert.deepEqual(await page.evaluate(() => fx.actions.at(-1)), ['tab', 7, { url: 'https://docs.test/?q=a%20%26%20b' }]);
+  await input.fill('docs.test/');
+  await input.pressSequentially('p');
+  assert.equal(await input.inputValue(), 'docs.test/path/');
+  await input.press('Backspace');
+  assert.equal(await input.inputValue(), 'docs.test/p');
+  await input.fill('me@domain.test');
+  assert.match(await rows.first().textContent(), /domain.testOpen domain/);
+  await input.press('ArrowDown');
+  await input.press('Enter');
+  assert.deepEqual(await page.evaluate(() => fx.actions.at(-1)), ['native', { text: 'me@domain.test', revision: 33, index: 0 }]);
+  await input.fill('notes');
+  assert.match(await rows.first().textContent(), /Switch to tab/);
+  await input.press('Tab');
+  assert.equal(await page.locator('#composer-form').getAttribute('data-mode'), 'ask');
+  assert.equal(await rows.count(), 0);
+}));
+
+test('Wikipedia requires local consent, ignores late data and never supplies navigation URLs', { skip }, () => open(async (page, input, rows) => {
+  await page.evaluate(() => {
+    fx.pending = [];
+    window.fetch = (url, options) => new Promise(resolve => fx.pending.push({
+      url, options, finish: title => resolve({ ok: true, json: async () => ['', [title], [], ['javascript:1']] }),
+    }));
+  });
+  await input.fill('!w no consent');
+  await page.waitForTimeout(350);
+  assert.equal(await page.evaluate(() => fx.pending.length), 0);
+  await page.locator('#command-options').click();
+  await page.locator('#command-remote').check();
+  await page.locator('#command-done').click();
+  await input.fill('!w old');
+  await page.waitForFunction(() => fx.pending.length === 1);
+  await input.fill('!w new');
+  await page.waitForFunction(() => fx.pending.length === 2);
+  assert.equal(await page.evaluate(() => fx.pending[0].options.signal.aborted), true);
+  await page.evaluate(() => { fx.pending[1].finish('New title'); fx.pending[0].finish('Old title'); });
+  await rows.nth(1).waitFor();
+  assert.match(await rows.nth(1).textContent(), /New title/);
+  await input.press('ArrowDown');
+  await input.press('Enter');
+  assert.deepEqual(await page.evaluate(() => fx.actions.at(-1)), ['tab', 7, { url: 'https://en.wikipedia.org/wiki/New%20title' }]);
+}));
+
+test('small screens fit the settings and typed rows, deleting a keyword restores normal search', { skip }, () => open(async (page, input, rows) => {
+  await page.setViewportSize({ width: 320, height: 580 });
+  await page.click('#command-options');
+  await page.fill('#command-keyword', 'home');
+  await page.fill('#command-template', 'https://example.test/');
+  await page.click('#command-site button');
+  const dialog = page.locator('#command-settings');
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await page.getByRole('button', { name: 'Remove home' }).click();
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('sync'))['commandSites.v1']), []);
+  await page.click('#command-done');
+  await input.fill('home');
+  assert.equal(await rows.first().getAttribute('data-kind'), 'search');
+  await input.fill('>');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  if (process.env.BREEZER_TEST_EVIDENCE === '1') await page.screenshot({ path: '/tmp/breezer-command-bar-narrow.png' });
+  await page.click('#command-options');
+  await page.uncheck('#command-enabled');
+  await page.click('#command-done');
+  await page.waitForFunction(() => !document.documentElement.dataset.commands);
+  assert.equal(await page.locator('#command-guide').isHidden(), true);
+  await input.fill('maps Sydney');
+  assert.equal(await rows.first().getAttribute('data-kind'), 'search');
+}));
+
+test('plugin links load on search, identify their source and recheck approval before opening', { skip }, () => open(async (page, input, rows) => {
+  await page.evaluate(async () => {
+    fx.plugin = { id: 'daybook', name: 'Daily', version: '1', actions: [
+      { label: 'Weather', url: 'https://forecast.test/today' },
+    ] };
+    fx.approve = current => ({ current, approval: JSON.stringify(current) });
+    await chrome.storage.local.set({ 'sidebar.plugins.v1': [
+      fx.approve(fx.plugin), { current: { ...fx.plugin, id: 'off', name: 'Disabled' }, approval: null },
+      fx.approve({ ...fx.plugin, id: 'bad', actions: [{ label: 'Unsafe', url: 'javascript:alert(1)' }] }),
+    ] });
+  });
+  await input.fill('@inbox');
+  assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(e => e.name.endsWith('/sidebar-plugins.js'))), false);
+  await input.fill('> plugin');
+  const weather = rows.filter({ hasText: /WeatherPlugin/ });
+  await weather.waitFor();
+  assert.equal(await rows.count(), 1);
+  assert.match(await weather.textContent(), /WeatherPlugin · Daily · forecast\.test/);
+  await input.fill('daily weather');
+  await weather.waitFor();
+  assert.equal(await rows.first().getAttribute('data-kind'), 'search');
+  assert.deepEqual(await page.evaluate(() => fx.actions), []);
+  await input.fill('> forecast');
+  await input.press('Enter');
+  await page.waitForFunction(() => fx.actions.length === 1);
+  await input.fill('> daybook');
+  await weather.waitFor();
+  // Simulate a newer approval in storage before the change notification arrives.
+  await page.evaluate(() => {
+    const get = chrome.storage.local.get;
+    chrome.storage.local.get = async key => key === 'sidebar.plugins.v1'
+      ? { [key]: [fx.approve({ ...fx.plugin, version: '2' })] } : get(key);
+  });
+  await weather.click();
+  await page.locator('#composer-status').filter({ hasText: 'Plugin changed or disabled' }).waitFor({ state: 'attached' });
+  assert.deepEqual(await page.evaluate(() => fx.actions), [['create', { url: 'https://forecast.test/today' }]]);
+}));
+
+test('plugin searches share one read until consent changes and stay idle while hidden or disabled', { skip }, () => open(async (page, input, rows) => {
+  await page.evaluate(async () => {
+    const key = 'sidebar.plugins.v1';
+    const get = chrome.storage.local.get;
+    fx.reads = 0;
+    chrome.storage.local.get = keys => {
+      if ([keys].flat().includes(key)) fx.reads++;
+      return get(keys);
+    };
+    fx.replace = label => {
+      const current = { id: 'kit', name: 'Tools', version: '1', actions: [{ label, url: 'https://kit.test/' }] };
+      return chrome.storage.local.set({ [key]: [{ current, approval: JSON.stringify(current) }] });
+    };
+    fx.hide = hidden => {
+      Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+    await fx.replace('Original');
+  });
+  await input.fill('> plugin');
+  await rows.filter({ hasText: 'Original' }).waitFor();
+  await input.pressSequentially(' tools');
+  assert.equal(await page.evaluate(() => fx.reads), 1);
+  await page.evaluate(() => fx.replace('Updated'));
+  await rows.filter({ hasText: 'Updated' }).waitFor();
+  await page.evaluate(async () => {
+    fx.hide(true);
+    await fx.replace('Hidden');
+  });
+  assert.equal(await page.evaluate(() => fx.reads), 2);
+  await page.evaluate(() => fx.hide(false));
+  await rows.filter({ hasText: 'Hidden' }).waitFor();
+  await page.click('#command-options');
+  await page.uncheck('#command-enabled');
+  await page.click('#command-done');
+  await page.evaluate(() => fx.replace('Disabled'));
+  await input.fill('> plugin');
+  assert.equal(await page.evaluate(() => fx.reads), 3);
+  assert.equal(await rows.filter({ hasText: 'Disabled' }).count(), 0);
+}));

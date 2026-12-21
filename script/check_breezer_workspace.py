@@ -51,6 +51,16 @@ def check_overlay(tree, originals):
     require(file_hashes(tree) == applied, "Idempotent apply changed source files")
     require(workspace.apply(tree, check=True) == 0, "Applied overlay failed check mode")
     check_tab_groups(tree, originals)
+    frame = tree / "chrome/browser/ui/views/frame"
+    divider = (frame / "multi_contents_resize_area.cc").read_text()
+    release = divider.split("void MultiContentsResizeArea::OnMouseReleased", 1)[1].split("\n}", 1)[0]
+    require(all(token in release for token in (
+        "!is_resizing()", "IsOnlyLeftMouseButton()", "GetClickCount() == 2",
+        "IsShiftDown()", "OnSwap()", "EqualizeSplit()", "ResizeArea::OnMouseReleased(event)",
+    )), "Divider double-click must preserve drags and Shift+double-click swap")
+    require("delegate_->ResizeWebContents(0.5, /*done_resizing=*/true)" in
+            (frame / "multi_contents_view.cc").read_text(),
+            "Divider reset must commit equal pane sizes to the native model")
     toolbar = (tree / workspace.sidebar_frame.TOOLBAR).read_text()
     require(toolbar.count("IDC_TOGGLE_BREEZER_AI") == 1 and
             toolbar.index("IDC_TOGGLE_BREEZER_AI") < toolbar.index("extensions_container_ = AddChildView") and
@@ -302,6 +312,10 @@ def check_peek(tree, added, idl, api):
             "Peek must be limited to marked, active, regular-profile tabs")
     require("IsEscape(event)" in peek.split("PreHandleKeyboardEvent(", 1)[1].split("}", 1)[0],
             "Escape must close a peek before the focused page sees it")
+    require("promote(ui::VKEY_RETURN" in peek and "ui::EF_ALT_DOWN | ui::EF_SHIFT_DOWN" in peek
+            and "expand->AddAccelerator(promote)" in peek and "promote.GetShortcutText()" in peek
+            and "unhandled_keyboard_event_handler_.HandleKeyboardEvent(" in peek,
+            "Peek promotion must use the Expand button and the widget's unhandled keys")
     expand = peek.split("  void Expand(WindowOpenDisposition disposition) {", 1)[1].split("\n  }\n", 1)[0]
     require("AddNewContents(&source, std::move(contents), url, disposition" in expand and
             "LoadURL" not in expand and "Reload" not in expand,
@@ -337,9 +351,30 @@ def check_peek(tree, added, idl, api):
 
     require("static void toggleSplitView(" in idl, "Private API IDL does not declare toggleSplitView")
     split = api.split("BreezerPrivateToggleSplitViewFunction::RunFunction()", 1)[1].split("\n}", 1)[0]
-    require("!user_gesture()" in split and "GetCallerBrowser()" in split and
-            "source_url().GetPath() != kWorkspacePath" in split,
-            "toggleSplitView must require a gesture from the calling sidebar")
+    command = api.split("BreezerPrivateFunction::GetCommandBrowser()", 1)[1].split("\n}", 1)[0]
+    require(all(token in command for token in (
+        "!user_gesture()", "GetCallerBrowser()", "IsInPrimaryMainFrame()",
+        "kWorkspacePath", '"/sidebar?w="', "TabStripModel::kNoTab",
+        '"/newtab.html"', "GetActiveWebContents()", "active->GetPrimaryMainFrame() == frame",
+        "IsDeleteScheduled()", "TYPE_NORMAL",
+    )), "Browser commands require a gesture in the embedded sidebar or active New Tab")
+    require("GetCommandBrowser()" in split and "IsTabStripEditable" in split,
+            "Split view must use the calling window's editable tab strip")
+    create = api.split("BreezerPrivateCreateSplitViewFunction::RunFunction()", 1)[1].split("\n}", 1)[0]
+    edit = api.split("BreezerPrivateEditSplitViewFunction::RunFunction()", 1)[1].split("\n}", 1)[0]
+    lookup = api.split("int FindTabIndex(", 1)[1].split("\n}", 1)[0]
+    require("tab_id < 0" in lookup, "Split lookup must reject invalid tab IDs")
+    for operation, body in (("createSplitView", create), ("editSplitView", edit)):
+        require(f"static void {operation}(" in idl and
+                "GetCommandBrowser()" in body and "IsTabStripEditable" in body,
+                f"{operation} requires a user gesture and editable tab strip")
+    require(all(token in create for token in (
+        "active == partner", "GetTabId(strip->GetWebContentsAt(active))",
+        "GetSplitForTab(active)", "GetSplitForTab(partner)", "GetTabGroupForTab(active)",
+        "GetTabGroupForTab(partner)", "IsTabPinned(active)", "IsTabPinned(partner)",
+    )), "Opening a saved split must preserve existing splits, pins and groups")
+    require("first == second" in edit and "GetSplitForTab(second) != split" in edit,
+            "Editing a split must verify both panes still belong to the same split")
     require("tab_strip->RemoveSplit(" in api and "tab_strip->AddToNewSplit(" in api and
             "chrome::NewSplitTab(browser, split_tabs::SplitTabLayout::kSideBySide" in api,
             "Split View must pair, show the chooser and exit through Chromium's native model")
@@ -349,10 +384,9 @@ def check_peek(tree, added, idl, api):
     menu = added[
         "chrome/browser/extensions/api/breezer_private/extensions_menu_api.cc"
     ].read_text().split("RunFunction()", 1)[1]
-    require("!user_gesture()" in menu and "GetCallerBrowser()" in menu and
-            'source_url().GetPath() != "/workspace.html"' in menu and
+    require("GetCommandBrowser()" in menu and
             menu.index("kShowExtensionsButton") < menu.index("ToggleExtensionsMenu()"),
-            "showExtensionsMenu must require a gesture from the calling sidebar")
+            "showExtensionsMenu must use an authorized window with a toolbar anchor")
 
     pdf_context = added[
         "chrome/browser/extensions/api/breezer_private/pdf_context_api.cc"

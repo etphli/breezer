@@ -15,6 +15,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
+import breezer_platform_cache as platform_cache
 import breezer_sidebar_frame as sidebar_frame
 import breezer_tab_groups as tab_groups
 
@@ -191,6 +192,13 @@ def _region_replacements():
 
 def _sidebar_mode_replacements():
     return [
+        (
+            'gfx::Size VerticalTabStripRegionView::GetMinimumSize() const {\n',
+            'int VerticalTabStripRegionView::GetCollapsedWidthForLayout() const {\n'
+            '  return BreezerCollapsedWidth(browser_view()->browser());\n'
+            '}\n\n'
+            'gfx::Size VerticalTabStripRegionView::GetMinimumSize() const {\n',
+        ),
         (
             '#include "chrome/browser/ui/color/chrome_color_id.h"\n',
             '#include "chrome/browser/ui/color/chrome_color_id.h"\n'
@@ -512,6 +520,64 @@ def _bookmark_bar_replacements():
     )]
 
 
+def _tab_api_replacements():
+    """Guard background reloads and explicit discards by bundled extensions."""
+    reload_call = '  web_contents->GetController().Reload('
+    reload_guard = """  // Blocker startup can request a recovery reload of the old document
+  // while the next navigation is awaiting response headers. Reload would
+  // cancel that navigation. Keep explicit user and cache-bypass reloads.
+  if (extension() && extension()->id() == "blockjmkbacgjkknlgpkjjiijinjdanf" &&
+      params->tab_id && !bypass_cache && !user_gesture() &&
+      web_contents->HasUncommittedNavigationInPrimaryMainFrame()) {
+    return RespondNow(NoArguments());
+  }
+"""
+    include = '#include "chrome/browser/resource_coordinator/tab_lifecycle_unit_external.h"'
+    discard = '    contents = tab_list->DiscardTab(tab_list->GetTab(tab_index)->GetHandle());'
+    guard = """#if BUILDFLAG(ENABLE_EXTENSIONS)
+    // The tabs API doesn't expose dirty documents or silent calls to the
+    // sidebar. Check on the UI sequence immediately before replacing the tab.
+    if (extension() && extension()->id() == "@COMPONENT@") {
+      using LiveState = performance_manager::PageLiveStateDecorator;
+      auto* target = tab_list->GetTab(tab_index);
+      auto* lifecycle =
+          resource_coordinator::TabLifecycleUnitExternal::FromWebContents(
+              contents);
+      if (!performance_manager::PerformanceManager::IsAvailable() ||
+          !lifecycle || !lifecycle->IsAutoDiscardable() ||
+          target->IsActivated() || target->IsSplit() ||
+          contents->GetVisibility() != content::Visibility::HIDDEN ||
+          contents->GetController().GetPendingEntry() || contents->IsLoading() ||
+          contents->IsCurrentlyAudible() || contents->IsBeingCaptured() ||
+          !contents->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
+        return RespondNow(Error("Protected tab cannot be discarded."));
+      }
+      const auto page = performance_manager::PerformanceManager::
+          GetPrimaryPageNodeForWebContents(contents);
+      if (!page || page->HadUserEdits() || page->UsesWebRTC() ||
+          LiveState::IsCapturingAudio(contents) ||
+          LiveState::IsCapturingVideo(contents) ||
+          LiveState::IsCapturingWindow(contents) ||
+          LiveState::IsCapturingDisplay(contents) ||
+          LiveState::IsBeingMirrored(contents) ||
+          page->HasPictureInPicture() || page->IsHoldingWebLock() ||
+          page->IsHoldingBlockingIndexedDBLock()) {
+        return RespondNow(Error("Protected tab cannot be discarded."));
+      }
+    }
+#endif
+""".replace("@COMPONENT@", COMPONENT_ID)
+    return [
+        (include, include + """
+#include "components/performance_manager/public/decorators/page_live_state_decorator.h"
+#include "components/performance_manager/public/graph/page_node.h"
+#include "components/performance_manager/public/performance_manager.h"
+""".rstrip()),
+        (reload_call, reload_guard + reload_call),
+        (discard, guard + discard),
+    ]
+
+
 def _numbered_tab_replacements():
     return [
         (
@@ -555,6 +621,42 @@ PEEK_DELEGATE = (
     "chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc"
 )
 PEEK_THROTTLES = "chrome/browser/chrome_content_browser_client_navigation_throttles.cc"
+
+
+def _split_divider_replacements():
+    """Double-click to equalize, keeping native swap on Shift+double-click."""
+    frame = "chrome/browser/ui/views/frame/"
+    on_swap = "void MultiContentsView::OnSwap() {"
+    return {
+        frame + "multi_contents_view.h": [
+            ("  void OnSwap();", "  void OnSwap();\n  void EqualizeSplit();"),
+        ],
+        frame + "multi_contents_view.cc": [
+            (on_swap, """void MultiContentsView::EqualizeSplit() {
+  if (IsInSplitView()) {
+    delegate_->ResizeWebContents(0.5, /*done_resizing=*/true);
+  }
+}
+
+""" + on_swap),
+        ],
+        frame + "multi_contents_resize_area.cc": [
+            ("""  // If the mouse event was a left double click and was not part of a resizing
+  // event, swap the contents views.
+  if (!is_resizing() && event.IsOnlyLeftMouseButton() &&
+      event.GetClickCount() == 2) {
+    multi_contents_view_->OnSwap();
+  }""", """  // Preserve ordinary divider drags. Hold Shift to swap the panes.
+  if (!is_resizing() && event.IsOnlyLeftMouseButton() &&
+      event.GetClickCount() == 2) {
+    if (event.IsShiftDown()) {
+      multi_contents_view_->OnSwap();
+    } else {
+      multi_contents_view_->EqualizeSplit();
+    }
+  }"""),
+        ],
+    }
 
 
 def _peek_replacements():
@@ -737,6 +839,21 @@ def _settings_address_replacements():
 def replacements():
     return sidebar_frame.merge({
         REGION: _region_replacements(),
+        sidebar_frame.REGION_HEADER: [(
+            '  gfx::Size GetMinimumSize() const override;\n',
+            '  int GetCollapsedWidthForLayout() const;\n'
+            '  gfx::Size GetMinimumSize() const override;\n',
+        )],
+        sidebar_frame.LAYOUT: [(
+            '        InsetHorizontal(unclipped_contents_region,\n'
+            '                        VerticalTabStripRegionView::kCollapsedWidth,\n'
+            '                        !vertical_right_aligned);\n',
+            '        // Auto-hide animates over a six-pixel reveal edge on either side.\n'
+            '        const int rail_width = views().vertical_tab_strip_region_view\n'
+            '                                   ->GetCollapsedWidthForLayout();\n'
+            '        InsetHorizontal(unclipped_contents_region, rail_width,\n'
+            '                        !vertical_right_aligned);\n',
+        )],
         "chrome/browser/ui/bookmarks/bookmark_bar_controller.cc": _bookmark_bar_replacements(),
         "components/performance_manager/freezing/freezer.cc": _freezer_replacements(),
         LAYOUT_CONTROLLER: _layout_controller_replacements(),
@@ -915,13 +1032,16 @@ def replacements():
                 ');\n',
             ),
         ],
+        "chrome/browser/extensions/api/tabs/tabs_api.cc": _tab_api_replacements(),
         "chrome/browser/ui/browser_command_controller.cc": _numbered_tab_replacements(),
         AVATAR_STATE: _avatar_replacements(),
         HIDDEN_SCROLLBAR: hidden_scrollbar_replacements(),
         HIDDEN_SCROLLBAR_HEADER: hidden_scrollbar_replacements(HIDDEN_SCROLLBAR_HEADER),
         **_settings_address_replacements(),
+        **_split_divider_replacements(),
         **_peek_replacements(),
         **tab_groups.replacements(),
+        **platform_cache.replacements(),
     })
 
 
@@ -939,7 +1059,8 @@ def fingerprint():
     digest = hashlib.sha256()
     inputs = [ROOT / "script/apply_breezer_workspace.py",
               ROOT / "script/breezer_sidebar_frame.py",
-              ROOT / "script/breezer_tab_groups.py"]
+              ROOT / "script/breezer_tab_groups.py",
+              ROOT / "script/breezer_platform_cache.py"]
     inputs.extend(sorted(path for path in NATIVE.rglob("*") if path.is_file()))
     inputs.extend(sorted(path for path in HIDDEN_SCROLLBAR_DATA.rglob("*") if path.is_file()))
     for path in inputs:

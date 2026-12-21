@@ -185,7 +185,7 @@
 #sidebar-download-list { margin: 0; padding: 0; list-style: none; }
 .download-row {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
+  grid-template-columns: 16px minmax(0, 1fr);
   column-gap: 8px;
   row-gap: 1px;
   align-items: center;
@@ -209,7 +209,9 @@
 }
 .download-row progress::-webkit-progress-bar { background: var(--line); border-radius: 3px; }
 .download-row progress::-webkit-progress-value { background: var(--accent); border-radius: 3px; }
-.download-actions { grid-column: 3; grid-row: 2; display: flex; gap: 2px; margin-block: -3px; }
+.download-actions { grid-column: 2; display: flex; flex-wrap: wrap; gap: 2px; margin: 1px 0 0 -6px; }
+.download-actions:not(:has(button:not([hidden]))) { display: none; }
+.download-copied:not(:empty) { padding: 4px 2px; color: var(--muted); }
 #sidebar-download-panel .download-actions button {
   min-height: 22px;
   padding-inline: 6px;
@@ -232,11 +234,6 @@
 }
 #sidebar-download-panel .download-all:hover { text-decoration: underline; }
 #sidebar-download-error { padding: 4px 2px; color: var(--danger); }
-/* Long names keep their line; actions drop below at tight widths. */
-@container sidebar (max-width: 236px) {
-  .download-row { grid-template-columns: 16px minmax(0, 1fr); }
-  .download-actions { grid-column: 2; grid-row: auto; margin: 1px 0 0 -6px; }
-}
 @container sidebar (max-width: 150px) {
   #sidebar-downloads { align-self: center; }
   #sidebar-download-label { display: none; }

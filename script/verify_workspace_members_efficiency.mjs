@@ -52,7 +52,7 @@ export function savedFixture(module, size) {
 
 async function loadSource(path) {
   const source = await readFile(path, 'utf8');
-  return { module: await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`), sha256: createHash('sha256').update(source).digest('hex') };
+  return { module: await import(pathToFileURL(path).href), sha256: createHash('sha256').update(source).digest('hex') };
 }
 
 async function measure(module) {
@@ -76,7 +76,7 @@ async function differential(oldModule, currentModule) {
   const malformed = [undefined, null, false, [], { version: 2 }, { version: 1, session: 42, tabs: 'bad', quarantine: { exact: [null, 'ff', 'ff', 'BAD'], path: 'bad' } },
     { version: 1, session: 'old', prev: 'ancient', tabs: { bad: {}, 1: null, 2: { s: 7, u: 'x'.repeat(8300), k: 'old', e: 42 }, 3: { s: 'home', u: '', k: 'ancient' }, 4: { s: 'home', u: '', k: 'current' } }, quarantine: { session: 'old', exact: ['ab'], path: ['cd'] } },
     { version: 1, session: 'current', prev: 'old', tabs: { 8: { s: 'other', u: 'https://example.invalid/', k: 'current' } }, quarantine: { session: 'current', exact: ['ab'], path: ['cd'] } }];
-  let cases = 0, steps = 0;
+  let cases = 0, steps = 0, snapshots = 0;
   for (const members of malformed) for (const token of ['', 'current', 'old']) {
     const before = fakeEnvironment(oldModule, { members, token, store: savedFixture(oldModule, 100) });
     const after = fakeEnvironment(currentModule, { members, token, store: savedFixture(currentModule, 100) });
@@ -90,7 +90,15 @@ async function differential(oldModule, currentModule) {
     ];
     for (let i = 0; i < operations.length; i++) {
       const [set, remove] = operations[i];
-      assert.equal(await pairs[0][i % 2].patchMembers(set, remove), await pairs[1][i % 2].patchMembers(set, remove));
+      // The API rejects null and primitive patches. Check the rejection as
+      // well as all persisted state, then continue with the next operation.
+      const outputs = await Promise.allSettled(pairs.map(pair => pair[i % 2].patchMembers(set, remove)));
+      if (Object.values(set).some(record => !record || typeof record !== 'object')) {
+        for (const out of outputs) assert.ok(out.status === 'rejected' && out.reason instanceof TypeError);
+      } else {
+        for (const out of outputs) if (out.status === 'rejected') throw out.reason;
+        assert.deepEqual(outputs[0].value, outputs[1].value);
+      }
       assert.deepEqual(after.local, before.local);
       assert.deepEqual(after.session, before.session);
       assert.deepEqual(after.events.filter(e => e.op === 'set'), before.events.filter(e => e.op === 'set'));
@@ -107,13 +115,29 @@ async function differential(oldModule, currentModule) {
         a.patchMembers({ 33: { s: 'home' } }, ['31']),
       ]);
     }
-    assert.deepEqual(after.local, before.local);
+    // A general transaction now makes one daily recovery copy. Validate
+    // this extra write independently from the original store and membership.
+    const key = 'workspace.daily.v1';
+    const current = new Map(after.local);
+    const writes = after.events.filter(e => e.op === 'set');
+    if (!before.local.has(key) && current.has(key)) {
+      const backup = current.get(key);
+      const saved = currentModule.normalizeStore(savedFixture(currentModule, 100));
+      assert.deepEqual(JSON.parse(backup.payload), saved);
+      assert.equal(backup.sha256, createHash('sha256').update(backup.payload).digest('hex'));
+      const at = writes.findIndex(e => e.keys.includes(key));
+      assert.ok(at >= 0);
+      assert.deepEqual(writes.splice(at, 1)[0], { area: 'local', op: 'set', keys: [key], values: { [key]: backup } });
+      current.delete(key);
+      snapshots++;
+    }
+    assert.deepEqual(current, before.local);
     assert.deepEqual(after.session, before.session);
-    assert.deepEqual(after.events.filter(e => e.op === 'set'), before.events.filter(e => e.op === 'set'));
+    assert.deepEqual(writes, before.events.filter(e => e.op === 'set'));
     assert.equal(after.stats().maxHeld, 1);
     cases++;
   }
-  return { cases, sequentialSteps: steps, overlappingOperations: cases * 4, exactPersistedValuesAndWriteSequenceMatch: true };
+  return { cases, sequentialSteps: steps, overlappingOperations: cases * 4, validatedRecoveryCopies: snapshots, matchingPrimaryValuesAndWriteSequence: true };
 }
 
 async function main() {

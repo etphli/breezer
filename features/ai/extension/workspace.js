@@ -1,11 +1,27 @@
 import { localStorageChanges } from './storage-events.js';
+import { canOpenProfileChooser, canSwitchProfile, openProfileChooser, profileShortcutTarget, switchProfile } from './profile-chooser.js';
+import { cleanLink } from './link-actions.js';
+import { mountTabCost } from './tab-cost.js';
+import { createPeekOptions } from './peek-options.js';
+import { livePinActions } from './live-pins.js';
+import { pinnedActions } from './pinned-actions.js';
+import { splitPairActions } from './split-pairs.js';
+import { mountMeetingCalendar } from './meeting-calendar.js';
+import { createTabIndicators, localOrigin } from './tab-indicators.js';
+import { installSidebarAppearance } from './sidebar-appearance.js';
+import { installFolderPreview } from './folder-preview.js';
+import { installActiveTabMarker } from './active-tab-marker.js';
+import { installFavoriteFolders } from './favorite-folders.js';
+import { createTabPlacement } from './tab-placement.js';
+import { createSidebarHistory } from './sidebar-history.js';
+import { organization } from './workspace-organization.js';
 import { PLATFORM } from './platform.js';
 import { createSpaceSwipe, SWIPE_IDLE_MS } from './space-swipe.js';
 import {
   APPEARANCE_REV_KEY, DEFAULT_APPEARANCE, MAX_FAVORITES, MEMBERS_KEY, MAX_SPACES, SPACE_ICONS, STORE_KEY, TONES, TONE_NAMES,
   WorkspaceStore, addEntry, addFavorite, addFolder, addSpace, buildSidebarModel, displayTitle, indexEntries,
-  findNode, hostLabel, isOpenableUrl, moveIndex, moveNode, normalizeAppearance, normalizeMembers, normalizeStore, parseRoute,
-  normalizeFolderColor, removeNode, removeSpace, restoreRemovedEntry, renameNode, renameSpace, resolveSpaceId, setFolderColor, setFolderOpen,
+  findNode, hostLabel, isOpenableUrl, moveIndex, moveNode, normalizeAppearance, normalizeMembers, validatedWorkspace, parseRoute,
+  normalizeFolderColor, removeNode, removeSpace, renameNode, renameSpace, resolveSpaceId, setFolderColor, setFolderOpen,
   setPrefs, setSpaceIcon, setSpaceTone, spaceById, spaceOfTab, urlKeys, visibleTabs, windowStateKey,
 } from './workspace-store.js';
 
@@ -15,6 +31,7 @@ const SVG = 'http://www.w3.org/2000/svg';
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 const workspace = new WorkspaceStore({ storage: api.storage });
+const sidebarHistory = createSidebarHistory(workspace);
 const OPEN_SPACE_MESSAGE = 'breezer.workspace.open-space';
 const REVEAL_AUDIO_TAB_MESSAGE = 'breezer.workspace.reveal-audio-tab';
 const windowOpenSpaceKey = (windowId) => `workspace.open-space.${windowId}`;
@@ -159,6 +176,8 @@ const state = {
   instant: false,
 };
 
+const peekOptions = createPeekOptions(globalThis, render, showToast);
+const placement = createTabPlacement({ state, tabs: api?.tabs, createTab, activeTab, activate, now: Date.now });
 const pending = { set: {}, remove: new Set(), handoff: new Set(), timer: 0 };
 // Tabs attached from another window. Their link is provisional: shown from
 // storage, never written by this window, until the user sets it here.
@@ -240,9 +259,9 @@ async function saveWindowState() {
   }
 }
 
-async function mutate(fn) {
+async function mutate(fn, edit) {
   try {
-    const result = await workspace.update(fn);
+    const result = await (edit ? sidebarHistory.edit(fn, edit) : workspace.update(fn));
     // Local storage changes re-render every window; read back now so this one updates without waiting.
     state.store = await workspace.readStore();
     render();
@@ -250,6 +269,29 @@ async function mutate(fn) {
   } catch (error) {
     showToast(errorText(error));
     throw error;
+  }
+}
+
+function moveSaved(id, target) {
+  return mutate(store => moveNode(store, id, target), { id, label: 'move' });
+}
+
+async function replaySidebar(redo = false, token) {
+  try {
+    const edit = await (redo ? sidebarHistory.redo() : sidebarHistory.undo(token));
+    if (!edit) return;
+    state.store = await workspace.readStore();
+    const { tabId, id, present, spaceId } = edit;
+    const record = state.records[tabId];
+    if (state.tabs.has(tabId) && (present ? !record?.e : record?.e === id)) {
+      const favorite = present && findNode(state.store, id)?.favorite;
+      setRecord(tabId, { s: favorite ? undefined : spaceId, e: present ? id : '' });
+      await api.tabs.update(tabId, { pinned: present });
+    }
+    render();
+  } catch (error) {
+    render();
+    showToast(errorText(error));
   }
 }
 
@@ -360,10 +402,7 @@ async function createTab({ url, spaceId = state.activeSpaceId, entryId = '', pin
 }
 
 function newTab() {
-  const model = state.model;
-  let index;
-  if (model?.prefs.newTabPosition === 'top' && model.today.length) index = model.today[0].index;
-  return createTab({ index });
+  return placement.newTab();
 }
 
 function activate(tabId) {
@@ -393,24 +432,28 @@ async function closeTabs(ids) {
   const isClosing = (id) => closing ? closing.has(id) : id === ids[0];
   const current = activeTab();
   const needsFocus = current && isClosing(current.id);
+  const preferred = needsFocus && (state.store.prefs.belowCurrent || state.store.prefs.closeSuccessor === 'recent')
+    ? placement.successor(visible, current, closing ?? ids) : null;
   const at = needsFocus ? visible.findIndex((tab) => tab.id === current.id) : -1;
   // Keep the last survivor before the active tab until we find one after it.
   // With no visible active tab, the first survivor is enough.
   let next;
   for (let i = 0; i < visible.length; i++) {
-    if (isClosing(visible[i].id)) continue;
+    if (isClosing(visible[i].id) || !state.tabs.has(visible[i].id)) continue;
     next = visible[i];
     if (i > at) break;
   }
   if (!next) await createTab();
-  else if (needsFocus) await activate(next.id);
+  else if (needsFocus) await activate((preferred || next).id);
   await api.tabs.remove(ids).catch((error) => showToast(errorText(error)));
 }
 
 async function pinTab(tab, { folderId = null, index } = {}) {
-  const entry = await mutate((store) => addEntry(store, state.activeSpaceId, { url: urlOf(tab), title: tab.title }, { folderId, index })).catch(() => null);
+  const spaceId = state.activeSpaceId;
+  const entry = await mutate((store) => addEntry(store, spaceId, { url: urlOf(tab), title: tab.title }, { folderId, index }),
+    { label: 'pin', tabId: tab.id, spaceId }).catch(() => null);
   if (!entry) return;
-  setRecord(tab.id, { s: state.activeSpaceId, e: entry.id });
+  setRecord(tab.id, { s: spaceId, e: entry.id });
   await api.tabs.update(tab.id, { pinned: true }).catch(() => {});
   render();
 }
@@ -420,7 +463,7 @@ async function favoriteTab(tab, index) {
     const fav = addFavorite(store, { url: urlOf(tab), title: tab.title });
     if (index !== undefined) moveNode(store, fav.id, { favorites: true, index });
     return fav;
-  }).catch(() => null);
+  }, { label: 'favorite', tabId: tab.id, spaceId: state.activeSpaceId }).catch(() => null);
   if (!entry) return;
   setRecord(tab.id, { e: entry.id });
   await api.tabs.update(tab.id, { pinned: true }).catch(() => {});
@@ -432,15 +475,17 @@ async function unpinEntry(entry, tab, { undo = true } = {}) {
   const found = findNode(state.store, entry.id);
   if (!found) return;
   const spaceId = found.space?.id ?? state.activeSpaceId;
-  const snapshot = { node: structuredClone(found.node), spaceId: found.space?.id ?? null, folderId: found.folder?.id ?? null, index: found.index, favorite: found.favorite };
-  await mutate((store) => removeNode(store, entry.id)).catch(() => null);
+  try {
+    await mutate(store => removeNode(store, entry.id), { label: 'unpin', id: entry.id, tabId: tab?.id, spaceId });
+  } catch { return; }
+  const token = sidebarHistory.token;
   if (tab) {
     setRecord(tab.id, { s: spaceId, e: '' });
     await api.tabs.update(tab.id, { pinned: false }).catch(() => {});
   }
   render();
   if (undo && !tab) {
-    showToast(snapshot.favorite ? 'Removed from favorites.' : 'Unpinned.', 'Undo', () => mutate((store) => restoreRemovedEntry(store, snapshot)).catch(() => {}));
+    showToast(found.favorite ? 'Removed from favorites.' : 'Unpinned.', 'Undo', () => replaySidebar(false, token));
   }
 }
 
@@ -480,38 +525,185 @@ async function openSpaceInNewWindow(spaceId) {
   }
 }
 
-async function clearToday() {
-  const tabs = [...state.model.today];
-  if (!tabs.length) return;
-  const restore = tabs.map((tab) => ({ url: urlOf(tab), index: tab.index })).filter((item) => isOpenableUrl(item.url));
-  const spaceId = state.activeSpaceId;
-  await closeTabs(tabs.map((tab) => tab.id));
-  showToast(`Closed ${tabs.length} ${tabs.length === 1 ? 'tab' : 'tabs'}.`, 'Undo', () => restoreClosed(restore, spaceId));
+let organizationTools;
+async function organize(action) {
+  try {
+    organizationTools ??= organization({
+      api, state, mutate, restoreClosed, showToast, refreshTabs,
+    });
+    await organizationTools.run(() => action(organizationTools));
+  } catch (error) { showToast(errorText(error)); }
 }
 
-async function restoreClosed(items, spaceId) {
-  // A list, not a URL map: several closed tabs can share one URL.
-  const restorable = [...items];
-  if (typeof api.sessions?.getRecentlyClosed === 'function' && typeof api.sessions.restore === 'function') {
-    try {
-      const recent = await api.sessions.getRecentlyClosed({ maxResults: 25 });
-      for (const session of recent) {
-        const tab = session.tab;
-        if (!tab || !restorable.some((item) => item.url === tab.url)) continue;
-        const expectation = { url: tab.url, spaceId, entryId: '', pinned: false, at: Date.now() };
-        state.expect.push(expectation);
-        try {
-          await api.sessions.restore(tab.sessionId);
-        } catch {
-          // Leave the item for the fallback below, and no stale expectation.
-          state.expect = state.expect.filter((item) => item !== expectation);
+// This is a device-local view preference. Keep the model complete for tab
+// selection, cleanup, restoration and the numbered shortcuts.
+const collapsedPinsKey = 'workspace.collapsed-pins.v1';
+let collapsedPins = new Set();
+function readCollapsedPins() {
+  try {
+    const ids = JSON.parse(localStorage.getItem(collapsedPinsKey));
+    if (Array.isArray(ids) && ids.length <= MAX_SPACES) return new Set(ids.filter(id => typeof id === 'string'));
+  } catch { /* Fall back to showing every pin. */ }
+  return new Set();
+}
+
+function togglePins() {
+  const space = state.activeSpaceId;
+  if (!collapsedPins.delete(space)) collapsedPins.add(space);
+  try {
+    const ids = state.store.spaces.map(item => item.id).filter(id => collapsedPins.has(id));
+    if (ids.length) localStorage.setItem(collapsedPinsKey, JSON.stringify(ids));
+    else localStorage.removeItem(collapsedPinsKey);
+  } catch { showToast('Couldn’t save pin visibility.'); }
+  render();
+}
+
+let switcher;
+function loadSwitcher() {
+  return switcher ??= import('./tab-switcher.js').then(({ installTabSwitcher }) =>
+    installTabSwitcher({
+      sidebar: $('sidebar'), state, activate, closeTabs, faviconFor,
+      visitRank: placement.visitRank, shortcuts: true,
+    }));
+}
+
+async function switchTabs(direction = 1, shortcut = false) {
+  try {
+    (await loadSwitcher())(direction, shortcut);
+  } catch {
+    switcher = undefined;
+    showToast('Couldn’t open the tab switcher.');
+  }
+}
+
+async function openPluginMenu(anchor) {
+  try {
+    const { getPluginActions } = await import('./sidebar-plugins.js');
+    const links = await getPluginActions({ api, createTab, showToast });
+    openMenu([
+      ...links,
+      ...(links.length ? ['-'] : []),
+      { label: 'Manage sidebar plugins…', run: () => createTab({ url: api.runtime.getURL('sidebar-plugins.html') }) },
+    ], anchor.getBoundingClientRect(), anchor);
+  } catch { showToast('Couldn’t load sidebar plugins.'); }
+}
+
+function changeProfile(target) {
+  void switchProfile(target, api).catch(error => showToast(errorText(error)));
+}
+
+function chooseProfile() {
+  void openProfileChooser(api).catch(error => showToast(errorText(error)));
+}
+
+function openOrganizationMenu(anchor) {
+  void organize(async tools => {
+    const batches = (await tools.history()).filter(batch => batch.spaceId === state.activeSpaceId);
+    const hidden = (await api.storage.local.get(tools.advice))[tools.advice];
+    const run = action => () => tools.run(action);
+    const entries = [
+      { label: 'Switch tabs…', icon: 'window', run: () => void switchTabs() },
+      ...splitPairActions({ state, api, createTab, callBridge, showToast, openMenu, anchor }),
+      ...(favoriteFolders?.canCreate?.() ? [
+        { label: 'New favorite folder…', icon: 'folder', run: () => favoriteFolders.create() },
+      ] : []),
+      ...(canOpenProfileChooser(api) ? [{ label: 'Switch profile…', run: chooseProfile }] : []),
+      ...(canSwitchProfile(api) ? [
+        { label: 'Previous profile', run: () => changeProfile(-1) },
+        { label: 'Next profile', run: () => changeProfile(0) },
+      ] : []),
+      { label: 'Tab appearance…', run: () => openMenu(indicators.menu(), anchor.getBoundingClientRect(), anchor) },
+      { label: collapsedPins.has(state.activeSpaceId) ? 'Show all pins' : 'Collapse pins', run: togglePins },
+      ...(typeof api.breezerPrivate?.setPeekSources === 'function' ? [peekOptions.menu()] : []),
+      ...(sidebarHistory.undoLabel ? [{ label: 'Undo ' + sidebarHistory.undoLabel, run: () => replaySidebar() }] : []),
+      ...(sidebarHistory.redoLabel ? [{ label: 'Redo ' + sidebarHistory.redoLabel, run: () => replaySidebar(true) }] : []),
+      '-',
+      { label: 'Sort by site', run: run(() => tools.sort('site')) },
+      { label: 'Sort by title', run: run(() => tools.sort('title')) },
+      { label: 'Tidy pins', icon: 'folder', run: run(tools.tidy) },
+      '-',
+      { label: 'Close duplicates', icon: 'duplicate', run: run(() => tools.clean({ duplicates: true })) },
+      { label: 'Clear older tabs…', run: run(async () => {
+        const input = window.prompt('Close background tabs unused for how many hours?', '24');
+        if (input === null) return;
+        const hours = Number(input);
+        if (!Number.isFinite(hours) || hours <= 0) return showToast('Enter a positive number of hours.');
+        await tools.clean({ before: Date.now() - hours * 3600000 });
+      }) },
+      { label: 'Recently Cleaned', disabled: !batches.length, run: () => openMenu([
+        { heading: 'Recently Cleaned' },
+        ...batches.map(batch => ({
+          label: `Restore ${batch.items.length} ${batch.items.length === 1 ? 'tab' : 'tabs'} · ${new Date(batch.time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`,
+          run: run(() => tools.restore(batch.id)),
+        })),
+      ], anchor.getBoundingClientRect(), anchor) },
+      ...(api.tabs.discard ? ['-', { label: 'Sleep background tabs', run: run(() => tools.sleep(visibleTabs(state.model))) }] : []),
+      '-',
+      { label: 'Plugin links…', run: () => openPluginMenu(anchor) },
+      ...(!hidden ? [{ heading: 'Clear keeps active and audible tabs.' }] : []),
+      { label: hidden ? 'Show cleanup tips' : 'Hide cleanup tips', run: run(() => api.storage.local.set({ [tools.advice]: !hidden })) },
+    ];
+    openMenu(entries, anchor.getBoundingClientRect(), anchor);
+  });
+}
+
+async function restoreClosed(items, spaceId, groups = {}) {
+  const failed = [];
+  const restored = [];
+  const restoredGroups = new Map();
+  const recent = typeof api.sessions?.getRecentlyClosed === 'function' && api.sessions.restore
+    ? await api.sessions.getRecentlyClosed({ maxResults: 25 }).catch(() => []) : [];
+  const focus = activeTab()?.id;
+  let restoredSession = false;
+  for (const item of [...items].sort((a, b) => a.index - b.index)) {
+    const match = recent.findIndex(({ tab }) => tab && tab.url === item.url
+      && (item.sessionId === undefined || item.sessionId === tab.sessionId));
+    let tab;
+    if (match >= 0) {
+      const [session] = recent.splice(match, 1);
+      const expectation = { url: item.url, spaceId, entryId: '', pinned: false, at: Date.now() };
+      state.expect.push(expectation);
+      try {
+        const result = await api.sessions.restore(session.tab.sessionId);
+        restoredSession = true;
+        tab = result?.tab;
+        // Chromium may return a window instead of the expected tab. Never
+        // open a second copy or move a tab that landed in another window.
+        if (!Number.isInteger(tab?.id) || tab.windowId !== state.windowId) {
+          failed.push({ ...item, sessionId: '' });
           continue;
         }
-        restorable.splice(restorable.findIndex((item) => item.url === tab.url), 1);
-      }
-    } catch { /* Fall back to reopening the URLs below. */ }
+        setRecord(tab.id, { s: spaceId, e: '' });
+        if (tab.index !== item.index) await api.tabs.move(tab.id, { index: item.index }).catch(() => {});
+      } catch { /* Fall back to opening the saved URL. */ }
+      finally { state.expect = state.expect.filter(entry => entry !== expectation); }
+    }
+    if (!tab) tab = await createTab({ url: item.url, spaceId, index: item.index, active: false });
+    if (!tab) { failed.push(item); continue; }
+    restored.push(tab);
+    if (item.groupId >= 0 && api.tabs.group) {
+      const id = item.groupId;
+      try {
+        let target = restoredGroups.get(id);
+        if (target === undefined) {
+          const existing = await api.tabs.query({ windowId: state.windowId, groupId: id });
+          target = existing.some(t => t.groupId === id) ? id : tab.groupId >= 0 ? tab.groupId : undefined;
+        }
+        if (target === undefined || tab.groupId !== target) {
+          target = await api.tabs.group({ tabIds: [tab.id], ...(target === undefined ? {} : { groupId: target }) });
+          await api.tabs.move(tab.id, { index: item.index });
+        }
+        restoredGroups.set(id, target);
+      } catch { showToast('Tab restored outside its group.'); }
+    }
   }
-  for (const item of restorable) await createTab({ url: item.url, spaceId, active: false });
+  if (restoredSession && focus && state.tabs.has(focus)) await activate(focus);
+  for (const [id, target] of restoredGroups) {
+    if (target !== id && groups[id] && api.tabGroups?.update) {
+      await api.tabGroups.update(target, groups[id]).catch(() => showToast('Couldn’t restore group details.'));
+    }
+  }
+  return { failed, restored };
 }
 
 // ---------------------------------------------------------------- spaces
@@ -663,6 +855,7 @@ function render(tabId) {
 
 const todayRows = new Map();
 let activeToday, focusedToday;
+let activePinned, markActiveTab;
 
 function todayRow(tab) {
   if (!tab || !state.drawn || state.records[tab.id]?.e
@@ -714,11 +907,10 @@ function updateFavicon(holder, tab, url, title, src = faviconFor(tab, url)) {
 
 export const favoriteTitle = (entry) => entry.customTitle || entry.title || hostLabel(entry.url);
 
-// Tells the browser which tabs in this window are live favourites; links from
-// them open in a peek. Sent only when the set changes.
+// Report favorites and optionally pins as Peek sources only when the set changes.
 function syncPeekSources(model) {
   if (typeof api.breezerPrivate?.setPeekSources !== 'function') return;
-  const ids = model.favorites.map((item) => item.tab?.id).filter(Number.isInteger).sort((a, b) => a - b);
+  const ids = peekOptions.sourceIds(model);
   const key = ids.join(',');
   if (key === state.peekKey) return;
   state.peekKey = key;
@@ -775,13 +967,14 @@ function rowNode() {
 }
 
 const rowPresentation = new WeakMap();
+let indicators;
 // Match the compact container rule. Wider sidebars never need disambiguation.
 const compactRail = matchMedia('(0px < width <= 150px)');
 let compactLabelsDirty = true;
 function updateRow(row, { title, tab, url, active, asleep, actionLabel, actionIcon, selected }) {
   const src = faviconFor(tab, url), page = urlOf(tab) || url;
   const presentation = [title, src, page, Boolean(asleep), tab?.status, Boolean(tab?.discarded),
-    Boolean(tab?.audible), Boolean(tab?.mutedInfo?.muted), actionLabel, actionIcon, state.renaming?.key === row.dataset.key];
+    Boolean(tab?.audible), Boolean(tab?.mutedInfo?.muted), actionLabel, actionIcon, state.renaming?.key === row.dataset.key, indicators?.revision];
   const previous = rowPresentation.get(row);
   row.classList.toggle('active', Boolean(active));
   if (row.getAttribute('aria-selected') !== String(Boolean(selected))) row.setAttribute('aria-selected', String(Boolean(selected)));
@@ -797,7 +990,8 @@ function updateRow(row, { title, tab, url, active, asleep, actionLabel, actionIc
   row.classList.toggle('loading', tab?.status === 'loading');
   row.classList.toggle('discarded', Boolean(tab?.discarded));
   row.title = title;
-  row.setAttribute('aria-label', [title, asleep ? 'asleep' : '', tab?.audible ? 'playing audio' : ''].filter(Boolean).join(', '));
+  indicators?.row(row, page);
+  row.setAttribute('aria-label', [title, asleep || tab?.discarded ? 'asleep' : '', tab?.audible ? 'playing audio' : ''].filter(Boolean).join(', '));
   const audible = Boolean(tab && (tab.audible || tab.mutedInfo?.muted));
   sound.hidden = !audible;
   if (audible) {
@@ -817,10 +1011,13 @@ function entryRow(item, key) {
     key,
     kind: 'entry',
     create: rowNode,
-    update: (row) => updateRow(row, {
-      title: displayTitle(entry, tab), tab, url: entry.url, active: tab?.active, selected: tab?.active, asleep: !tab,
-      actionLabel: tab ? 'Close tab (stays pinned)' : 'Unpin', actionIcon: tab ? 'close' : 'minus',
-    }),
+    update(row) {
+      updateRow(row, {
+        title: displayTitle(entry, tab), tab, url: entry.url, active: tab?.active, selected: tab?.active, asleep: !tab,
+        actionLabel: tab ? 'Close tab (stays pinned)' : 'Unpin', actionIcon: tab ? 'close' : 'minus',
+      });
+      if (tab?.active) activePinned = row;
+    },
   };
 }
 
@@ -934,7 +1131,8 @@ function paintSidebar() {
   if (sidebar.dataset.folderColors !== model.prefs.folderColors) sidebar.dataset.folderColors = model.prefs.folderColors;
 
   // Favorites
-  const favoriteItems = model.favorites.map((item) => {
+  const visibleFavorites = favoriteFolders?.update(model.favorites) ?? model.favorites;
+  const favoriteItems = visibleFavorites.map((item) => {
     const key = `v:${item.entry.id}`;
     state.items.set(key, { type: 'favorite', ...item });
     return {
@@ -953,10 +1151,11 @@ function paintSidebar() {
         updateFavicon(icon, null, item.entry.url, title);
         if (label.textContent !== title) label.textContent = title;
         tile.title = title;
-        tile.setAttribute('aria-label', `${title}${item.tab ? '' : ', asleep'}`);
+        tile.setAttribute('aria-label', `${title}${item.tab && !item.tab.discarded ? '' : ', asleep'}`);
         tile.setAttribute('aria-pressed', String(Boolean(item.tab?.active)));
         tile.classList.toggle('live', Boolean(item.tab));
         tile.classList.toggle('active', Boolean(item.tab?.active));
+        indicators?.tile(tile, item.tab, urlOf(item.tab) || item.entry.url);
       },
     };
   });
@@ -969,7 +1168,17 @@ function paintSidebar() {
 
   const pinnedItems = [];
   const todayItems = [];
+  const collapsed = collapsedPins.has(model.space.id);
   for (const node of model.pinned) {
+    if (collapsed) {
+      const current = node.kind === 'entry' ? node : node.children.find(child => child.tab?.active);
+      if (current?.tab?.active) {
+        const key = `e:${current.entry.id}`;
+        state.items.set(key, { type: 'entry', entry: current.entry, tab: current.tab, folder: node.folder || null });
+        pinnedItems.push(entryRow(current, key));
+      }
+      continue;
+    }
     if (node.kind === 'entry') {
       const key = `e:${node.entry.id}`;
       state.items.set(key, { type: 'entry', entry: node.entry, tab: node.tab, folder: null });
@@ -1002,6 +1211,7 @@ function paintSidebar() {
       },
     });
   }
+  activePinned = null;
   reconcile($('pinned'), pinnedItems);
   $('pinned').classList.toggle('empty', !pinnedItems.length);
 
@@ -1058,10 +1268,11 @@ function paintSidebar() {
 const TREES = ['pinned', 'today'];
 
 function treeItems(tree) {
-  return [...tree.querySelectorAll('[role="treeitem"]')].filter((node) => !node.classList.contains('leaving') && !node.closest('.folder-children[hidden]'));
+  return [...tree.querySelectorAll('[role="treeitem"]')].filter((node) => !node.closest('.leaving') && !node.closest('.folder-children[hidden]'));
 }
 
 function syncTodayFocus() {
+  markActiveTab?.(activeToday || activePinned);
   const wanted = todayRows.get(state.focus.today) || activeToday || todayRows.values().next().value;
   if (focusedToday !== wanted) {
     if (focusedToday) focusedToday.tabIndex = -1;
@@ -1137,7 +1348,7 @@ async function reorderItem(found, delta) {
       if (index < 0 || index >= located.list.length) return;
       const [node] = located.list.splice(located.index, 1);
       located.list.splice(index, 0, node);
-    }).catch(() => {});
+    }, { label: 'reorder', id }).catch(() => {});
   }
   requestAnimationFrame(() => focusItem(document.querySelector(`[data-key="${CSS.escape(found.key)}"]`)));
 }
@@ -1227,7 +1438,10 @@ function onFavoritesKey(event) {
 function startRenameFor(found) {
   const item = found?.item;
   if (item?.type === 'folder') startRename({ kind: 'folder', id: item.folder.id, key: found.key });
-  else if (item?.type === 'entry' || item?.type === 'favorite') startRename({ kind: 'entry', id: item.entry.id, key: found.key });
+  else if (item?.type === 'entry' || item?.type === 'favorite') startRename({
+    kind: 'entry', id: item.entry.id, key: found.key,
+    returnFocus: found.node?.matches('.folder') ? found.node : undefined,
+  });
 }
 
 function startRename(target) {
@@ -1247,13 +1461,13 @@ function startRename(target) {
     const initial = target.kind === 'folder' ? found?.node.name
       : target.key.startsWith('v:') && found ? favoriteTitle(found.node)
       : displayTitle(found?.node, state.items.get(target.key)?.tab);
-    const popup = !label || globalThis.innerWidth <= 150;
+    const popup = !!target.returnFocus || !label || globalThis.innerWidth <= 150;
     state.renaming = target;
     const input = el('input', 'rename', { type: 'text', 'aria-label': 'Name', maxlength: '120', spellcheck: 'false' });
     input.value = initial || '';
     if (popup) {
       const bounds = $('sidebar').getBoundingClientRect();
-      const top = host.getBoundingClientRect().top - bounds.top;
+      const top = (target.returnFocus || host).getBoundingClientRect().top - bounds.top;
       input.classList.add('rename-popup');
       input.style.top = `${Math.max(4, Math.min(top, bounds.height - 34))}px`;
       $('sidebar').append(input);
@@ -1271,11 +1485,11 @@ function startRename(target) {
       if (save && value !== initial) {
         await mutate((store) => {
           renameNode(store, target.id, value);
-        }).catch(() => {});
+        }, { label: 'rename', id: target.id }).catch(() => {});
       }
       render();
       const back = document.querySelector(`[data-key="${CSS.escape(target.key)}"]`);
-      back?.focus();
+      (target.returnFocus || back)?.focus();
     };
     input.addEventListener('keydown', (event) => {
       event.stopPropagation();
@@ -1456,7 +1670,7 @@ function spaceTargets(run, tab = null) {
 }
 
 function copyLink(url) {
-  navigator.clipboard?.writeText(url).then(() => showToast('Link copied.'), () => showToast('Couldn’t copy the link.'));
+  navigator.clipboard?.writeText(cleanLink(url)).then(() => showToast('Link copied.'), () => showToast('Couldn’t copy the link.'));
 }
 
 // ---------------------------------------------------------------- folder colors
@@ -1520,7 +1734,7 @@ function chooseFolderColor(folder, color) {
   void mutate((store) => {
     setFolderColor(store, folder.id, color);
     if (color && store.prefs.folderColors === 'off') setPrefs(store, { folderColors: 'icon' });
-  }).catch(() => {}).finally(() => repaintFolder(folder.id));
+  }, { label: 'folder color', id: folder.id }).catch(() => {}).finally(() => repaintFolder(folder.id));
 }
 
 // Six tone swatches plus a custom swatch that opens a hex field and picker.
@@ -1993,6 +2207,9 @@ function soundEntries(tab) {
   return [{ label: muted ? 'Unmute tab' : 'Mute tab', icon: muted ? 'sound' : 'muted', run: () => toggleMuted(tab).catch((error) => showToast(errorText(error))) }];
 }
 
+let folderPreviews;
+let favoriteFolders;
+
 function openItemMenu(found, rect) {
   const item = found?.item;
   if (!item) return;
@@ -2016,13 +2233,13 @@ function openItemMenu(found, rect) {
     const folders = state.model.space.pinned.filter((node) => node.kind === 'folder' && node.id !== item.folder?.id);
     entries = [
       { label: 'Rename', icon: 'edit', run: () => startRenameFor(found) },
-      ...(entry.customTitle ? [{ label: 'Use page title', run: () => mutate((store) => renameNode(store, entry.id, '')).catch(() => {}) }] : []),
-      ...(tab && urlOf(tab) !== entry.url && isOpenableUrl(urlOf(tab)) ? [{ label: 'Pin this page instead', run: () => mutate((store) => { const node = findNode(store, entry.id)?.node; if (node) { node.url = urlOf(tab); node.title = tab.title || node.title; } }).catch(() => {}) }] : []),
-      { label: 'Add to favorites', icon: 'star', disabled: state.store.favorites.length >= MAX_FAVORITES, run: () => mutate((store) => moveNode(store, entry.id, { favorites: true })).catch(() => {}) },
-      ...(item.folder ? [{ label: `Remove from ${item.folder.name}`, run: () => mutate((store) => moveNode(store, entry.id, { spaceId: state.activeSpaceId })).catch(() => {}) }] : []),
-      ...folders.map((folder) => ({ label: `Move to ${folder.name}`, run: () => mutate((store) => moveNode(store, entry.id, { spaceId: state.activeSpaceId, folderId: folder.id })).catch(() => {}) })),
+      ...(entry.customTitle ? [{ label: 'Use page title', run: () => mutate((store) => renameNode(store, entry.id, ''), { id: entry.id, label: 'rename' }).catch(() => {}) }] : []),
+      ...(tab && urlOf(tab) !== entry.url && isOpenableUrl(urlOf(tab)) ? [{ label: 'Pin this page instead', run: () => mutate((store) => { const node = findNode(store, entry.id)?.node; if (node) { node.url = urlOf(tab); node.title = tab.title || node.title; } }, { id: entry.id, label: 'change pinned page' }).catch(() => {}) }] : []),
+      { label: 'Add to favorites', icon: 'star', disabled: state.store.favorites.length >= MAX_FAVORITES, run: () => moveSaved(entry.id, { favorites: true }).catch(() => {}) },
+      ...(item.folder ? [{ label: `Remove from ${item.folder.name}`, run: () => moveSaved(entry.id, { spaceId: state.activeSpaceId }).catch(() => {}) }] : []),
+      ...folders.map((folder) => ({ label: `Move to ${folder.name}`, run: () => moveSaved(entry.id, { spaceId: state.activeSpaceId, folderId: folder.id }).catch(() => {}) })),
       { label: 'Copy link', icon: 'link', run: () => copyLink(entry.url) },
-      ...spaceTargets((spaceId) => mutate((store) => moveNode(store, entry.id, { spaceId })).catch(() => {}), tab),
+      ...spaceTargets((spaceId) => moveSaved(entry.id, { spaceId }).catch(() => {}), tab),
       ...splitViewEntries(tab),
       ...soundEntries(tab),
       { label: 'Unpin', icon: 'pin', run: () => unpinEntry(entry, tab) },
@@ -2035,6 +2252,7 @@ function openItemMenu(found, rect) {
       { label: 'Copy link', icon: 'link', run: () => copyLink(entry.url) },
       ...splitViewEntries(tab),
       ...soundEntries(tab),
+      ...pinnedActions({ entry, tab, state, api, activate, setRecord, createTab, showToast }),
       ...(tab ? ['-', { label: 'Close tab', icon: 'close', run: () => closeTabs([tab.id]) }] : ['-']),
       { label: 'Remove from favorites', icon: 'star', danger: true, run: () => unpinEntry(entry, tab) },
     ];
@@ -2045,20 +2263,82 @@ function openItemMenu(found, rect) {
       { label: 'Rename', run: () => startRenameFor(found) },
       '-', ...folderColorEntries(folder),
       '-',
-      ...spaceTargets((spaceId) => mutate((store) => moveNode(store, folder.id, { spaceId })).catch(() => {})),
+      ...(!folder.open && folder.children.length ? [
+        { label: 'Search folder', run: () => folderPreviews.show(found.node) },
+      ] : []),
+      { label: folderPreviews.enabled() ? 'Disable folder previews' : 'Enable folder previews', run: folderPreviews.toggle },
       '-',
-      { label: 'Delete folder', danger: true, run: () => mutate((store) => removeNode(store, folder.id)).then(() => showToast(`Deleted ${folder.name}. Its tabs stay pinned.`)).catch(() => {}) },
+      ...spaceTargets((spaceId) => moveSaved(folder.id, { spaceId }).catch(() => {})),
+      '-',
+      { label: 'Delete folder', danger: true, run: () => mutate((store) => removeNode(store, folder.id), { id: folder.id, label: 'delete folder' }).then(() => showToast(`Deleted ${folder.name}. Its tabs stay pinned.`)).catch(() => {}) },
     ];
+  }
+  const tab = item.tab;
+  const groupId = item.type === 'tab' && tab.groupId >= 0 ? tab.groupId : null;
+  if (groupId !== null) {
+    entries.push('-', ...['site', 'title'].map(by => ({
+      label: `Sort group by ${by}`, run: () => organize(tools => tools.sort(by, groupId)),
+    })));
+  }
+  if (api.tabs.discard) {
+    const sleep = tabs => organize(tools => tools.sleep(tabs));
+    if (tab && !tab.discarded && !tab.active && !tab.audible) entries.push({ label: 'Sleep tab', run: () => sleep([tab]) });
+    if (tab?.highlighted && state.model.today.some(other => other.highlighted && other.id !== tab.id)) {
+      entries.push({ label: 'Sleep selected tabs', run: () => organize(async tools => {
+        const ids = new Set(state.model.today.map(t => t.id));
+        const selected = await api.tabs.query({ windowId: state.windowId, highlighted: true });
+        await tools.sleep(selected.filter(t => t.highlighted && ids.has(t.id)));
+      }) });
+    }
+    if (groupId !== null) entries.push({ label: 'Sleep group', run: () => sleep(state.model.today.filter(t => t.groupId === groupId)) });
+    if (item.type === 'folder') entries.push({ label: 'Sleep folder', run: () => sleep(item.children.map(child => child.tab).filter(Boolean)) });
+  }
+  if (item.entry) entries.push(...livePinActions({ entry: item.entry, tab: item.tab, state, api, workspace, showToast }));
+  entries.push(...indicators.originMenu(urlOf(item.tab) || item.entry?.url));
+  if (canInspectNetwork(tab)) {
+    const { id, url } = tab;
+    entries.push({ label: 'Open Network panel', run: () => inspectNetwork(id, url) });
   }
   openMenu(entries, rect, found.node);
 }
 
+function canInspectNetwork(tab) {
+  return tab?.active && !tab.pendingUrl && !tab.incognito && localOrigin(tab.url) &&
+    typeof api.breezerPrivate?.openNetworkPanel === 'function';
+}
+
+async function inspectNetwork(id, url) {
+  try {
+    if (!await callBridge('openNetworkPanel', id, url)) {
+      showToast('Select Network in the open DevTools window.');
+    }
+  } catch (error) { showToast(errorText(error)); }
+}
+
 function splitViewEntries(tab) {
   if (!tab || typeof api.breezerPrivate?.toggleSplitView !== 'function') return [];
+  const split = Number.isInteger(tab.splitViewId) && tab.splitViewId >= 0;
+  const sibling = split && [...state.tabs.values()].find(other =>
+    other.id !== tab.id && other.splitViewId === tab.splitViewId);
+  const report = error => showToast(errorText(error));
+  if (sibling && typeof api.breezerPrivate.editSplitView === 'function') {
+    const action = (label, name) => ({
+      label, run: () => callBridge('editSplitView', tab.id, sibling.id, name).catch(report),
+    });
+    return [
+      { label: 'Split layout', icon: 'split', children: [
+        action('Side by side', 'sideBySide'),
+        action('Stack vertically', 'stack'),
+        action('Swap panes', 'swap'),
+        action('Equal sizes', 'equalize'),
+      ] },
+      action('Exit Split View', 'exit'),
+    ];
+  }
   return [{
-    label: Number.isInteger(tab.splitViewId) && tab.splitViewId >= 0 ? 'Exit Split View' : 'Split View',
+    label: split ? 'Exit Split View' : 'Split View',
     icon: 'split',
-    run: () => callBridge('toggleSplitView', tab.id).catch((error) => showToast(errorText(error))),
+    run: () => callBridge('toggleSplitView', tab.id).catch(report),
   }];
 }
 
@@ -2122,10 +2402,12 @@ function openSpaceMenu(anchor = spaceButton(state.activeSpaceId), spaceId = stat
   if (!space || !anchor) return;
   openMenu([
     { label: 'Edit space', icon: 'edit', run: () => openSpaceEditor(anchor, space) },
+    ...(space.id === state.activeSpaceId && (compactRail.matches || $('sidebar').classList.contains('hide-organize'))
+      ? [{ label: 'Organize tabs…', run: () => openOrganizationMenu(anchor) }] : []),
     { label: 'New space', icon: 'plus', disabled: state.store.spaces.length >= MAX_SPACES, run: () => openSpaceEditor(anchor) },
     ...(typeof api.windows?.create === 'function' ? [{ label: 'Open space in new window', icon: 'window', run: () => openSpaceInNewWindow(space.id) }] : []),
     ...(space.id === state.activeSpaceId ? [{ label: 'New folder', icon: 'folder', run: async () => {
-      const folder = await mutate((store) => addFolder(store, space.id)).catch(() => null);
+      const folder = await mutate((store) => addFolder(store, space.id), { label: 'new folder' }).catch(() => null);
       if (folder) startRename({ kind: 'folder', id: folder.id, key: `f:${folder.id}` });
     } }] : []),
     '-',
@@ -2226,6 +2508,16 @@ function dragPaneBounds() {
 function dropTargetAt(x, y) {
   const hit = document.elementFromPoint(x, y);
   if (!hit) return null;
+  const drag = state.drag;
+  if (drag?.split) {
+    const row = hit.closest('#today [data-key^="t:"]');
+    const from = state.tabs.get(drag.item.tab.id);
+    const to = row && state.items.get(row.dataset.key)?.tab;
+    if (!from || !to || from.id === to.id || (!from.active && !to.active) ||
+        [from, to].some(tab => tab.pinned || tab.groupId >= 0 || tab.splitViewId >= 0)) return null;
+    return { zone: 'split', into: row, active: from.active ? from.id : to.id,
+      partner: from.active ? to.id : from.id };
+  }
   const dot = hit.closest('.space-dot');
   if (dot) return { zone: 'space', spaceId: dot.dataset.key.slice(2), node: dot };
   if (hit.closest('#favorites')) {
@@ -2234,9 +2526,11 @@ function dropTargetAt(x, y) {
     let index = tiles.length;
     if (tile) {
       const rect = tile.getBoundingClientRect();
+      const group = favoriteFolders?.dropTarget?.(drag, tile, rect, x, y);
+      if (group) return group;
       index = tiles.indexOf(tile) + (x > rect.left + rect.width / 2 ? 1 : 0);
     }
-    return { zone: 'favorites', index, node: $('favorites') };
+    return { zone: 'favorites', index: favoriteFolders?.flatIndex(index) ?? index, node: $('favorites') };
   }
   const tree = hit.closest('#pinned, #today, .divider-row, .new-tab, #empty-hit');
   if (!tree) return null;
@@ -2309,21 +2603,34 @@ async function performDrop(source, target) {
   const { item } = source;
   const entryId = item.type === 'folder' ? item.folder.id : item.entry?.id;
   try {
+    if (target.zone === 'split') {
+      await callBridge('createSplitView', target.active, target.partner);
+      return;
+    }
+    if (source.copy) {
+      // Copy the destination into Today. Leave the live view, its pin and
+      // any unsaved edits attached to the original favorite.
+      const url = urlOf(item.tab) || item.entry.url;
+      if (!isOpenableUrl(url)) return showToast('This page cannot be copied.');
+      await createTab({ url, index: target.before?.index });
+      return;
+    }
+    if (target.zone === 'favorite-folder') return favoriteFolders.create(target.ids);
     if (target.zone === 'space') {
       if (item.type === 'tab') await moveTabToSpace(item.tab, target.spaceId);
-      else if (item.type !== 'favorite') await mutate((store) => moveNode(store, entryId, { spaceId: target.spaceId }));
+      else if (item.type !== 'favorite') await moveSaved(entryId, { spaceId: target.spaceId });
       return;
     }
     if (target.zone === 'favorites') {
       if (item.type === 'tab') await favoriteTab(item.tab, target.index);
-      else if (item.type !== 'folder') await mutate((store) => moveNode(store, entryId, { favorites: true, index: target.index }));
+      else if (item.type !== 'folder') await moveSaved(entryId, { favorites: true, index: target.index });
       return;
     }
     if (target.zone === 'pinned') {
       if (item.type === 'tab') await pinTab(item.tab, { folderId: target.folderId, index: target.index });
-      else await mutate((store) => moveNode(store, entryId, {
+      else await moveSaved(entryId, {
         spaceId: state.activeSpaceId, folderId: target.folderId, index: target.index,
-      }));
+      });
       if (target.folderId) await mutate((store) => setFolderOpen(store, target.folderId, true));
       return;
     }
@@ -2363,8 +2670,13 @@ function onPointerMove(event) {
   if (!state.drag) {
     if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < 5) return;
     state.drag = press;
+    press.split = event.shiftKey && press.item.type === 'tab' &&
+      typeof api.breezerPrivate?.createSplitView === 'function';
+    press.copy = event.altKey && press.item.type === 'favorite';
     press.source.classList.add('lifted');
     $('sidebar').classList.add('dragging');
+    $('sidebar').classList.toggle('drag-split', Boolean(press.split));
+    $('sidebar').classList.toggle('drag-copy', Boolean(press.copy));
     $('favorites').hidden = false;
     try { $('sidebar').setPointerCapture(event.pointerId); } catch { /* Pointer already released. */ }
   }
@@ -2406,6 +2718,7 @@ function scrollDrag(now) {
 function validDropTarget(target) {
   const item = state.drag?.item;
   if (!target || !item) return null;
+  if (state.drag.copy && target.zone !== 'today') return null;
   if (item.type === 'folder' && (target.zone === 'today' || target.zone === 'favorites' || target.folderId)) return null;
   return target;
 }
@@ -2418,6 +2731,7 @@ function endDrag(target = null) {
   if (drag.scrollFrame) cancelAnimationFrame(drag.scrollFrame);
   drag.source.classList.remove('lifted');
   $('sidebar').classList.remove('dragging');
+  $('sidebar').classList.remove('drag-split', 'drag-copy');
   showDropTarget(null);
   state.suppressClick = true;
   setTimeout(() => { state.suppressClick = false; }, 0);
@@ -2442,6 +2756,7 @@ function onCreated(tab) {
     state.expect.splice(state.expect.indexOf(expectation), 1);
     setRecord(tab.id, { s: expectation.spaceId, e: expectation.entryId });
   } else if (!state.records[tab.id]) {
+    placement.created(tab);
     const opener = tab.openerTabId !== undefined && state.tabs.has(tab.openerTabId) ? spaceOfTab(state.store, state.records, tab.openerTabId) : null;
     setRecord(tab.id, { s: opener || state.activeSpaceId, e: '' });
   }
@@ -2506,9 +2821,16 @@ function onUpdated(tabId, change, tab) {
   }
   if (change.url && state.records[tabId]) setRecord(tabId, {});
   if (change.pinned === false && state.records[tabId]?.e) {
-    // Unpinned outside the sidebar: keep the entry, release the tab into today.
-    const found = findNode(state.store, state.records[tabId].e);
-    setRecord(tabId, { s: found?.space?.id ?? state.activeSpaceId, e: '' });
+    // Chromium can unpin before onDetached during a cross-window move.
+    // Release only a tab that stayed here with the same saved entry.
+    const entryId = state.records[tabId].e;
+    void api.tabs.get(tabId).then(current => {
+      if (!current || !belongsHere(current.windowId) || current.pinned !== false ||
+          state.tabs.get(tabId)?.pinned !== false || state.records[tabId]?.e !== entryId) return;
+      const found = findNode(state.store, entryId);
+      setRecord(tabId, { s: found?.space?.id ?? state.activeSpaceId, e: '' });
+      render();
+    }, () => {}); // A closed tab has no binding to release.
   }
   if (change.pinned !== undefined) scheduleRefresh();
   if (offscreen) return;
@@ -2519,13 +2841,7 @@ function onUpdated(tabId, change, tab) {
 function onRemoved(tabId, info) {
   if (!belongsHere(info.windowId)) return;
   ++tabEventVersion;
-  const removed = state.tabs.get(tabId);
-  if (removed?.active && state.model) {
-    const visible = visibleTabs(state.model);
-    const at = visible.findIndex((tab) => tab.id === tabId);
-    const neighbor = at >= 0 ? (visible[at + 1] || visible[at - 1] || null) : null;
-    if (at >= 0) state.closeFallback = { spaceId: state.activeSpaceId, tabId: neighbor?.id ?? null, until: Date.now() + 800 };
-  }
+  placement.removed(tabId, info);
   state.tabs.delete(tabId);
   // Window closing (including browser quit) keeps the record so a restart can restore the tab's space.
   dropRecord(tabId, !info.isWindowClosing);
@@ -2545,6 +2861,7 @@ function onActivated({ tabId, windowId }) {
   }
   const next = state.tabs.get(tabId);
   const space = spaceOfTab(state.store, state.records, tabId);
+  placement.activated(tabId, active, space);
   // Only reuse the last model when both rows are ordinary Today tabs and no
   // other change is waiting to be drawn. Other activations need reconciliation.
   const rows = active && !multiple && next && !frame && state.drawn && space === state.activeSpaceId
@@ -2622,6 +2939,7 @@ function onDetached(tabId, info) {
   ++tabEventVersion;
   queryDrawDirty = true;
   state.peekKey = null;
+  placement.forget(tabId);
   state.tabs.delete(tabId);
   // Hand the latest membership to the receiving window, which reads it under
   // the same lock. Then don't race its rewrite with a delete. If it already
@@ -2720,6 +3038,7 @@ async function initSidebar(route) {
   await readAudioJump().catch(() => {});
   draw();
   $('sidebar').hidden = false;
+  mountTabCost({ api, windowId: state.windowId });
   revealActiveSpace();
   if (orphanPinned.length) void adoptPinned(orphanPinned);
 }
@@ -2743,6 +3062,13 @@ function receiveSpaceInNewWindow(request) {
 }
 
 function bindSidebar() {
+  collapsedPins = readCollapsedPins();
+  addEventListener('storage', event => {
+    if (event.key !== collapsedPinsKey && event.key !== null) return;
+    const wasCollapsed = collapsedPins.has(state.activeSpaceId);
+    collapsedPins = readCollapsedPins();
+    if (wasCollapsed !== collapsedPins.has(state.activeSpaceId)) render();
+  });
   compactRail.addEventListener('change', compactLabels);
   // Native browser commands reach this window's document even when web content
   // has focus. Cancel only saved slots; native selection handles other indices.
@@ -2772,10 +3098,23 @@ function bindSidebar() {
       $('sidebar').dataset.tone = document.documentElement.dataset.tone === 'custom' ? 'custom' : state.model.space.tone;
     }
   };
+  let storeVersion = 0;
   localStorageChanges(api).addListener((changes) => {
     if (changes[STORE_KEY]) {
-      state.store = normalizeStore(changes[STORE_KEY].newValue);
-      render();
+      const version = ++storeVersion;
+      const updated = validatedWorkspace(changes[STORE_KEY].newValue);
+      if (updated) {
+        state.store = updated;
+        render();
+      } else {
+        void workspace.readStore().then(store => {
+          if (version !== storeVersion) return;
+          state.store = store;
+          render();
+        }).catch(error => {
+          if (version === storeVersion) showToast(errorText(error));
+        });
+      }
     }
     if (changes[MEMBERS_KEY] && linkWaits.size) adoptLinks(normalizeMembers(changes[MEMBERS_KEY].newValue));
     if (changes[APPEARANCE_REV_KEY]) void refreshAppearance();
@@ -2784,6 +3123,10 @@ function bindSidebar() {
   api.runtime.onMessage.addListener((message) => {
     if (message?.type === 'breezer.theme.refresh') { void refreshAppearance(); return; }
     if (message?.windowId !== state.windowId) return;
+    if (message.type === 'breezer.workspace.switch-tabs') {
+      void switchTabs(message.reverse ? -1 : 1, true);
+      return;
+    }
     if (message.type === OPEN_SPACE_MESSAGE) { void readSpaceOpenRequest(); return; }
     if (message.type === REVEAL_AUDIO_TAB_MESSAGE) {
       void readAudioJump().catch(() => {});
@@ -2797,6 +3140,16 @@ function bindSidebar() {
   addEventListener('pagehide', () => { void flushRecords(); if (!windowStateWritesPending) void saveWindowState(); });
 
   const sidebar = $('sidebar');
+  indicators = createTabIndicators(sidebar, render, showToast);
+  mountMeetingCalendar({ sidebar, state });
+  void installSidebarAppearance({ sidebar, state }).catch(() => showToast('Couldn’t load sidebar appearance.'));
+  markActiveTab = installActiveTabMarker($('space-pane'));
+  markActiveTab(activeToday || activePinned);
+  folderPreviews = installFolderPreview({ sidebar, state, openEntry, openItemMenu });
+  favoriteFolders = installFavoriteFolders({ sidebar, openEntry, favoriteTitle, showToast, render });
+  // Discover assigned chords only in sidebar hosts. The dialog and styles
+  // are deferred until the user first switches tabs.
+  if (api.commands?.getAll) void loadSwitcher().catch(() => { switcher = undefined; });
   sidebar.addEventListener('click', (event) => {
     if (state.suppressClick) return;
     if (!$('menu').hidden && !event.target.closest('#menu, .submenu')) { closeMenu(false); return; }
@@ -2826,6 +3179,13 @@ function bindSidebar() {
   });
   sidebar.addEventListener('dblclick', (event) => {
     const found = itemFromNode(event.target);
+    if (found?.item?.type === 'favorite' && indicators.reloadHome && !event.target.closest('input')) {
+      const { tab, entry } = found.item;
+      if (tab && urlOf(tab) === entry.url) {
+        void api.tabs.reload(tab.id).catch(error => showToast(errorText(error)));
+      }
+      return;
+    }
     if (found?.item && found.item.type !== 'tab' && !event.target.closest('button:not(.tile), input')
         && event.target.closest('.row, .tile')) startRenameFor(found);
   });
@@ -2875,7 +3235,19 @@ function bindSidebar() {
     }
   });
   $('empty-hit').addEventListener('dblclick', () => void newTab());
-  $('clear-today').addEventListener('click', () => void clearToday());
+  const clear = $('clear-today');
+  clear.addEventListener('click', () => void organize(tools => tools.clean()));
+  const organizeButton = el('button', 'meta-button', {
+    type: 'button', title: 'Organize tabs', 'aria-label': 'Organize tabs', 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+  });
+  organizeButton.id = 'organize-tabs';
+  organizeButton.textContent = '•••';
+  organizeButton.addEventListener('click', event => {
+    event.stopPropagation();
+    if (menuReturn === organizeButton && !$('menu').hidden) closeMenu();
+    else openOrganizationMenu(organizeButton);
+  });
+  clear.before?.(organizeButton);
   $('open-updates').addEventListener('click', () => void createTab({ url: api.runtime.getURL('whats-new.html') }));
   $('open-settings').addEventListener('click', () => void openSettings());
   $('spaces').addEventListener('click', (event) => {
@@ -2915,7 +3287,42 @@ function bindSidebar() {
     });
   }
   document.addEventListener('keydown', (event) => {
+    if (event.altKey && event.shiftKey && !event.metaKey && !event.ctrlKey && event.code === 'KeyN' &&
+        !event.defaultPrevented && !event.isComposing && !event.repeat && !state.drag &&
+        !event.target.isContentEditable && !event.target.closest('input,textarea,select')) {
+      const tab = activeTab();
+      if (canInspectNetwork(tab)) {
+        event.preventDefault();
+        closeMenu(false);
+        void inspectNetwork(tab.id, tab.url);
+        return;
+      }
+    }
+    const target = !state.drag && canSwitchProfile(api) ? profileShortcutTarget(event) : null;
+    if (target != null) {
+      event.preventDefault();
+      closeMenu(false);
+      changeProfile(target);
+      return;
+    }
+    if (event.altKey && event.shiftKey && !event.metaKey && !event.ctrlKey && event.code === 'KeyP' &&
+        !event.defaultPrevented && !event.isComposing && !event.repeat && !state.drag &&
+        !event.target.isContentEditable && !event.target.closest('input,textarea,select') && canOpenProfileChooser(api)) {
+      event.preventDefault();
+      closeMenu(false);
+      chooseProfile();
+      return;
+    }
     if (event.key === 'Escape' && state.drag) { endDrag(); return; }
+    if (!event.defaultPrevented && !event.isComposing && !event.altKey && !state.drag &&
+        (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z' &&
+        !event.target.isContentEditable && !event.target.closest('input,textarea,select') &&
+        (event.shiftKey ? sidebarHistory.redoLabel : sidebarHistory.undoLabel)) {
+      event.preventDefault();
+      closeMenu(false);
+      void replaySidebar(event.shiftKey);
+      return;
+    }
     if (PLATFORM === 'mac' && event.ctrlKey && !event.metaKey && !event.altKey && /^[1-9]$/.test(event.key)) {
       const space = state.store.spaces[Number(event.key) - 1];
       if (space) { event.preventDefault(); switchSpace(space.id); }

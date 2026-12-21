@@ -299,10 +299,13 @@ try {
     throw new Precondition('chrome.breezerPrivate is absent in the Breezer AI service worker; this binary predates the native workspace.');
   }
   assert.deepEqual(surface.breezerPrivate, [
-    'authorizeCurrentPage', 'captureCurrentPdfContext', 'exchangeWorkspaceSync', 'getAppearance',
-    'getBrowserStats', 'getResearchTabs', 'isCurrentPdf', 'nextOmniboxResult', 'openOmnibox',
-    'queryOmnibox', 'readResearchTab', 'readWorkspaceSync',
-    'setAppearance', 'setPeekSources', 'setSidebarCollapsed', 'showExtensionsMenu', 'toggleSplitView',
+    'authorizeCurrentPage', 'captureCurrentPdfContext', 'controlTabMedia', 'createSplitView',
+    'editSplitView', 'exchangeWorkspaceSync',
+    'getAppearance', 'getBrowserStats', 'getResearchTabs', 'getSearchEngines', 'getTabCpu',
+    'getTabMedia', 'getTabMediaArtwork', 'isCurrentPdf', 'nextOmniboxResult', 'openNetworkPanel', 'openOmnibox',
+    'queryOmnibox', 'readResearchTab', 'readWorkspaceSync', 'seekTabMedia',
+    'setAppearance', 'setPeekSources', 'setSearchEngine', 'setSidebarCollapsed',
+    'showExtensionsMenu', 'showProfileChooser', 'switchProfile', 'toggleSplitView',
   ]);
   pass('privateApiSurface', 'the IDL methods are exposed to the component extension');
 
@@ -354,6 +357,42 @@ try {
   assert.ok(!scopedA.shown.includes(alphaB) && !scopedB.shown.includes(alphaA), 'Same-URL tabs leaked across windows.');
   pass('uniqueHostPerWindow', `windows ${windowA} and ${windowB} each have exactly one host; same URL ${fixture('alpha')} shows only the owning window's tab (${alphaA} vs ${alphaB})`);
   await hostB.screenshot('host-window-b.png');
+
+  // Exercise the native strip with disposable tabs. A stale saved-pair
+  // request must never turn an unrelated active tab into a pane.
+  const peer = await worker.evaluate(options => chrome.tabs.create(options),
+    { windowId: windowB, url: fixture('alpha'), active: false });
+  const splitCommand = (method, ...args) =>
+    hostB.evaluate(settle(privateCall(method, ...args)), { userGesture: true });
+  try {
+    assert.equal((await workerCall('createSplitView', alphaB, peer.id)).ok, false);
+    assert.equal((await splitCommand('createSplitView', alphaB, alphaA)).ok, false);
+    assert.equal((await splitCommand('createSplitView', peer.id, alphaB)).ok, false);
+    assert.equal((await splitCommand('createSplitView', alphaB, alphaB)).ok, false);
+    const created = await splitCommand('createSplitView', alphaB, peer.id);
+    assert.ok(created.ok, created.error);
+    const panes = await waitFor('new tabs share a split', async () => {
+      const tabs = await windowTabs(windowB);
+      return tabs.length === 2 && tabs[0].splitViewId >= 0 &&
+        tabs[0].splitViewId === tabs[1].splitViewId && tabs;
+    });
+    assert.equal((await splitCommand('createSplitView', alphaB, peer.id)).ok, false);
+    assert.equal((await splitCommand('editSplitView', alphaB, alphaA, 'exit')).ok, false);
+    assert.equal((await splitCommand('editSplitView', alphaB, -1, 'exit')).ok, false);
+    assert.equal((await splitCommand('editSplitView', alphaB, peer.id, 'unknown')).ok, false);
+    for (const action of ['stack', 'equalize', 'sideBySide', 'swap']) {
+      const result = await splitCommand('editSplitView', alphaB, peer.id, action);
+      assert.ok(result.ok, result.error);
+    }
+    assert.deepEqual((await windowTabs(windowB)).map(tab => tab.id), panes.map(tab => tab.id).reverse());
+    assert.ok((await splitCommand('editSplitView', alphaB, peer.id, 'exit')).ok);
+    assert.ok((await windowTabs(windowB)).every(tab => !(tab.splitViewId >= 0)));
+    assert.equal((await splitCommand('editSplitView', alphaB, peer.id, 'swap')).ok, false);
+    pass('splitControls', 'Validated pair identity, swap, layout commands and exit within the owning window');
+  } finally {
+    await worker.evaluate(id => chrome.tabs.remove(id), peer.id);
+    await assertScoped(hostB, windowB, 'after split cleanup');
+  }
 
   await webPage.bringToFront();
   const beforeAddressMode = (await workerCall('getAppearance')).value;

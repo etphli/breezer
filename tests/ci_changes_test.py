@@ -25,7 +25,8 @@ class Selection(unittest.TestCase):
         self.assertIn('assistant-panel', affected(['features/ai/host/attachments.mjs']))
         self.assertEqual(affected(['tests/windows/build_breezer_test.py', 'site/lib/metrics.js']),
                          {'site', 'windows', 'tooling'})
-        self.assertTrue({'unit', 'overlays', 'tooling', 'windows', 'site', 'settings-core', 'onboarding', 'workspace-interactions', 'assistant-panel', 'assistant-chat'}
+        self.assertTrue({'unit', 'overlays', 'tooling', 'windows', 'site', 'settings-core', 'onboarding', 'workspace-interactions',
+                         'sidebar-tools', 'desktop-extensions', 'assistant-panel', 'assistant-chat'}
                         <= affected(['features/ai/extension/workspace.js']))
         self.assertTrue({'unit', 'windows', 'tooling'} <= affected(['features/ai/host/main.mjs']))
 

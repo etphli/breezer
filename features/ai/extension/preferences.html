@@ -58,14 +58,43 @@
           <div id="settings-results" class="search-results" role="listbox" aria-label="Search results" hidden></div>
 
           <section class="settings-page" data-page="general" aria-label="General">
+            <section class="settings-section" aria-labelledby="general-tools-heading">
+              <h2 id="general-tools-heading">Browser setup</h2>
+              <div class="setting-group">
+                <div class="setting-row" data-search-terms="share folder pins import export">
+                  <div class="setting-label"><span>Share a pinned folder</span><small>Save a copy of a folder or review shared links.</small></div>
+                  <a class="button" href="shared-folder.html" target="_blank" rel="noopener">Folders</a>
+                </div>
+                <div class="setting-row" data-search-terms="import bookmarks safari reading list html plist">
+                  <div class="setting-label"><span>Import saved links</span><small>Preview bookmarks or a Safari Reading List before adding them to a space.</small></div>
+                  <a class="button" href="browser-import.html" target="_blank" rel="noopener">Choose file</a>
+                </div>
+                <div class="setting-row" data-search-terms="configuration json settings file preferences">
+                  <div class="setting-label"><span>Preferences file</span><small>Review changes from a local JSON file.</small></div>
+                  <a class="button" href="file-preferences.html" target="_blank" rel="noopener">Review file</a>
+                </div>
+                <div class="setting-row" data-search-terms="browser presets">
+                  <div class="setting-label"><span>Browser presets</span><small>Start with familiar tab, search and startup settings.</small></div>
+                  <a class="button" href="browser-setup.html" target="_blank" rel="noopener">Choose preset</a>
+                </div>
+              </div>
+            </section>
             <section class="settings-section" aria-labelledby="tabs-heading">
               <h2 id="tabs-heading">Tabs</h2>
               <div class="setting-group">
-                <div class="setting-row" data-search-terms="new tab position order top bottom">
-                  <div class="setting-label"><span id="position-label">New tabs open</span><small>Where new tabs appear in the sidebar list.</small></div>
+                <div class="setting-row" data-search-terms="new tab position order top bottom below current group opener">
+                  <div class="setting-label"><span id="position-label">New tabs open</span><small>Below current keeps new tabs in the same tab group.</small></div>
                   <div class="segmented" role="radiogroup" aria-labelledby="position-label" data-pref="newTabPosition">
                     <button role="radio" data-value="top">At top</button>
                     <button role="radio" data-value="bottom">At bottom</button>
+                    <button role="radio" data-value="below">Below current</button>
+                  </div>
+                </div>
+                <div class="setting-row" data-search-terms="close successor adjacent next previous last recent opener">
+                  <div class="setting-label"><span id="successor-label">After closing a tab</span><small>Tabs opened below the current tab return to it first.</small></div>
+                  <div class="segmented" role="radiogroup" aria-labelledby="successor-label" data-pref="closeSuccessor">
+                    <button role="radio" data-value="adjacent">Adjacent tab</button>
+                    <button role="radio" data-value="recent">Most recent</button>
                   </div>
                 </div>
                 <div class="setting-row" data-search-terms="close x hover always">
@@ -93,10 +122,28 @@
                 </div>
               </div>
             </section>
+            <section class="settings-section" aria-labelledby="support-heading">
+              <h2 id="support-heading">Support</h2>
+              <div class="setting-group">
+                <div class="setting-row" data-search-terms="feedback report problem diagnostics export">
+                  <div class="setting-label"><span>Report a problem</span><small>Review and save a report on this device.</small></div>
+                  <a class="button" href="report-problem.html" target="_blank" rel="noopener">Prepare report</a>
+                </div>
+              </div>
+            </section>
             <div id="settings-onboarding"></div>
           </section>
 
           <section class="settings-page" data-page="appearance" aria-label="Appearance" hidden>
+            <section class="settings-section" aria-labelledby="appearance-tools-heading">
+              <h2 id="appearance-tools-heading">Sidebar colours and spacing</h2>
+              <div class="setting-group">
+                <div class="setting-row" data-search-terms="custom sidebar">
+                  <div class="setting-label"><span>Custom sidebar</span><small>Adjust gradients, texture and spacing.</small></div>
+                  <a class="button" href="sidebar-appearance.html" target="_blank" rel="noopener">Customize</a>
+                </div>
+              </div>
+            </section>
             <section class="settings-section" aria-labelledby="theme-heading" data-search-terms="theme color colour looks">
               <h2 id="theme-heading">Theme</h2>
               <p class="section-note">Choosing a look replaces your current theme across the browser, New Tab and assistant.</p>
@@ -243,6 +290,37 @@
           </section>
 
           <section class="settings-page" data-page="privacy" aria-label="Privacy" hidden>
+            <section class="settings-section" aria-labelledby="automation-heading">
+              <h2 id="automation-heading">Automation</h2>
+              <div class="setting-group">
+                <div class="setting-row" data-search-terms="browser control ai automation replay tab workflows">
+                  <label class="setting-label" for="automation-enabled">Allow browser control<small>Turning this off stops AI browser control and tab workflows in this profile. You can still chat.</small></label>
+                  <input id="automation-enabled" class="toggle" type="checkbox" disabled>
+                </div>
+                <p class="field-error" id="automation-error" role="alert" hidden>Couldn’t save the browser control setting.</p>
+                <div class="setting-row" data-search-terms="agents command line cli automation">
+                  <label class="setting-label" for="agent-enabled">Allow external programs
+                    <small id="agent-gate">Turn on Allow browser control first.</small>
+                    <small>Approve programs individually. Each gets its own tab group and a Stop button. Sharing an existing tab requires another approval.</small>
+                  </label>
+                  <input id="agent-enabled" class="toggle" type="checkbox" disabled>
+                </div>
+                <p class="field-error" id="agent-error" role="alert" hidden></p>
+                <div class="setting-row" id="agent-grants">
+                  <div class="setting-label"><span>Allowed programs</span><small id="agent-empty" hidden>No programs have access.</small></div>
+                  <button class="button danger" id="agent-revoke-all" hidden>Revoke all</button>
+                </div>
+              </div>
+            </section>
+            <section class="settings-section" aria-labelledby="content-filter-heading">
+              <h2 id="content-filter-heading">Content filters</h2>
+              <div class="setting-group">
+                <div class="setting-row" data-search-terms="block domain rules hosts filter lists">
+                  <div class="setting-label"><span>Custom block list</span><small>Choose the domains to block and the sites where the rules apply.</small></div>
+                  <a class="button" href="filter-lists.html" target="_blank" rel="noopener">Edit list</a>
+                </div>
+              </div>
+            </section>
             <div id="browser-privacy-controls"></div>
             <div id="usage-settings" data-search-terms="privacy usage statistics telemetry analytics tracking data collection"></div>
           </section>
@@ -347,6 +425,45 @@
           </section>
 
           <section class="settings-page" data-page="browser" aria-label="Browser tools" hidden>
+            <section class="settings-section" aria-labelledby="tab-cost-heading">
+              <h2 id="tab-cost-heading">Background activity</h2>
+              <div class="setting-group">
+                <div class="setting-row" id="tab-cost" data-search-terms="cpu warnings background tabs power usage sleep"></div>
+              </div>
+            </section>
+            <section class="settings-section" aria-labelledby="browser-tools-heading">
+              <h2 id="browser-tools-heading">Navigation</h2>
+              <div class="setting-group">
+                <div class="setting-row" data-search-terms="meetings calendar reminders countdown">
+                  <div class="setting-label"><span>Meeting reminders</span><small>Show upcoming meetings in the sidebar.</small></div>
+                  <a class="button" href="meeting-calendar.html" target="_blank" rel="noopener">Calendar</a>
+                </div>
+                <div class="setting-row" data-search-terms="link rules">
+                  <div class="setting-label"><span>Link rules</span><small>Choose where links open from the context menu.</small></div>
+                  <a class="button" href="link-routing.html" target="_blank" rel="noopener">Edit rules</a>
+                </div>
+                <div class="setting-row" data-search-terms="keyboard shortcuts commands">
+                  <div class="setting-label"><span>Keyboard shortcuts</span><small>Find an action and check its keyboard shortcut.</small></div>
+                  <a class="button" href="shortcut-guide.html" target="_blank" rel="noopener">Shortcuts</a>
+                </div>
+                <div class="setting-row" data-search-terms="sidebar plugins link actions">
+                  <div class="setting-label"><span>Sidebar plugins</span><small>Review link actions before adding them to the Organize menu.</small></div>
+                  <a class="button" href="sidebar-plugins.html" target="_blank" rel="noopener">Manage plugins</a>
+                </div>
+                <div class="setting-row" data-search-terms="tab workflow record replay csv">
+                  <div class="setting-label"><span>Tab workflow</span><small>Review and replay a route through supported reference sites.</small></div>
+                  <a class="button" href="tab-workflow.html" target="_blank" rel="noopener">Open workflow</a>
+                </div>
+                <div class="setting-row" data-search-terms="mouse gestures">
+                  <div class="setting-label"><span>Mouse gestures</span><small>Choose actions and the sites where gestures work.</small></div>
+                  <a class="button" href="mouse-gestures.html" target="_blank" rel="noopener">Configure</a>
+                </div>
+                <div class="setting-row" data-search-terms="browsing history">
+                  <div class="setting-label"><span>Browsing history</span><small>Search this profile or restore recently closed tabs.</small></div>
+                  <a class="button" href="history-view.html" target="_blank" rel="noopener">View history</a>
+                </div>
+              </div>
+            </section>
             <div id="browser-controls"></div>
             <section class="settings-section" aria-labelledby="browser-heading">
               <h2 id="browser-heading">Browser tools and advanced settings</h2>
