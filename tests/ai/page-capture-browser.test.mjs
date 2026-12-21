@@ -3,7 +3,7 @@ import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { captureScreenshot, chromium, evidenceDir, executablePath, extensionRoot, launch, serve, skip } from './browser-test-utils.mjs';
+import { captureScreenshot, chromium, evidenceDir, extensionRoot, launch, serve, skip } from './browser-test-utils.mjs';
 
 test('capture previews use Chromium PNGs and copy only on request', { skip, timeout: 90000 }, async t => {
   const site = await serve({ handle(url, response) {
@@ -34,15 +34,16 @@ test('capture previews use Chromium PNGs and copy only on request', { skip, time
       contextMenus: { remove: chrome.contextMenus.remove, create: chrome.contextMenus.create,
         onClicked: { addListener(fn) { globalThis.clickMenu = fn; } } } });
   `);
-  context = await chromium.launchPersistentContext(join(folder, 'profile'), {
-    channel: 'chromium', executablePath, headless: true, ignoreDefaultArgs: ['--disable-extensions'],
-    args: ['--enable-unsafe-extension-debugging', '--force-device-scale-factor=2', '--window-size=800,740'],
+  context = await chromium.launchPersistentContext('', {
+    channel: 'chromium', headless: true,
+    args: ['--disable-extensions-except=' + folder, '--load-extension=' + folder,
+      '--enable-unsafe-extension-debugging', '--force-device-scale-factor=2', '--window-size=800,740'],
     viewport: null,
   });
   context.setDefaultTimeout(10000);
   const cdp = await context.browser().newBrowserCDPSession();
-  const { id } = await cdp.send('Extensions.loadUnpacked', { path: folder });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
+  const id = new URL(worker.url()).host;
   const page = await context.newPage();
   await page.goto(site.base + '/fixture');
   await page.evaluate(() => new Promise(resolve => { scrollTo(0, 500); requestAnimationFrame(() => requestAnimationFrame(resolve)); }));
