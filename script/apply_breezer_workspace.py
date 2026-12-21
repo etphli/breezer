@@ -1010,7 +1010,7 @@ def replacements():
                 '    "component_extensions_auto_granted": false,\n'
                 '    "extension_types": ["extension"],\n'
                 '    "location": "component",\n'
-                '    "platforms": ["mac", "win"]\n'
+                '    "platforms": ["mac", "win", "linux"]\n'
                 '  }, {\n',
             ),
         ],

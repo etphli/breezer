@@ -1,6 +1,7 @@
 """Disposable amd64-shaped inputs. Never run the packaged ELF or install anything."""
 
 import gzip
+import json
 import hashlib
 from pathlib import Path
 import shutil
@@ -14,6 +15,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'script'))
+import apply_breezer_workspace as workspace
 import package_breezer_linux as linux
 import verify_breezer_linux as verifier
 
@@ -64,6 +66,18 @@ class LinuxPackageTest(unittest.TestCase):
         self.release = self.root / 'release'
         self.version = linux.release_version(ROOT)
         fixture(self.build)
+
+    def test_component_can_use_settings_private_on_linux(self):
+        name = 'chrome/common/extensions/api/_permission_features.json'
+        before = b'{\n  "settingsPrivate": [{\n    "channel": "trunk"\n  }]\n}'
+        after = workspace.transform(name, before)
+        self.assertEqual(workspace.transform(name, after), after)
+        entry, existing = json.loads(after.replace(b'// Breezer AI', b''))['settingsPrivate']
+        self.assertEqual(existing, {'channel': 'trunk'})
+        self.assertEqual(entry['allowlist'], [workspace.COMPONENT_ID_HASH])
+        self.assertEqual(entry['location'], 'component')
+        self.assertFalse(entry['component_extensions_auto_granted'])
+        self.assertCountEqual(entry['platforms'], ['mac', 'win', 'linux'])
 
     def test_package_round_trip(self):
         (self.build / 'Default').mkdir()

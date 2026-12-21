@@ -116,7 +116,7 @@ import { registerMouseGestures } from './mouse-gestures.js';
 import { registerMediaTools } from './media-tools.js';
 import { registerLinkRouting } from './link-routing.js';
 import { registerLinkActions } from './link-actions.js';
-import { HAS_APP_UPDATER, HAS_NATIVE_HELPER, NATIVE_HOST } from './platform.js';
+import { HAS_APP_UPDATER, HAS_NATIVE_HELPER, NATIVE_HOST, PLATFORM } from './platform.js';
 import { readDashboardPreference } from './dashboard-preference.js';
 
 export { NATIVE_HOST };
@@ -671,9 +671,11 @@ export function installBackground(api) {
     }
   };
   // External agent connections own separate, explicitly granted tab sessions.
-  const agents = installAgentControl(api, NATIVE_HOST);
-  api.debugger.onEvent.addListener((...args) => agents.debuggerEvent(...args));
-  api.debugger.onDetach.addListener(source => agents.detached(source));
+  if (PLATFORM === 'mac') {
+    const agents = installAgentControl(api, NATIVE_HOST);
+    api.debugger.onEvent.addListener((...args) => agents.debuggerEvent(...args));
+    api.debugger.onDetach.addListener(source => agents.detached(source));
+  }
 
   const tools = new BrowserTools(api, (id, reason) => {
     for (const panel of panels) post(panel.port, { type: 'activity', id, active: false, label: '' });

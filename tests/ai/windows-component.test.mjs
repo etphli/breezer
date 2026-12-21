@@ -62,7 +62,11 @@ test('Windows keeps the first-party assistant and sends Organato requests to the
   };
   const { installBackground } = await import(pathToFileURL(join(assets, 'background.js')));
   const { requestView } = await import(pathToFileURL(join(assets, 'newtab.js')));
+  const read = api.storage.local.get;
+  api.storage.local.get = async keys => ({ ...await read(keys), breezerAgentControlEnabled: true });
   installBackground(api);
+  await tick();
+  assert.equal(calls.some(call => call[0] === 'native'), false, 'Windows has no external agent transport');
   const view = await requestView(api, { timeoutMs: 1000 });
   assert.deepEqual(view.topSites, await api.topSites.get());
   assert.equal(view.organato.enabled, true);
@@ -106,6 +110,8 @@ test('Windows settings, setup and new tab expose the supported features', { skip
   await page.locator('[data-category="newtab"][aria-current="page"]').waitFor();
   assert.equal(await page.locator('[data-category="assistant"]').count(), 1);
   assert.equal(await page.locator('#update-check').count(), 0);
+  assert.equal(await page.locator('#agent-enabled, #agent-grants').count(), 0);
+  assert.equal(await page.locator('#automation-enabled').count(), 1);
   assert.equal(await page.locator('#organato-key').isVisible(), true);
   await page.waitForFunction(() => Boolean(window.fx.ports['breezer-organato-settings']));
 
