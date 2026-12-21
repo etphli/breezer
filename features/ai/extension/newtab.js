@@ -514,7 +514,7 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
     onOpen: () => void submit(),
     onCount: (count) => {
       if (commands?.enabled && active()) {
-        guide.textContent = commands.folder ? commands.folder + ' · Esc to go back' : '@ Find a tab　 > Actions and folders';
+        guide.textContent = commands.folder ? commands.folder + ' · Esc or Backspace to go back' : '@ Find a tab　 > Actions and folders';
       }
       suggestionCount.textContent = count ? `${count} ${count === 1 ? 'suggestion' : 'suggestions'}` : '';
     },
