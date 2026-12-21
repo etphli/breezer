@@ -46,16 +46,36 @@ function registerAutoPip(api) {
   let pending = Promise.resolve();
   const run = task => { pending = pending.then(task).catch(() => {}); return pending; };
   const refresh = () => run(() => reconcileAutoPip(api));
-  const sync = () => run(async () => {
-    const [tab] = await api.tabs.query({ active: true, lastFocusedWindow: true });
-    const site = !tab?.incognito && autoPipSite(tab?.url);
-    const key = site && AUTO_PIP_PREFIX + site;
-    const checked = !!key && (await api.storage.local.get(key))[key] === true;
-    api.contextMenus.update?.(autoMenu, {
-      checked, title: site ? 'Float ' + new URL(site).hostname + ' videos when I switch tabs' : 'Float this site’s videos when I switch tabs',
-    }, () => void api.runtime.lastError);
-  });
-  api.runtime.onStartup?.addListener(refresh);
+  // What the menu last displayed. Chrome shows one global checkbox, so after a
+  // fast tab or window switch it can still show another site's label and state
+  // until the next update lands. Each update also limits the menu to the
+  // labelled site's pages and hides it elsewhere, so Chrome itself never shows
+  // one site's label on another. The menu ID stays fixed and names no site.
+  // undefined: this worker has not updated the menu since it started, and the
+  // browser's own scoping is the only record. null: the last update failed.
+  let shown;
+  let syncing = 0;
+  const sync = () => {
+    syncing++;
+    return run(() => new Promise(resolve => {
+      (async () => {
+        const [tab] = await api.tabs.query({ active: true, lastFocusedWindow: true });
+        const site = (!tab?.incognito && autoPipSite(tab?.url)) || null;
+        const key = site && AUTO_PIP_PREFIX + site;
+        const checked = !!key && (await api.storage.local.get(key))[key] === true;
+        const state = { site, checked };
+        if (!api.contextMenus.update) return resolve();
+        api.contextMenus.update(autoMenu, site ? {
+          checked, visible: true, documentUrlPatterns: [site + '/*'],
+          title: 'Float ' + new URL(site).hostname + ' videos when I switch tabs',
+        } : { checked: false, visible: false }, () => {
+          shown = api.runtime.lastError ? null : state;
+          resolve();
+        });
+      })().catch(() => { shown = null; resolve(); });
+    })).finally(() => { syncing--; });
+  };
+  api.runtime.onStartup?.addListener(() => { refresh(); sync(); });
   api.runtime.onInstalled?.addListener(refresh);
   api.permissions.onRemoved?.addListener(() => { refresh(); sync(); });
   api.storage.onChanged?.addListener((changes, area) => {
@@ -76,7 +96,7 @@ function registerAutoPip(api) {
       api.contextMenus.remove(autoMenu, () => {
         void api.runtime.lastError;
         api.contextMenus.create({
-          id: autoMenu, type: 'checkbox', checked: false, title: 'Float this site’s videos when I switch tabs',
+          id: autoMenu, type: 'checkbox', checked: false, visible: false, title: 'Float this site’s videos when I switch tabs',
           contexts: ['video', 'page'], documentUrlPatterns: ['http://*/*', 'https://*/*'],
         }, () => { void api.runtime.lastError; sync(); });
       });
@@ -86,7 +106,13 @@ function registerAutoPip(api) {
     // state the user saw is their intent.
     clicked(info, tab) {
       const site = tab?.active && !tab.incognito && !(info.frameId > 0) && info.pageUrl === tab.url && autoPipSite(tab.url);
-      if (!site) return sync();
+      // Act only on a checkbox that showed this site's own state. Otherwise
+      // the user agreed to another site's label, so redraw and ask again.
+      // After a worker restart Chrome kept the menu scoped to the site it
+      // names, so a click from this site's page saw this site's label.
+      const fresh = site && !syncing && (shown === undefined || (shown?.site === site &&
+        (typeof info.wasChecked === 'boolean' ? info.wasChecked === shown.checked : info.checked !== shown.checked)));
+      if (!fresh) return sync();
       const key = AUTO_PIP_PREFIX + site;
       approvals.delete(tab.id);
       if (!info.checked) {
@@ -238,9 +264,21 @@ async function showMediaControls(url, src, pipKey, siteMessage, sitesKey, approv
   const dismiss = button(title, '×', close);
   dismiss.setAttribute('aria-label', 'Close media controls');
   dismiss.setAttribute('aria-keyshortcuts', 'Escape');
-  let selection, seekSelected;
+  let selection, seekSelected, focusLost = false;
+  // A focused control that is removed or disabled drops focus to the page.
+  // Keep it in the panel on the next control the reader can use.
+  function keepFocus(fallback) {
+    const target = [fallback, picker, dismiss].find(node => node?.isConnected && !node.hidden && !node.disabled);
+    target?.focus({ preventScroll: true });
+    focusLost = !target;
+  }
+  let picker;
   function close() {
-    const restore = document.activeElement === host && previousFocus?.isConnected;
+    // Return keyboard focus from the panel, or from a control that vanished
+    // while focused, to where the reader was.
+    const active = document.activeElement;
+    const restore = (active === host || ((!active || active === document.body) && focusLost)) &&
+      previousFocus?.isConnected && previousFocus !== document.body;
     selection?.abort();
     lifetime.abort();
     host.remove();
@@ -314,7 +352,7 @@ async function showMediaControls(url, src, pipKey, siteMessage, sitesKey, approv
   signal.addEventListener('abort', reportPip);
   reportPip();
 
-  const picker = add(panel, 'select');
+  picker = add(panel, 'select');
   picker.setAttribute('aria-label', 'Media player');
   picker.hidden = players.length === 1;
   for (const [index, item] of players.entries()) {
@@ -328,9 +366,11 @@ async function showMediaControls(url, src, pipKey, siteMessage, sitesKey, approv
   siteControls();
   let selected;
   function choose() {
+    const hadFocus = controls.contains(root.activeElement);
     selection?.abort();
     seekSelected = undefined;
     controls.replaceChildren();
+    if (hadFocus) keepFocus();
     remaining.textContent = '';
     selected = players[picker.value];
     if (!selected?.isConnected) {
@@ -483,6 +523,7 @@ async function showMediaControls(url, src, pipKey, siteMessage, sitesKey, approv
     }
     player.addEventListener('timeupdate', () => { if (canSeek()) updateTime(); }, { signal });
     function refresh() {
+      const focused = root.activeElement;
       updateTime();
       play.textContent = player.paused ? 'Play' : 'Pause';
       hint.hidden = back.disabled = forward.disabled = !canSeek();
@@ -496,6 +537,7 @@ async function showMediaControls(url, src, pipKey, siteMessage, sitesKey, approv
       auto.disabled = !available() && !auto.checked;
       if (isVideo && !available()) status.textContent = 'Picture-in-picture is unavailable on this video.';
       else if (status.textContent.startsWith('Picture-in-picture is unavailable')) status.textContent = '';
+      if (focused?.disabled || focused?.hidden) keepFocus(play);
     }
     for (const type of ['play', 'pause', 'volumechange', 'durationchange', 'emptied', 'resize']) {
       player.addEventListener(type, refresh, { signal });

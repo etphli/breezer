@@ -11,6 +11,7 @@ function fixture() {
   chrome.tabs.query = async () => [
     { id: 7, windowId: 1, title: 'New Tab' },
     { id: 3, windowId: 2, title: 'Notes', url: 'https://docs.test/path/notes', lastAccessed: 10, pinned: true },
+    { id: 8, windowId: 2, title: 'Calendar', url: 'https://calendar.test/' },
     { id: 4, windowId: 1, title: 'Inbox', url: 'https://mail.test/', lastAccessed: 6 },
   ];
   chrome.tabs.update = record('tab');
@@ -80,6 +81,46 @@ test('empty results, typed pins, keyboard actions, cancellation and folder filin
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('shortcut-fixture'))['workspace.v1'].spaces[0].pinned[0].children.length === 1);
   await input.press('Escape');
   assert.equal(await input.inputValue(), '');
+}));
+
+test('tab commands need a verb, close tabs and bring other-window tabs here', { skip }, () => open(async (page, input, rows) => {
+  await page.evaluate(() => {
+    chrome.tabs.get = async id => (await chrome.tabs.query()).find(tab => tab.id === id);
+    chrome.tabs.remove = async id => fx.actions.push(['remove', id]);
+    chrome.tabs.move = async (id, to) => fx.actions.push(['move', id, to]);
+  });
+  await input.fill('inbox');
+  assert.doesNotMatch((await rows.allTextContents()).join(), /Close Inbox/);
+  await input.fill('close inbox');
+  assert.doesNotMatch((await rows.allTextContents()).join(), /Close InboxClose tab/);
+  await input.fill('> close inbox');
+  assert.match((await rows.allTextContents()).join(), /Close InboxClose tab/);
+  await input.fill('> move');
+  assert.match((await rows.allTextContents()).join(), /Move Calendar here/);
+  assert.doesNotMatch((await rows.allTextContents()).join(), /Move Notes here/);
+  if (process.env.BREEZER_COMMAND_EVIDENCE) await page.screenshot({ path: process.env.BREEZER_COMMAND_EVIDENCE });
+  await input.fill('move inbox');
+  assert.doesNotMatch((await rows.allTextContents()).join(), /Move Inbox here/);
+  for (const query of ['> close inbox', '> move calendar']) {
+    await input.fill(query);
+    await input.press('Enter');
+  }
+  await page.waitForFunction(() => fx.actions.length === 3);
+  await input.fill('> close inbox');
+  await page.evaluate(() => {
+    const target = chrome.tabs.get;
+    let navigated = false;
+    chrome.tabs.getCurrent = async () => {
+      navigated = true;
+      return { id: 7, windowId: 1 };
+    };
+    chrome.tabs.get = id => navigated ? Promise.resolve({ id, windowId: 1, url: 'https://changed.test/' }) : target(id);
+  });
+  await input.press('Enter');
+  await page.waitForFunction(() => document.body.textContent.includes('Tab changed. Search again.'));
+  assert.deepEqual(await page.evaluate(() => fx.actions), [
+    ['remove', 4], ['move', 8, { windowId: 1, index: -1 }], ['tab', 8, { active: true }],
+  ]);
 }));
 
 test('profile commands use native slots only in a regular window', { skip }, () => open(async (page, input, rows) => {
