@@ -146,10 +146,14 @@ for (const width of [235, 145]) {
     const name = page.getByRole('textbox', { name: 'Name', exact: true });
     assert.equal(await name.inputValue(), 'Review 49');
     await name.fill('Final draft');
+    // Reopen before the next animation frame. The preview takes a snapshot
+    // of the folder contents as soon as F4 is pressed.
+    await folder.evaluate(node => node.addEventListener('focus', () => {
+      node.dispatchEvent(new KeyboardEvent('keydown', { key: 'F4', bubbles: true, cancelable: true }));
+    }, { once: true }));
     await name.press('Enter');
-    await page.waitForFunction(() => document.activeElement.matches('.folder'));
-    await folder.press('F4');
     await search.fill('Final draft');
+    assert.equal(await page.locator('#folder-results [role=option]').count(), 1);
     await search.press('ContextMenu');
     await page.getByRole('menuitem', { name: 'Unpin', exact: true }).click();
     await page.waitForFunction(() => fx.local['workspace.v1'].spaces[0].pinned[0].children.length === 51);
