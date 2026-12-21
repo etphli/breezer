@@ -112,6 +112,14 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
     await demo.screenshot({ path: `${evidence}/demo-mobile.png` });
     await clickDemo('Studio');
     assert.equal(await demo.locator('#address').innerText(), 'studio.example');
+    await page.setViewportSize({ width: 390, height: 667 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    for (const [guide, selector] of [['Summarise a page', '#reply p'], ['Compare two tabs', '#other-page p']]) {
+      await clickDemo(guide);
+      const bounds = await demo.locator(selector).boundingBox();
+      assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 667, guide);
+    }
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.setViewportSize({ width: 1440, height: 1050 });
     const agent = page.locator('#agent-cli');
     await page.getByRole('link', { name: 'Agent CLI', exact: true }).click();

@@ -162,7 +162,10 @@ function demonstrate(action) {
   const control = {split, block: shield, ask}[action];
   control.click();
   control.focus({preventScroll: true});
-  find('.desk').scrollIntoView({block: 'center'});
+  const desk = find('.desk');
+  const result = {split: other, ask: reply, block: find('#sponsor')}[action];
+  const target = desk.offsetHeight > innerHeight ? result : desk;
+  target.scrollIntoView({block: 'center'});
 }
 for (const guide of demo.querySelectorAll('[data-try]')) {
   guide.onclick = () => demonstrate(guide.dataset.try);
