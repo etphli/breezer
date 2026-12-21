@@ -8,7 +8,7 @@
   let port, observer, timer, navigationTimer, cancelWait, walker;
   let active = false, busy = false, epoch = 0, url = location.href, total = 0, skipped = 0, characters = 0, outputCharacters = 0;
   let dynamic = false, batchId = 0, skippedNodes = new WeakSet();
-  let localToken, localRun, priority = [];
+  let localToken, localRun, viewportTimer, priority = [];
   const post = message => { try { port?.postMessage(message); } catch { stop(); } };
   // Closed <details>, opacity:0 and content-visibility:hidden text is not visible.
   // A display:contents parent has no box, so its text is measured directly.
@@ -38,6 +38,7 @@
     localRun?.controller.abort();
     localRun?.translator?.destroy();
     localRun = null; priority = [];
+    clearTimeout(viewportTimer); viewportTimer = null;
     cancelWait?.(); cancelWait = null; walker = null;
     observer?.disconnect(); clearTimeout(timer); timer = null;
   }
@@ -59,27 +60,35 @@
   // Look ahead once before normal document traversal. Yield between slices
   // and cap retained nodes even on pages with many overlapping elements.
   function prioritizeViewport() {
-    const cursor = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+    let cursor;
+    const visibleNodes = new Set();
     const range = document.createRange();
     let visited = 0;
     function collect() {
-      timer = null;
+      viewportTimer = null;
       if (!active || checkNavigation()) return;
+      const root = document.body || document.documentElement;
+      if (!cursor || cursor.root !== root || !root.contains(cursor.currentNode)) {
+        // Keep visible nodes across restarts without counting a node twice.
+        // The visit limit still applies on pages that replace content in a loop.
+        for (const node of visibleNodes) if (!root.contains(node)) visibleNodes.delete(node);
+        cursor = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      }
       const deadline = performance.now() + 8;
       let node;
-      while (visited < 50000 && priority.length < 256 && (node = cursor.nextNode())) {
+      while (visited < 50000 && visibleNodes.size < 256 && (node = cursor.nextNode())) {
         visited++;
         if (allowed(node)) {
           range.selectNodeContents(node);
           const rect = range.getBoundingClientRect();
-          if (rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth) priority.push(node);
+          if (rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth) visibleNodes.add(node);
         }
         if (performance.now() >= deadline) {
-          scheduledDelay = 0;
-          timer = setTimeout(collect, 0);
+          viewportTimer = setTimeout(collect, 0);
           return;
         }
       }
+      priority = [...visibleNodes];
       scan();
     }
     collect();
@@ -235,6 +244,8 @@
   function observe() {
     if (!dynamic || !active) return;
     observer ||= new MutationObserver(() => {
+      // Viewport collection already leads into a fresh full-document scan.
+      if (viewportTimer) return;
       // Replace an immediate first scan or continuation once. Further
       // mutations keep the same deadline even on a continuously changing page.
       if (timer && scheduledDelay === 0) { clearTimeout(timer); timer = null; }
