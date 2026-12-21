@@ -285,3 +285,41 @@ test('missing primary and daily backup cannot publish deletions to an existing v
     assert.ok(f.data[DAILY_KEY]);
   }
 });
+
+test('daily rotation retains one verified fallback without chaining old snapshots', async () => {
+  const f = fixture();
+  const store = saved();
+  const window = f.open();
+  await window.save(store);
+  f.tomorrow();
+  store.rev++;
+  store.favorites = [];
+  await window.save(store);
+  f.tomorrow();
+  await window.save({ ...store, rev: 6 });
+
+  const snapshot = f.data[DAILY_KEY];
+  snapshot.payload = 'corrupt';
+  f.data[STORE_KEY] = 'damaged';
+  assert.deepEqual(await f.open().read(), { ...store, rev: 6 });
+  assert.equal(f.data[DAMAGED_KEY], 'damaged');
+  assert.equal(snapshot.previous.day, 101);
+  assert.equal(snapshot.previous.previous, undefined);
+});
+
+test('fallback refuses unverified, future and out-of-order copies', async () => {
+  for (const damage of ['checksum', 'day', 'future']) {
+    const f = fixture();
+    await f.open().save(saved());
+    f.tomorrow();
+    await f.open().save(saved());
+    const snapshot = f.data[DAILY_KEY];
+    snapshot.sha256 = 'damaged';
+    if (damage === 'checksum') snapshot.previous.sha256 = 'bad';
+    if (damage === 'day') snapshot.previous.day = snapshot.day;
+    if (damage === 'future') snapshot.day++;
+    f.data[STORE_KEY] = 'damaged';
+    await assert.rejects(f.open().read(), /left untouched/);
+    assert.equal(f.data[STORE_KEY], 'damaged');
+  }
+});
