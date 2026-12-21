@@ -87,8 +87,26 @@ if (process.argv.length === 3 && process.argv[2] === '--discover') {
     loadingController = undefined;
     throw error;
   });
-  const close = () => { closed = true; controller?.close(); };
+  let first = true, bridge, starting;
+  const close = () => { closed = true; bridge?.close(); controller?.close(); };
   async function receive(message) {
+    const initial = first;
+    first = false;
+    if (initial && ['agent.hello', 'agent.bridge', '--agent-bridge'].includes(message?.type)) {
+      starting = import('./agent-bridge.mjs').then(({ startBridge }) => startBridge(message, send))
+        .then(value => { bridge = value; if (closed) bridge.close(); })
+        .catch(error => {
+          send({ type: 'agent.error', error: error.message });
+          close();
+          process.stdin.destroy();
+        });
+      return;
+    }
+    if (starting) {
+      await starting;
+      if (!closed) bridge.receive(message);
+      return;
+    }
     if (['update-check', 'update-install', 'update-status'].includes(message?.type)) return (await getUpdater()).receive(message);
     if (['organato-view', 'organato-configure', 'organato-list'].includes(message?.type)) {
       try {

@@ -3,7 +3,17 @@ export function pageContext(operation, args = {}) {
   const key = '__breezerAIContext';
   const token = () => crypto.randomUUID?.() || [...crypto.getRandomValues(new Uint32Array(4))].map(value => value.toString(16)).join('-');
   const state = globalThis[key] ||= { documentId: token(), targets: new Map(), stoppedSessions: new Set() };
-  const sensitive = el => el.matches('input[type="password"],input[type="hidden"],[autocomplete*="password"],[autocomplete*="cc-"],[autocomplete="one-time-code"]') || /passw|secret|token|credit.?card|card.?number|cvv|cvc|otp/i.test(`${el.getAttribute('name') || ''} ${el.id || ''}`);
+  // Both debugger functions are serialized independently. Keep the field
+  // checks identical for the page reader, input guards and screenshot masks.
+  const sensitive = el => {
+    if (el.matches('input[type="password"],input[type="hidden"],[autocomplete*="password" i],[autocomplete*="cc-" i],[autocomplete*="one-time-code" i]')) return true;
+    const pattern = /passw|passcode|secret|token|credit.?card|card.?(?:number|expiry|holder|security)|cvv|cvc|otp|verification.?code|one.?time.?code|security.?code/i;
+    if (pattern.test((el.getAttribute('name') || '') + ' ' + (el.id || ''))) return true;
+    if (!el.matches('input,textarea,select,[contenteditable],[role=textbox]')) return false;
+    if (pattern.test([el.ariaLabel, el.placeholder, el.title].join(' '))) return true;
+    for (const label of el.labels || []) if (pattern.test(label.textContent)) return true;
+    return !!el.getAttribute('aria-labelledby')?.split(/\s+/).some(id => pattern.test(el.getRootNode().getElementById(id)?.textContent || ''));
+  };
   const visible = el => {
     const rect = el.getBoundingClientRect();
     const style = getComputedStyle(el);
@@ -46,7 +56,9 @@ export function pageContext(operation, args = {}) {
     state.overlay?.remove();
     state.mask?.remove();
     document.removeEventListener('keydown', state.escape, true);
-    state.overlay = state.pointer = state.escape = state.sessionId = undefined;
+    for (const doc of state.frameDocuments || []) doc.removeEventListener('keydown', state.escape, true);
+    state.frameDocuments = undefined;
+    state.overlay = state.status = state.pointer = state.escape = state.sessionId = undefined;
   };
   if (operation === 'screenshot-mask-stop') {
     state.mask?.remove();
@@ -57,10 +69,20 @@ export function pageContext(operation, args = {}) {
   // top layer, which paints above the mask.
   const maskTargets = () => {
     const rects = [];
-    for (const el of document.querySelectorAll('input,textarea,[contenteditable="true"],iframe,frame')) {
+    const roots = [document];
+    if (args.agent) {
+      for (const root of roots) {
+        if (root.querySelector('dialog:modal,:popover-open,:fullscreen')) return null;
+        for (const el of root.querySelectorAll('*')) if (el.shadowRoot) roots.push(el.shadowRoot);
+      }
+    }
+    for (const root of roots) for (const el of root.querySelectorAll('input,textarea,select,[contenteditable],[role=textbox],iframe,frame')) {
       if ((!sensitive(el) && !el.matches('iframe,frame')) || !visible(el)) continue;
       try { if (el.closest('dialog:modal,:popover-open,:fullscreen')) return null; } catch { return null; }
       const rect = el.getBoundingClientRect();
+      // A full-page capture changes the viewport. Fixed masks cannot
+      // reliably track reflowing protected fields during that transition.
+      if (args.agent && args.full) return null;
       rects.push([rect.left, rect.top, rect.width, rect.height]);
     }
     return rects;
@@ -139,6 +161,10 @@ export function pageContext(operation, args = {}) {
       .pointer span{margin:14px 0 0 -5px;padding:3px 8px;border-radius:9px;background:#1f6fff;color:#fff;font:600 11px system-ui;border:1.5px solid #fff}
       @media(prefers-reduced-motion:reduce){.frame,.waves,.flow{animation:none}.pointer{transition:none}}
       </style><div class="frame"><div class="waves">${sides.map(([name]) => `<div class="side ${name}"><i class="flow b"></i><i class="flow a"></i></div>`).join('')}</div><div class="rim"></div></div><div class="status" role="status"><span>Breezer is controlling this tab</span><kbd>Esc</kbd><button type="button">Stop</button></div><div class="pointer"><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M3 2 18 12.5l-6.6 1.2-3.5 6.3Z"/></svg><span>Breezer</span></div>`;
+    if (args.label) {
+      shadow.querySelector('.status span').textContent = args.label + ' is controlling this tab';
+      shadow.querySelector('.pointer span').textContent = args.label;
+    }
     const stop = () => {
       const sessionId = state.sessionId;
       removeOverlay();
@@ -150,9 +176,18 @@ export function pageContext(operation, args = {}) {
       if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); stop(); }
     };
     state.overlay = host;
+    state.status = shadow.querySelector('.status');
     state.pointer = shadow.querySelector('.pointer');
     state.sessionId = args.sessionId;
     document.addEventListener('keydown', state.escape, true);
+    if (args.label) {
+      state.frameDocuments = [];
+      for (const frame of document.querySelectorAll('iframe')) {
+        if (!frame.contentDocument) continue;
+        frame.contentDocument.addEventListener('keydown', state.escape, true);
+        state.frameDocuments.push(frame.contentDocument);
+      }
+    }
     document.documentElement.append(host);
     return { ok: true };
   }
