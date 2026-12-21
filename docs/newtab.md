@@ -16,6 +16,26 @@ The row reserves space for saved shortcuts and the Add tile on smaller windows.
 The native Organato helper supplies `https://organato.vercel.app/items/<id>`
 links so assignment titles open their task inside Organato.
 
+## Optional command bar
+
+Use **Command bar settings** on New Tab to enable browser actions. Type `>`
+to search commands. Save a named HTTPS destination or add `{q}` to a path or
+query to substitute search text. A keyword such as `docs` can be used as
+`docs search terms` or `search terms !docs`. Site definitions use browser sync
+when available.
+
+Remote suggestions are opt-in. They require a keyword, a search template
+and at least two characters of search text. The page can contact
+`en.wikipedia.org` or `search.brave.com` using the existing extension host
+permissions and content security policy. It omits credentials and referrers,
+rejects redirects and uses at most four suggested titles. The saved search
+template determines the destination.
+
+Searching installed extension settings is a separate, device-local option.
+It requests Chromium's optional `management` permission. Turning it off
+removes the permission. The command results show enabled extensions with
+options pages and link to Chromium's options view.
+
 ## Search and address box
 
 In Search, the box uses the address bar's own engine through three private
