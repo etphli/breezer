@@ -7,7 +7,7 @@ const PREF = 'commandBar.v1', SITES = 'commandSites.v1';
 const WIKIPEDIA = 'https://en.wikipedia.org/w/api.php?action=opensearch&limit=4&format=json&search={q}';
 const cleanSites = value => Array.isArray(value) ? value.filter(site => site && validSite(site)).slice(0, 24) : [];
 
-export function installCommandBar({ api, root, input, listen, subscribe, say, refresh, active, askable, popup = false }) {
+export function installCommandBar({ api, root, input, listen, subscribe, say, refresh, active, askable, popup }) {
   const get = id => root.getElementById(id);
   const dialog = get('command-settings');
   if (!dialog?.showModal || !api.storage?.local || !api.tabs?.query || api.extension?.inIncognitoContext) return null;
@@ -111,7 +111,7 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
       pluginKeys = [plugins.pluginKey, plugins.safeModeKey];
       const actions = await plugins.getPluginActions({
         staleMessage: 'Plugin changed or disabled. Search again.',
-        api, createTab: tab => api.tabs.create(tab), showToast: message => say(message, 'error'),
+        api, createTab: popup?.createTab ?? (tab => api.tabs.create(tab)), showToast: message => say(message, 'error'),
       });
       if (session !== index || session.links !== links) return;
       for (const action of actions) {
@@ -333,7 +333,7 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
     });
   }
 
-  const navigate = url => popup ? api.tabs.create({ url, windowId: current?.windowId })
+  const navigate = url => popup ? popup.createTab({ url })
     : current ? api.tabs.update(current.id, { url }) : api.tabs.update({ url });
   async function switchTo(tab) {
     await api.tabs.update(tab.id, { active: true });

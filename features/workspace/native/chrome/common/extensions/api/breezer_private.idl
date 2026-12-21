@@ -203,6 +203,7 @@ namespace breezerPrivate {
     long? revision;
     long? index;
     long? tabId;
+    long? tabIndex;
   };
   callback OmniboxResultCallback = void(OmniboxResult result);
 

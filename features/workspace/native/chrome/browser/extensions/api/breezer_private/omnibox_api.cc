@@ -393,12 +393,15 @@ BreezerPrivateOpenOmniboxFunction::RunFunction() {
   const std::optional<int> revision = request.FindInt("revision");
   const std::optional<int> index = request.FindInt("index");
   const std::optional<int> tab_id = request.FindInt("tabId");
+  const std::optional<int> tab_index = request.FindInt("tabIndex");
   if (!text || text->empty() || revision.has_value() != index.has_value() ||
-      sidebar != tab_id.has_value() ||
-      request.size() != 1u + (index ? 2u : 0u) + (sidebar ? 1u : 0u)) {
+      (sidebar && !tab_id) || (tab_id && !sidebar && !floating) ||
+      (tab_index && (!floating || *tab_index < 0)) ||
+      request.size() != 1u + (index ? 2u : 0u) + (tab_id ? 1u : 0u) +
+                            (tab_index ? 1u : 0u)) {
     return RespondNow(Error("Invalid address."));
   }
-  if (sidebar && *tab_id != ExtensionTabUtil::GetTabId(contents)) {
+  if (tab_id && (!contents || *tab_id != ExtensionTabUtil::GetTabId(contents))) {
     return RespondNow(Error("The selected tab changed. Try again."));
   }
   const std::optional<Selection> selection =
@@ -416,6 +419,15 @@ BreezerPrivateOpenOmniboxFunction::RunFunction() {
   params.source_contents = contents;
   params.disposition = floating ? WindowOpenDisposition::NEW_FOREGROUND_TAB
                                 : WindowOpenDisposition::CURRENT_TAB;
+  if (tab_index && *tab_index <= browser->GetTabStripModel()->count()) {
+    params.tabstrip_index = *tab_index;
+  }
+  // Only "Below current" supplies an opener in the floating bar.
+  if (floating && tab_id) {
+    auto* strip = browser->GetTabStripModel();
+    params.group = strip->GetTabGroupForTab(strip->active_index());
+    params.tabstrip_add_types |= AddTabTypes::ADD_INHERIT_OPENER;
+  }
   params.is_using_https_as_default_scheme = selection->typed_without_scheme;
   params.url_typed_with_http_scheme = selection->typed_with_http_scheme;
   for (const auto& header : match.extra_headers) {

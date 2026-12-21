@@ -153,6 +153,7 @@ export function installAddressSuggestions({ api, root, input, list, favicon = ()
     typed = input.value;
     moved = false;
     matches = []; answered = null;
+    if (!list.hidden) hide();
     // Deleting, pasting or editing in the middle must not add text back.
     const kind = event?.inputType ?? '';
     preventInline = !(kind.startsWith('insert') && kind !== 'insertFromPaste' && kind !== 'insertFromDrop' && caretAtEnd()) || /[\r\n]/.test(typed);
@@ -170,7 +171,7 @@ export function installAddressSuggestions({ api, root, input, list, favicon = ()
     selected: () => !list.hidden && answered === typed ? matches[active] : null,
     // True when the key belonged to the suggestions.
     key(key) {
-      if (list.hidden) return false;
+      if (list.hidden || !matches.length) return false;
       if (key === 'Escape') { close({ restore: true }); return true; }
       const step = { ArrowDown: 1, ArrowUp: -1 }[key];
       if (!step) return false;
@@ -182,9 +183,10 @@ export function installAddressSuggestions({ api, root, input, list, favicon = ()
     },
     // Opens the chosen row, or what the browser decides the text means. Rejects
     // when the browser could not open it, so the caller can still act on Enter.
-    async open({ tabId } = {}) {
+    async open({ tabId, tabIndex } = {}) {
       const request = { text: oneLine(input.value.trim()) };
       if (tabId !== undefined) request.tabId = tabId;
+      if (tabIndex !== undefined) request.tabIndex = tabIndex;
       const fresh = answered !== null && answered === typed && matches.length > 0;
       const unchanged = fresh && matches[0].isDefault && input.value === typed + completion()
         && completion() === (matches[0].inlineAutocompletion || '');

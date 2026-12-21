@@ -599,7 +599,11 @@ export function installBackground(api) {
     try { new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(Date.now()); } catch { /* New Tab formats it itself. */ }
   };
   api.runtime.onStartup?.addListener(async () => {
-    if ((await readAppearance(api))?.floatingBar) return;
+    // A failed preference read can wait for an actual dashboard request.
+    if (api.breezerPrivate?.getAppearance) {
+      const appearance = await readAppearance(api);
+      if (!appearance || appearance.floatingBar) return;
+    }
     void warmNewTabView();
     warmDateFormatting();
   });

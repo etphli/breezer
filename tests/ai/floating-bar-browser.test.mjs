@@ -26,7 +26,9 @@ test('floating bar preference is off by default and persists in Settings', { ski
 
 test('sidebar New Tab and double click defer tab creation only when handled', { skip }, async () => {
   const page = await (await suite.browser()).newPage({ viewport: { width: 260, height: 950 } });
-  await page.addInitScript(sidebar, { seed: seed(), bridge: true });
+  const state = seed();
+  state.local['workspace.v1'].prefs.newTabPosition = 'top';
+  await page.addInitScript(sidebar, { seed: state, bridge: true });
   await page.goto(await suite.base() + '/workspace.html#/sidebar?w=7');
   await page.locator('#new-tab').waitFor();
   const before = await page.evaluate(() => {
@@ -37,12 +39,21 @@ test('sidebar New Tab and double click defer tab creation only when handled', { 
   await page.locator('#new-tab').press('Enter');
   await page.locator('#empty-hit').dispatchEvent('dblclick');
   assert.deepEqual(await page.evaluate(() => [fx.opens, fx.tabs.length]), [[-1, -1], before]);
+  assert.deepEqual(await page.evaluate(() => {
+    let plan;
+    for (const handle of fx.listeners['runtime.onMessage']) {
+      handle({ type: 'breezer.workspace.new-tab-placement', windowId: 7 }, {}, value => { plan = value; });
+    }
+    return JSON.parse(JSON.stringify(plan));
+  }), { tabIndex: 2 });
   await page.locator('#new-tab').click();
   await page.waitForFunction(before => fx.tabs.length === before + 1, before);
 });
 
 function popupFixture(commands) {
   fx.calls = [];
+  chrome.runtime.sendMessage = async message =>
+    message.type === 'breezer.workspace.new-tab-placement' && message.windowId === 3 ? { tabIndex: 2, tabId: 7 } : undefined;
   window.close = () => fx.calls.push('close');
   chrome.tabs.query = async query => query.active ? [{ id: 7, windowId: 3 }] : [
     { id: 7, windowId: 3, title: 'Current page' }, { id: 4, windowId: 3, title: 'Calendar', url: 'https://calendar.test/' },
@@ -60,12 +71,12 @@ function popupFixture(commands) {
   void chrome.storage.local.set({ 'commandBar.v1': { enabled: commands } });
 }
 
-async function popup(t, commands = false, colorScheme = 'light') {
+async function popup(t, commands = false, colorScheme = 'light', windowId = 3) {
   const page = await (await suite.browser()).newPage({ colorScheme, viewport: { width: 640, height: 550 } });
   const errors = collectErrors(page);
   t.after(() => assert.deepEqual(errors, []));
   await page.addInitScript({ content: `(${installFixture})({}); (${popupFixture})(${commands});` });
-  await page.goto(await suite.base() + '/floating-bar.html?w=3');
+  await page.goto(await suite.base() + '/floating-bar.html?w=' + windowId);
   await page.locator('#command-options').waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'address');
   assert.deepEqual(await page.evaluate(() => [fx.requests, fx.calls]), [[], []]);
@@ -82,6 +93,26 @@ test('Escape cancels with results open, empty Enter and IME Enter do nothing', {
   assert.equal(await input.getAttribute('aria-expanded'), 'true');
   await input.press('Escape');
   assert.deepEqual(await calls(), ['close']);
+});
+
+test('without a sidebar the native omnibox uses normal foreground placement', { skip }, async t => {
+  const { input, calls } = await popup(t, false, 'light', 4);
+  await input.fill('first search');
+  await input.press('Enter');
+  assert.deepEqual(await calls(), [['open', { text: 'first search', revision: 5, index: 0 }], 'close']);
+});
+
+test('typing hides stale matches while the new query is pending', { skip }, async t => {
+  const { page, input, calls } = await popup(t);
+  await input.fill('docs');
+  await page.getByRole('option').first().waitFor();
+  await page.evaluate(() => { chrome.breezerPrivate.queryOmnibox = () => new Promise(() => {}); });
+  await input.fill('example');
+  await input.press('ArrowDown');
+  assert.equal(await input.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.getByRole('option').count(), 0);
+  assert.equal(await input.inputValue(), 'example');
+  assert.deepEqual(await calls(), []);
 });
 
 test('keyboard commits the visible native suggestion once', { skip }, async t => {
@@ -101,7 +132,7 @@ test('keyboard commits the visible native suggestion once', { skip }, async t =>
     await captureScreenshot(page, { path: join(evidenceDir(), 'floating-bar.png'), settle: 200 });
   }
   await input.press('Enter');
-  assert.deepEqual(await calls(), [['open', { text: 'docs.example.com', revision: 5, index: 1 }], 'close']);
+  assert.deepEqual(await calls(), [['open', { text: 'docs.example.com', revision: 5, index: 1, tabIndex: 2, tabId: 7 }], 'close']);
 });
 
 test('commands can switch tabs and open keyword destinations without replacing the current page', { skip }, async t => {
@@ -117,6 +148,8 @@ test('commands can switch tabs and open keyword destinations without replacing t
   const result = await calls();
   assert.equal(result[2][0], 'create');
   assert.equal(result[2][1].windowId, 3);
+  assert.equal(result[2][1].index, 2);
+  assert.equal(result[2][1].openerTabId, 7);
   assert.match(result[2][1].url, /^https:\/\/en.wikipedia.org\//);
   assert.equal(result[3], 'close');
 });

@@ -667,6 +667,9 @@ test('floating New Tab skips the startup dashboard and top sites', async () => {
   installBackground(fake.api);
   fake.api.runtime.onStartup.emit();
   for (let i = 0; i < 5; i++) await tick();
+  fake.api.breezerPrivate.getAppearance = async () => { throw new Error('Preference unavailable'); };
+  fake.api.runtime.onStartup.emit();
+  for (let i = 0; i < 5; i++) await tick();
   assert.equal(sites, 0);
   assert.deepEqual(fake.native.sent, []);
   assert.equal(session[BACKGROUND_VIEW_KEY], undefined);

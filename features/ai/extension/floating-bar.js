@@ -13,8 +13,20 @@ const say = (text, state = '') => {
 };
 let submitting = false;
 const active = () => !settings.open && !submitting;
+const windowId = Number(new URLSearchParams(location.search).get('w'));
+// Ask the owning sidebar for its normal insertion point. Top layouts have
+// no sidebar listener and use Chromium's default placement.
+const placement = windowId > 0 ? chrome.runtime.sendMessage({
+  type: 'breezer.workspace.new-tab-placement', windowId,
+}).catch(() => undefined) : undefined;
 const commands = installCommandBar({
-  api: chrome, root: document, input, popup: true, active, say,
+  api: chrome, root: document, input, active, say,
+  popup: {
+    async createTab(tab) {
+      const plan = await placement;
+      return chrome.tabs.create({ ...tab, windowId, index: plan?.tabIndex, openerTabId: plan?.tabId });
+    },
+  },
   listen: (target, name, handler) => target.addEventListener(name, handler),
   subscribe: (event, handler) => event?.addListener(handler),
   refresh(restore = true) {
@@ -62,7 +74,7 @@ async function submit() {
   }
   submitting = true;
   try {
-    await suggestions.open();
+    await suggestions.open((await placement) ?? {});
     window.close();
   } catch {
     submitting = false;

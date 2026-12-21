@@ -106,10 +106,15 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
     if (groupMoves.get(group) === pending) groupMoves.delete(group);
   }
 
-  async function newTab() {
+  function planNewTab() {
     const position = tabPreference(state.store.prefs, 'newTabPosition');
     const source = position === 'below' ? activeTab() : null;
     const index = source ? afterSiblings(source, {}) : position === 'top' ? firstToday() : undefined;
+    return { source, index };
+  }
+
+  async function newTab() {
+    const { source, index } = planNewTab();
     const tab = await createTab({ index });
     // A close or detach may have already cleared this tab before create resolved.
     if (source && tab && state.tabs.has(source.id) && state.tabs.has(tab.id)) await place(tab, source);
@@ -187,5 +192,5 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
     forget(id);
   }
 
-  return { newTab, created, activated, successor, removed, forget, snapshot: () => settled, refreshed, visitRank: id => visits.get(id) || 0 };
+  return { newTab, planNewTab, created, activated, successor, removed, forget, snapshot: () => settled, refreshed, visitRank: id => visits.get(id) || 0 };
 }
