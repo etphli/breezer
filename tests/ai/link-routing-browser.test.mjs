@@ -8,6 +8,72 @@ import { seed, installFixture } from './workspace-browser-fixture.mjs';
 
 const suite = browserSuite();
 
+async function installLinkRouting() {
+  const { registerLinkRouting } = await import('/link-routing.js');
+  let click;
+  registerLinkRouting({
+    storage: chrome.storage, tabs: chrome.tabs,
+    // The sidebar fixture models one regular window.
+    windows: { get: async id => ({ id, type: 'normal', incognito: false }) },
+    contextMenus: { onClicked: { addListener(fn) { click = fn; } } },
+    runtime: { onInstalled: { addListener() {} }, async sendMessage(message) { fx.fire('runtime.onMessage', message); } },
+  });
+  fx.routeLink = async linkUrl => {
+    const tab = fx.tabs.find(tab => tab.active);
+    await click({ menuItemId: 'breezer-route-link', linkUrl, pageUrl: tab.url }, tab);
+  };
+}
+
+test('recover both links routed before sidebar startup and ignore delayed duplicate messages', { skip }, async () => {
+  const page = await (await suite.browser()).newPage();
+  page.setDefaultTimeout(4000);
+  const errors = collectErrors(page);
+  const initial = seed();
+  initial.local['linkRouting.v1'] = {
+    rules: [{ pattern: 'travel.example.org', target: 'space:space-personal' }],
+    fallback: 'space:space-work',
+  };
+  initial.session['workspace.open-space.7'] = { spaceId: 'space-work', tabId: 3 };
+  initial.session['workspace.open-space.7.999'] = { spaceId: 'space-personal', tabId: 999 };
+  initial.session['workspace.open-space.70.12'] = { spaceId: 'space-work', tabId: 12 };
+  await page.addInitScript({ content: `
+    (${installFixture})({ seed: ${JSON.stringify(initial)}, bridge: true });
+    chrome.storage.session.getKeys = async () => Object.keys(fx.session).sort();
+  ` });
+  const base = await suite.base();
+  await page.goto(base + '/link-routing.html');
+  await page.evaluate(installLinkRouting);
+  const signals = await page.evaluate(async () => {
+    const signals = [];
+    fx.fire = (event, message) => signals.push(message);
+    await fx.routeLink('https://travel.example.org/');
+    await fx.routeLink('https://research.example.org/');
+    return signals;
+  });
+  assert.equal(signals.length, 2);
+  await page.goto(base + '/workspace.html#/sidebar?w=7');
+  await page.locator('#sidebar').waitFor();
+  const assignments = () => page.evaluate(() => [9, 10].map(id => fx.local['workspace.members.v1'].tabs[id]?.s));
+  assert.deepEqual(await assignments(), ['space-personal', 'space-work']);
+  const activations = () => page.evaluate(() => fx.calls.filter(([name, , change]) =>
+    name === 'tabs.update' && change.active).map(([, id]) => id));
+  assert.deepEqual(await activations(), [3, 9, 10]);
+  assert.deepEqual(await page.evaluate(() => Object.keys(fx.session).filter(key => key.startsWith('workspace.open-space.'))),
+    ['workspace.open-space.70.12']);
+  await page.evaluate(signals => {
+    fx.sessionReads.length = 0;
+    for (const message of signals.reverse()) fx.fire('runtime.onMessage', message);
+  }, signals);
+  await page.waitForFunction(() => fx.sessionReads.includes('workspace.open-space.7.10')
+    && fx.sessionReads.includes('workspace.open-space.7.9'));
+  assert.deepEqual(await activations(), [3, 9, 10]);
+  await page.reload();
+  await page.locator('#sidebar').waitFor();
+  assert.deepEqual(await assignments(), ['space-personal', 'space-work']);
+  assert.deepEqual(await activations(), []);
+  assert.deepEqual(errors, []);
+});
+
 test('edit, reorder, test and save rules, then route into the live sidebar', { skip, timeout: 30000 }, async () => {
   const page = await (await suite.browser()).newPage();
   page.setDefaultTimeout(4000);
@@ -54,36 +120,22 @@ test('edit, reorder, test and save rules, then route into the live sidebar', { s
   await check('Fallback → New window');
   await page.goto(base + '/workspace.html#/sidebar?w=7');
   await page.locator('#today [data-key="t:3"]').waitFor();
-  await page.evaluate(async () => {
-    const { registerLinkRouting } = await import('/link-routing.js');
-    let click;
-    registerLinkRouting({
-      storage: chrome.storage, tabs: chrome.tabs,
-      // The sidebar fixture models one regular window.
-      windows: { get: async id => ({ id, type: 'normal', incognito: false }) },
-      contextMenus: { onClicked: { addListener(fn) { click = fn; } } },
-      runtime: { onInstalled: { addListener() {} }, async sendMessage(message) { fx.fire('runtime.onMessage', message); } },
-    });
-    fx.routeLink = async linkUrl => {
-      const tab = fx.tabs.find(tab => tab.active);
-      await click({ menuItemId: 'breezer-route-link', linkUrl, pageUrl: tab.url }, tab);
-    };
-    await fx.routeLink('https://example.org/docs/start');
-  });
+  await page.evaluate(installLinkRouting);
+  await page.evaluate(() => fx.routeLink('https://example.org/docs/start'));
   await page.waitForFunction(() => fx.local['workspace.members.v1'].tabs[9]?.s === 'space-personal');
   await page.locator('#today [data-key="t:9"]').waitFor();
   // A second request must move the new tab out of the now-active space.
-  await page.waitForFunction(() => !fx.session['workspace.open-space.7']);
+  await page.waitForFunction(() => !fx.session['workspace.open-space.7.9']);
   await page.evaluate(async () => {
     await chrome.storage.local.set({ 'linkRouting.v1': { fallback: 'space:space-work' } });
     await fx.routeLink('https://research.example.org/notes');
   });
   await page.waitForFunction(() => fx.local['workspace.members.v1'].tabs[10]?.s === 'space-work'
-    && !fx.session['workspace.open-space.7']);
+    && !fx.session['workspace.open-space.7.10']);
   await page.locator('#today [data-key="t:10"]').waitFor();
   assert.equal(await page.locator('#today [data-key="t:9"]').count(), 0);
   await captureScreenshot(page, { path: evidenceDir() + '/link-routing-repeat-space.png', settle: 300 });
-  // Both messages arrive after the second write to the window's startup key.
+  // Both live notifications arrive after the second request is stored.
   await page.evaluate(async () => {
     await chrome.storage.local.set({ 'linkRouting.v1': {
       rules: [{ pattern: 'travel.example.org', target: 'space:space-personal' }],
@@ -93,16 +145,17 @@ test('edit, reorder, test and save rules, then route into the live sidebar', { s
     await fx.routeLink('https://research.example.org/next');
   });
   await page.waitForFunction(() => fx.local['workspace.members.v1'].tabs[11]?.s === 'space-personal'
-    && fx.local['workspace.members.v1'].tabs[12]?.s === 'space-work' && !fx.session['workspace.open-space.7']);
+    && fx.local['workspace.members.v1'].tabs[12]?.s === 'space-work'
+    && !fx.session['workspace.open-space.7.11'] && !fx.session['workspace.open-space.7.12']);
   await page.locator('#today [data-key="t:12"]').waitFor();
   // A queued request for a tab that has already closed must not focus a
   // different tab in the destination space.
   await page.evaluate(async () => {
     const request = { spaceId: 'space-personal', tabId: 999 };
-    await chrome.storage.session.set({ 'workspace.open-space.7': request });
-    fx.fire('runtime.onMessage', { type: 'breezer.workspace.open-space', windowId: 7, request });
+    await chrome.storage.session.set({ 'workspace.open-space.7.999': request });
+    fx.fire('runtime.onMessage', { type: 'breezer.workspace.open-space', windowId: 7, tabId: request.tabId });
   });
-  await page.waitForFunction(() => !fx.session['workspace.open-space.7']);
+  await page.waitForFunction(() => !fx.session['workspace.open-space.7.999']);
   assert.equal(await page.evaluate(() => fx.tabs.find(tab => tab.active).id), 12);
   assert.deepEqual(errors, []);
 });

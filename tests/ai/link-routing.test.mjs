@@ -227,8 +227,8 @@ test('links routed from a compact window open in its origin window, never a wind
   assert.deepEqual(await run('group:Missing'), []);
   const space = await run('space:work');
   assert.deepEqual(space.slice(2), [
-    ['session', { 'workspace.open-space.42': { spaceId: 'work', tabId: 12 } }],
-    ['message', { type: 'breezer.workspace.open-space', windowId: 42, request: { spaceId: 'work', tabId: 12 } }],
+    ['session', { 'workspace.open-space.42.12': { spaceId: 'work', tabId: 12 } }],
+    ['message', { type: 'breezer.workspace.open-space', windowId: 42, tabId: 12 }],
   ]);
   // A routed popup from a compact window returns beside the original page.
   const popup = await run('popup');
@@ -244,7 +244,7 @@ test('a compact window whose origin is gone, private or not regular opens a new 
     const space = await run('space:work');
     assert.deepEqual(space.slice(1), [
       ['session', { 'workspace.open-space.80': { spaceId: 'work', tabId: 81 } }],
-      ['message', { type: 'breezer.workspace.open-space', windowId: 80, request: { spaceId: 'work', tabId: 81 } }],
+      ['message', { type: 'breezer.workspace.open-space', windowId: 80 }],
     ]);
     assert.deepEqual((await run('group:Docs')), []);
   }

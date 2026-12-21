@@ -119,12 +119,16 @@ export function resolveRoute(value, config, spaces, source = '') {
   return index < 0 ? { index, target, overlaps } : { index: -1, target, overlaps, unavailable: index };
 }
 
-async function openSpace(api, windowId, tabId, target) {
-  // Persist for sidebar startup, but also deliver each live request directly.
-  // Two quick clicks can replace the stored request before the first read.
-  const request = { spaceId: target.slice(6), tabId };
-  await api.storage.session.set({ [`workspace.open-space.${windowId}`]: request });
-  await api.runtime.sendMessage({ type: 'breezer.workspace.open-space', windowId, request }).catch(() => {});
+async function openSpace(api, windowId, tabId, target, { newWindow = false } = {}) {
+  // Only the starter tab owns the window-wide handoff. Each additional
+  // link can arrive before the sidebar loads, so give it its own record.
+  const key = `workspace.open-space.${windowId}`;
+  const message = { type: 'breezer.workspace.open-space', windowId };
+  if (!newWindow) message.tabId = tabId;
+  await api.storage.session.set({
+    [newWindow ? key : `${key}.${tabId}`]: { spaceId: target.slice(6), tabId },
+  });
+  await api.runtime.sendMessage(message).catch(() => {});
 }
 
 async function openLink(api, info, tab) {
@@ -151,7 +155,7 @@ async function openLink(api, info, tab) {
     // A compact window without a recorded origin, or a closed origin.
     const opened = await api.windows.create({ url, type: 'normal', focused: true });
     const tabId = opened?.tabs?.[0]?.id;
-    if (target !== 'tab' && Number.isInteger(opened?.id)) await openSpace(api, opened.id, tabId, target);
+    if (target !== 'tab' && Number.isInteger(opened?.id)) await openSpace(api, opened.id, tabId, target, { newWindow: true });
     return;
   }
   const windowId = home.windowId;

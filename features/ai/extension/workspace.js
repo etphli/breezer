@@ -3043,8 +3043,6 @@ async function initSidebar(route) {
   saveWindowState();
   bindSidebar();
   bindTabAudio();
-  // Re-read after subscribing: tabs can open while initial reconciliation awaits.
-  await refreshTabs();
   await readSpaceOpenRequest();
   await readAudioJump().catch(() => {});
   draw();
@@ -3058,29 +3056,49 @@ async function initSidebar(route) {
   if (orphanPinned.length) void adoptPinned(orphanPinned);
 }
 
-// Serialize live routes with startup recovery. A completed (or failed)
-// handoff must never prevent the next link from opening in its own space.
+// Read inside the queue. Once startup or an earlier signal acknowledges a
+// record, a delayed notification for that tab has nothing left to process.
 let receivingSpace = Promise.resolve();
-function readSpaceOpenRequest(request) {
+function readSpaceOpenRequest(message) {
+  const report = error => showToast(`Couldn’t finish opening the space. ${errorText(error)}`);
   receivingSpace = receivingSpace.then(async () => {
     const key = windowOpenSpaceKey(state.windowId);
     const session = api.storage.session;
-    const opening = request ?? (await session.get(key))[key];
-    if (!opening) return;
-    const { spaceId, tabId } = opening;
-    const space = state.store.spaces.find(item => item.id === spaceId);
-    if (space && tabId != null && !state.tabs.has(tabId)) await refreshTabs();
-    if (space && (tabId == null || state.tabs.has(tabId))) {
-      if (tabId != null) setRecord(tabId, { s: spaceId, e: '' });
-      await switchSpace(spaceId, { focusTab: tabId });
-      await saveWindowState();
-      await flushRecords();
+    if (message) {
+      const requestKey = Number.isInteger(message.tabId) ? `${key}.${message.tabId}` : key;
+      return receiveSpace(requestKey, (await session.get(requestKey))[requestKey]);
     }
-    // Another route may have replaced the startup record during activation.
-    const latest = (await session.get(key))[key];
-    if (latest && latest.tabId === tabId && latest.spaceId === spaceId) await session.remove(key);
-  }).catch(error => showToast(`Couldn’t finish opening the space. ${errorText(error)}`));
+
+    // Re-read after subscribing: tabs can open during initial reconciliation.
+    await refreshTabs();
+    const prefix = key + '.';
+    const routes = session.getKeys
+      ? (await session.getKeys()).filter(name => name.startsWith(prefix))
+      : [...state.tabs.keys()].map(id => prefix + id);
+    // Process the starter first, then newly created tabs in numeric ID order.
+    routes.sort((a, b) => Number(a.slice(prefix.length)) - Number(b.slice(prefix.length)));
+    const keys = [key, ...routes];
+    const stored = await session.get(keys);
+    for (const name of keys) {
+      // One failed handoff must not strand the remaining tabs.
+      if (stored[name]) await receiveSpace(name, stored[name]).catch(report);
+    }
+  }).catch(report);
   return receivingSpace;
+}
+
+async function receiveSpace(key, opening) {
+  if (!opening) return;
+  const { spaceId, tabId } = opening;
+  const space = state.store.spaces.find(item => item.id === spaceId);
+  if (space && tabId != null && !state.tabs.has(tabId)) await refreshTabs();
+  if (space && (tabId == null || state.tabs.has(tabId))) {
+    if (tabId != null) setRecord(tabId, { s: spaceId, e: '' });
+    await switchSpace(spaceId, { focusTab: tabId });
+    await saveWindowState();
+    await flushRecords();
+  }
+  await api.storage.session.remove(key);
 }
 
 function bindSidebar() {
@@ -3149,7 +3167,7 @@ function bindSidebar() {
       void switchTabs(message.reverse ? -1 : 1, true);
       return;
     }
-    if (message.type === OPEN_SPACE_MESSAGE) { void readSpaceOpenRequest(message.request); return; }
+    if (message.type === OPEN_SPACE_MESSAGE) { void readSpaceOpenRequest(message); return; }
     if (message.type === REVEAL_AUDIO_TAB_MESSAGE) {
       void readAudioJump().catch(() => {});
       return;
