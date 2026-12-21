@@ -119,3 +119,127 @@ test('domain tooltips preserve sidebar labels and controls across reload and opt
   assert.equal(await row.getAttribute('title'), title);
   assert.equal(await tile.getAttribute('title'), 'Calendar');
 });
+
+test('rows show unread and picture-in-picture status beside, not instead of, their controls', { skip }, async t => {
+  const page = await sidebar(t);
+  const mail = page.locator('[data-key="t:5"]');
+  assert.equal(await mail.getAttribute('data-badge'), null);
+  await appearance(page, 'Show unread counts');
+  await page.locator('[data-key="t:5"][data-badge="3"][aria-description="3 unread"]').waitFor();
+  const pill = () => mail.evaluate(row => {
+    const style = getComputedStyle(row, '::after');
+    return { content: style.content, order: style.order, action: getComputedStyle(row.querySelector('.row-action')).order };
+  });
+  assert.deepEqual(await pill(), { content: '"3"', order: '1', action: '2' });
+  await appearance(page, 'Show media status');
+  await page.evaluate(() => chrome.storage.session.set({ 'breezer.media.pip': { 5: 'doc' } }));
+  await page.locator('[data-key="t:5"][data-badge="▣ 3"][aria-description="picture-in-picture, 3 unread"]').waitFor();
+  await page.evaluate(() => {
+    const tab = fx.tabs.find(tab => tab.id === 5);
+    tab.title = '(12) Mail';
+    fx.fire('tabs.onUpdated', 5, { title: tab.title }, tab);
+  });
+  await page.locator('[data-key="t:5"][data-badge="▣ 12"]').waitFor();
+  // Rows keep their own mute button, so audio adds no duplicate pill.
+  assert.equal(await page.locator('[data-key="e:e-linear"]').getAttribute('data-badge'), null);
+  await page.evaluate(() => {
+    const tab = fx.tabs.find(tab => tab.id === 5);
+    tab.discarded = true;
+    fx.fire('tabs.onUpdated', 5, { discarded: true }, tab);
+  });
+  await page.locator('[data-key="t:5"][data-badge]').waitFor({ state: 'detached' });
+  assert.equal(await mail.getAttribute('aria-description'), null);
+  assert.equal(await mail.evaluate(row => row.style.getPropertyValue('--tab-badge')), '');
+});
+
+test('compact rows keep status in the accessible description without a pill', { skip }, async t => {
+  const page = await sidebar(t);
+  await appearance(page, 'Show unread counts');
+  const mail = page.locator('[data-key="t:5"]');
+  await page.locator('[data-key="t:5"][data-badge="3"]').waitFor();
+  await page.setViewportSize({ width: 125, height: 760 });
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('[data-key="t:5"]'), '::after').content !== '"3"');
+  assert.equal(await mail.getAttribute('aria-description'), '3 unread');
+});
+
+// Composites each translucent layer over the sidebar so the ratio reflects what is drawn.
+function contrast([selector, pseudo]) {
+  const node = document.querySelector(selector);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  const layers = [];
+  for (let at = node; at; at = at.parentElement) layers.unshift(getComputedStyle(at).backgroundColor);
+  layers.push(getComputedStyle(node, pseudo).backgroundColor);
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, 1, 1);
+  for (const color of layers) { context.fillStyle = color; context.fillRect(0, 0, 1, 1); }
+  const back = [...context.getImageData(0, 0, 1, 1).data];
+  context.fillStyle = getComputedStyle(node, pseudo).color;
+  context.fillRect(0, 0, 1, 1);
+  const fore = [...context.getImageData(0, 0, 1, 1).data];
+  const luminance = rgb => {
+    const [r, g, b] = rgb.slice(0, 3).map(v => v / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [a, b] = [luminance(fore), luminance(back)].sort((x, y) => y - x);
+  return (a + 0.05) / (b + 0.05);
+}
+
+test('tile and row status text meets contrast in light and dark schemes', { skip }, async t => {
+  const page = await sidebar(t);
+  await appearance(page, 'Show unread counts');
+  await page.locator('[data-key="t:5"][data-badge]').waitFor();
+  await page.locator('[data-key="v:v-cal"][data-badge]').waitFor();
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    await page.waitForFunction(scheme => document.documentElement.dataset.scheme === scheme, colorScheme);
+    for (const selector of ['[data-key="t:5"]', '[data-key="v:v-cal"]']) {
+      const ratio = await page.evaluate(contrast, [selector, '::after']);
+      assert.ok(ratio >= 4.5, `${selector} ${colorScheme} contrast ${ratio.toFixed(2)}`);
+    }
+  }
+});
+
+test('pressing a tile gives feedback that scales only when motion is allowed', { skip }, async t => {
+  const page = await sidebar(t);
+  const tile = page.locator('[data-key="v:v-chat"]');
+  const pressed = async () => {
+    const box = await tile.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    // Let the 120 ms press transition settle when motion is allowed.
+    await page.waitForTimeout(200);
+    const style = await tile.evaluate(node => ({ transform: getComputedStyle(node).transform, active: node.matches(':active') }));
+    await page.mouse.up();
+    return style;
+  };
+  const reduced = await pressed();
+  assert.equal(reduced.active, true);
+  assert.equal(reduced.transform, 'none');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const full = await pressed();
+  assert.match(full.transform, /^matrix\(0\.97/);
+});
+
+test('double-click reload leaves rename on the menu and on pinned rows', { skip }, async t => {
+  const page = await sidebar(t);
+  await page.evaluate(() => { chrome.tabs.reload = async id => fx.calls.push(['reload', id]); });
+  await appearance(page, 'Double-click to reload home');
+  const tile = page.locator('#favorites [data-key="v:v-cal"]');
+  await tile.dblclick();
+  await page.waitForFunction(() => fx.calls.some(([name, id]) => name === 'reload' && id === 8));
+  assert.equal(await page.getByRole('textbox', { name: 'Name', exact: true }).count(), 0);
+  await tile.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename', exact: true }).click();
+  const name = page.getByRole('textbox', { name: 'Name', exact: true });
+  await name.waitFor();
+  await name.press('Escape');
+  await page.locator('[data-key="e:e-linear"] .title').dblclick();
+  await name.waitFor();
+  await name.press('Escape');
+  await appearance(page, 'Double-click to rename');
+  await tile.dblclick();
+  await name.waitFor();
+  assert.equal(await page.evaluate(() => fx.calls.filter(([name]) => name === 'reload').length), 1);
+});

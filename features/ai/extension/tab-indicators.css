@@ -1,0 +1,26 @@
+/* Load after workspace.css. Tile badges live in workspace.css; this adds row
+   status and motion-safe press feedback. */
+
+/* Rows: a picture-in-picture or unread pill sits before the mute and close
+   buttons. The compact rail uses ::after for its label and omits the pill;
+   its tooltip and accessible description still carry the status. */
+@container sidebar (min-width: 151px) {
+  .row[data-badge]::after {
+    content: var(--tab-badge);
+    order: 1;
+    flex: none;
+    padding: 0 5px;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--ink) 12%, transparent);
+    color: var(--ink);
+    font: 600 10px/16px -apple-system, BlinkMacSystemFont, sans-serif;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  .row[data-badge] > :is(.row-sound, .row-action) { order: 2; }
+}
+
+/* Reduced motion keeps press feedback but replaces the scale with a tint. */
+@media (prefers-reduced-motion: reduce) {
+  .tile:active { transform: none; background: var(--press); }
+}

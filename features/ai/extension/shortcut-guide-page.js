@@ -1,3 +1,4 @@
+import { DEFAULT_SLOTS, SLOT_KEY, slotOrder, swapSlot } from './numbered-slots.js';
 import { PLATFORM } from './platform.js';
 import { keyLabel, matches, shortcuts } from './shortcut-guide.js';
 
@@ -6,6 +7,7 @@ const search = document.querySelector('input');
 const filter = document.querySelector('select');
 const status = document.querySelector('[role=status]');
 const error = document.querySelector('#error');
+let assigned = [];
 let rows = [];
 let unavailable = false;
 
@@ -52,9 +54,49 @@ async function refresh() {
   }
   if (current !== request) return;
   unavailable = !commands.length;
-  rows = shortcuts(commands, mac);
+  assigned = commands;
+  updateSlots();
+}
+
+const feedback = document.getElementById('slot-feedback');
+const numbers = [...DEFAULT_SLOTS].map((number, index) => {
+  const label = element('label', (mac ? '⌘' : 'Ctrl+') + number);
+  const select = document.createElement('select');
+  for (const slot of DEFAULT_SLOTS) select.add(new Option('Saved slot ' + slot, slot));
+  select.addEventListener('change', () => {
+    saveSlots(() => swapSlot(index, select.value));
+  });
+  label.append(select);
+  document.getElementById('slots').append(label);
+  return select;
+});
+
+function updateSlots() {
+  const order = slotOrder();
+  numbers.forEach((select, index) => { select.value = order[index]; });
+  document.getElementById('reset-slots').disabled = order === DEFAULT_SLOTS;
+  rows = shortcuts(assigned, mac, order);
   render();
 }
+
+function saveSlots(change) {
+  try {
+    change();
+    feedback.textContent = 'Slot order saved.';
+  } catch {
+    feedback.textContent = 'Couldn’t save the new order. Check storage access.';
+  }
+  updateSlots();
+}
+
+document.getElementById('reset-slots').addEventListener('click', () =>
+  saveSlots(() => localStorage.removeItem(SLOT_KEY)));
+window.addEventListener('storage', event => {
+  if (event.key === SLOT_KEY || event.key === null) {
+    feedback.textContent = '';
+    updateSlots();
+  }
+});
 
 function openSettings(id, url) {
   document.getElementById(id).addEventListener('click', async () => {

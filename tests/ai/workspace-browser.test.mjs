@@ -429,6 +429,11 @@ test('the media player shows artwork and time and sends playback actions to the 
   assert.ok(await radio.getByRole('button', { name: 'Next track Studio radio, Personal' }).isDisabled());
   assert.equal(await radio.locator('.tab-audio-timeline').count(), 0, 'unknown durations leave the timeline out');
   const scrub = piano.getByRole('slider', { name: 'Seek Night Transit' });
+  await radio.getByRole('button', { name: 'Previous track Studio radio, Personal' }).focus();
+  await page.mouse.move(0, 0);
+  await page.waitForFunction(() => document.querySelector('.tab-audio-elapsed')?.textContent.startsWith('−'), null, { timeout: 4000 });
+  await scrub.focus();
+  await page.waitForFunction(() => !document.querySelector('.tab-audio-elapsed').textContent.startsWith('−'));
   await scrub.evaluate(input => { input.dataset.identity = 'timeline'; });
   await page.waitForFunction(() => {
     const input = document.querySelector('.tab-audio-scrub[data-identity="timeline"]');
@@ -448,7 +453,8 @@ test('the media player shows artwork and time and sends playback actions to the 
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'no-preference' });
   const progressFrames = await scrub.evaluate(async input => {
     const samples = [];
-    for (let frame = 0; frame < 8; ++frame) {
+    const start = performance.now();
+    while (performance.now() - start < 550) {
       await new Promise(resolve => requestAnimationFrame(resolve));
       samples.push(input.style.getPropertyValue('--media-progress'));
     }
@@ -1260,5 +1266,49 @@ test('Close other tabs focuses the kept Today row and leaves pins and other spac
     ['tabs.update', 5, { active: true }], ['tabs.remove', [3, 4]],
   ]);
   assert.deepEqual(await page.evaluate(() => fx.tabs.map(tab => tab.id).sort()), [1, 2, 5, 6, 7, 8]);
+  assert.deepEqual(errors, []);
+});
+
+test('changing a numbered binding swaps slots in the live sidebar and preserves native fallback', { skip }, async () => {
+  const context = await (await suite.browser()).newContext();
+  const page = await context.newPage();
+  await page.addInitScript(installFixture, { seed: seed(), bridge: true });
+  await page.goto(await suite.base() + '/workspace.html#/sidebar?w=7');
+  await page.locator('#favorites .tile').first().waitFor();
+  const settings = await context.newPage();
+  try {
+    await settings.goto(new URL('shortcut-guide.html', page.url()).href);
+    await settings.locator('summary').click();
+    await settings.locator('#slots select').first().selectOption('2');
+    assert.equal(await numberedCommand(page, 0), true);
+    await page.waitForFunction(() => fx.tabs.find(tab => tab.active)?.url === 'https://chat.example.com/');
+    assert.equal(await numberedCommand(page, 1), true);
+    await page.waitForFunction(() => fx.tabs.find(tab => tab.active)?.url === 'https://calendar.example.com/week');
+    await settings.locator('#slots select').first().selectOption('8');
+    assert.equal(await numberedCommand(page, 0), false);
+    await settings.click('#reset-slots');
+    assert.equal(await numberedCommand(page, 0), true);
+    await settings.evaluate(() => localStorage.setItem('workspace.numberedSlots.v1', '22222222'));
+    assert.equal(await numberedCommand(page, 7), false);
+  } finally {
+    await context.close();
+  }
+});
+
+test('the sidebar keeps Mute site distinct from Mute tab across reloads', { skip }, async () => {
+  const initial = seed();
+  initial.tabs.find(tab => tab.id === 3).audible = true;
+  const { page, errors } = await openSidebar({ seed: initial });
+  page.setDefaultTimeout(5000);
+  const row = page.locator('[data-key="t:3"]');
+  await row.click({ button: 'right' });
+  const action = name => page.getByRole('menuitem', { name, exact: true });
+  assert.ok(await action('Mute tab').isVisible());
+  await action('Mute site').click();
+  await page.waitForFunction(() => fx.local['breezer.media.mutedSites']?.includes('github.com'));
+  await page.reload();
+  await row.click({ button: 'right' });
+  await action('Unmute site').click();
+  await page.waitForFunction(() => !fx.local['breezer.media.mutedSites']);
   assert.deepEqual(errors, []);
 });
