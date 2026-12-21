@@ -535,6 +535,7 @@ input[type="range"] { width: 220px; accent-color: var(--accent); }
 .layout-preview[data-sidebar="compact"]:not([data-tabs="top"]) .layout-preview-window { grid-template-columns: 12px 1fr; }
 .layout-preview[data-sidebar="autoHide"]:not([data-tabs="top"]) .layout-preview-window { grid-template-columns: 4px 1fr; }
 .layout-preview[data-top-bar="autoHide"] .layout-preview-toolbar { opacity: .45; background: transparent; border: 1px dashed var(--muted); }
+.layout-preview[data-side="right"]:not([data-tabs="top"]) .layout-preview-window { direction: rtl; }
 .layout-preview[data-tabs="top"] .layout-preview-window { grid-template: 7px 14px 1fr / 1fr; }
 .layout-preview[data-tabs="top"] .layout-preview-tabs { grid-row: 1; width: 70%; }
 .layout-preview[data-tabs="top"] .layout-preview-toolbar { grid-row: 2; }

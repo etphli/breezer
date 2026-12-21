@@ -249,7 +249,36 @@ function mountDownloads(api, sidebar) {
   const template = sidebar.querySelector('#sidebar-download-row');
   const empty = sidebar.querySelector('#sidebar-download-empty');
   const error = sidebar.querySelector('#sidebar-download-error');
-  const events = [downloads.onCreated, downloads.onChanged, downloads.onErased];
+  // Interrupted downloads can lack endTime, even when resumable. Remember
+  // only recent event IDs and resolve them against the browser's live state.
+  const interruptions = new Map();
+  const eligible = new Set();
+  const recentKey = 'breezer.sidebar.interrupted.v1';
+  try {
+    const cached = JSON.parse(sessionStorage.getItem(recentKey) || '[]');
+    const now = Date.now();
+    for (const [id, time] of cached.slice(-32)) {
+      if (Number.isInteger(id) && Number.isFinite(time) && time <= now && time > now - RECENT_DOWNLOAD_MS) {
+        interruptions.set(id, time);
+        // These were previously verified. Preserve them if another reload
+        // interrupts validation. Rendering still requires a fresh lookup.
+        eligible.add(id);
+      }
+    }
+  } catch { /* Session storage may be unavailable. */ }
+  function changed(delta) {
+    if (delta?.state) eligible.delete(delta.id);
+    if (delta?.state?.current === 'interrupted') {
+      interruptions.set(delta.id, Date.now());
+      if (interruptions.size > 32) interruptions.delete(interruptions.keys().next().value);
+    } else if (delta?.state) interruptions.delete(delta.id);
+    void refresh();
+  }
+  function erased(id) {
+    interruptions.delete(id);
+    void refresh();
+  }
+  const events = [[downloads.onCreated, refresh], [downloads.onChanged, changed], [downloads.onErased, erased]];
   const rows = new Map();
   const samples = new Map();
   let timer, openedAt, stopped, refreshing, queued;
@@ -305,6 +334,7 @@ function mountDownloads(api, sidebar) {
     name.title = filename;
 
     const running = item.state === 'in_progress';
+    const interrupted = item.state === 'interrupted';
     const ready = Boolean(item.filename) && READY_DOWNLOADS.has(item.danger);
     const speed = ready ? downloadSpeed(samples, item, performance.now()) : '';
     if (!ready) samples.delete(id);
@@ -320,6 +350,8 @@ function mountDownloads(api, sidebar) {
       else if (item.bytesReceived >= 1024) status += ` · ${Math.floor(item.bytesReceived / 1024).toLocaleString()} KB`;
       else if (item.bytesReceived > 0) status += ` · ${item.bytesReceived} B`;
       if (speed) status += ` · ${speed}`;
+    } else if (interrupted && ready) {
+      status = 'Interrupted';
     } else if (!item.filename) {
       status = 'Waiting to start';
     } else if (ready && !item.exists) {
@@ -328,9 +360,9 @@ function mountDownloads(api, sidebar) {
     const detail = row.querySelector('.download-status');
     if (detail.textContent !== status) detail.textContent = status;
     const transfer = row.querySelector('[data-action="transfer"]');
-    const action = item.paused ? 'Resume' : 'Pause';
+    const action = item.paused || interrupted ? 'Resume' : 'Pause';
     if (transfer.textContent !== action) transfer.textContent = action;
-    transfer.hidden = !running || !ready || (item.paused && !item.canResume);
+    transfer.hidden = !ready || (!running && !interrupted) || (action === 'Resume' && !item.canResume);
     const available = item.state === 'complete' && ready && item.exists;
     row.querySelector('[data-action="open"]').hidden = !available || !downloads.open;
     const show = row.querySelector('[data-action="show"]');
@@ -367,15 +399,23 @@ function mountDownloads(api, sidebar) {
     try {
       while (queued && !stopped && !document.hidden) {
         queued = false;
-        const endedAfter = new Date((openedAt ?? Date.now()) - RECENT_DOWNLOAD_MS).toISOString();
-        const [active, completed] = await Promise.all([
+        const cutoff = (openedAt ?? Date.now()) - RECENT_DOWNLOAD_MS;
+        for (const [id, time] of interruptions) if (time <= cutoff) interruptions.delete(id);
+        const [active, completed, ...paused] = await Promise.all([
           downloads.search({ state: 'in_progress' }),
-          downloads.search({ state: 'complete', endedAfter }),
+          downloads.search({ state: 'complete', endedAfter: new Date(cutoff).toISOString() }),
+          // Chromium can omit resumable items from a state-filtered query.
+          ...Array.from(interruptions.keys(), id => downloads.search({ id })),
         ]);
         if (queued || stopped || document.hidden) continue;
         const items = new Map();
-        for (const item of [...active, ...completed]) {
-          if (!item.incognito) items.set(item.id, item);
+        for (const item of [...active, ...completed]) if (!item.incognito) items.set(item.id, item);
+        eligible.clear();
+        for (const [item] of paused) {
+          if (item && !item.incognito && item.state === 'interrupted' && item.error !== 'USER_CANCELED') {
+            eligible.add(item.id);
+            items.set(item.id, item);
+          }
         }
         const open = panel.matches(':popover-open');
         for (const [id, row] of rows) {
@@ -400,8 +440,8 @@ function mountDownloads(api, sidebar) {
           // Chromium's onChanged skips byte counts.
           if (active.some(item => !item.incognito && !item.paused)) timer = setTimeout(refresh, 1000);
         } else if (items.size > count) {
-          const lastEnd = Math.max(...[...items.values()].filter(item => item.state === 'complete')
-            .map(item => Date.parse(item.endTime)));
+          const lastEnd = Math.max(...[...items.values()].filter(item => item.state !== 'in_progress')
+            .map(item => interruptions.get(item.id) ?? Date.parse(item.endTime)));
           timer = setTimeout(refresh, Math.max(1, lastEnd + RECENT_DOWNLOAD_MS - Date.now() + 1));
         }
       }
@@ -433,12 +473,20 @@ function mountDownloads(api, sidebar) {
     void refresh();
   });
   panel.addEventListener('wheel', event => event.stopPropagation());
-  for (const event of events) event.addListener(refresh);
+  for (const [event, listener] of events) event.addListener(listener);
   document.addEventListener('visibilitychange', refresh);
   addEventListener('pagehide', () => {
     stopped = true;
+    // Keep only IDs of eligible regular transfers through a sidebar reload.
+    const recent = [...interruptions].filter(([id, time]) =>
+      eligible.has(id) && time > Date.now() - RECENT_DOWNLOAD_MS);
+    if (recent.length) {
+      try { sessionStorage.setItem(recentKey, JSON.stringify(recent)); } catch {}
+    } else {
+      try { sessionStorage.removeItem(recentKey); } catch {}
+    }
     clearTimeout(timer);
-    for (const event of events) event.removeListener(refresh);
+    for (const [event, listener] of events) event.removeListener(listener);
     document.removeEventListener('visibilitychange', refresh);
   }, { once: true });
   void refresh();

@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { browserSuite, collectErrors, skip } from './browser-test-utils.mjs';
+import { browserSuite, collectErrors, skip, captureScreenshot, evidenceDir } from './browser-test-utils.mjs';
 import { seed, installFixture } from './workspace-browser-fixture.mjs';
 
 const suite = browserSuite();
-async function sidebar(t) {
+async function sidebar(t, local = true) {
   const initial = seed();
   Object.assign(initial.tabs.find(tab => tab.id === 8), { title: '(106) Calendar', audible: true });
-  initial.tabs.find(tab => tab.id === 3).url = 'http://localhost:8080/a';
-  initial.tabs.find(tab => tab.id === 4).url = 'http://localhost:8081/b';
+  if (local) initial.tabs.find(tab => tab.id === 3).url = 'http://localhost:8080/a';
+  if (local) initial.tabs.find(tab => tab.id === 4).url = 'http://localhost:8081/b';
   const page = await (await suite.browser()).newPage({ viewport: { width: 260, height: 760 }, reducedMotion: 'reduce' });
   page.setDefaultTimeout(3500);
   const errors = collectErrors(page);
@@ -242,4 +242,88 @@ test('double-click reload leaves rename on the menu and on pinned rows', { skip 
   await tile.dblclick();
   await name.waitFor();
   assert.equal(await page.evaluate(() => fx.calls.filter(([name]) => name === 'reload').length), 1);
+});
+
+test('split markers follow both panes, multiple splits, favorites and exit', { skip }, async t => {
+  const page = await sidebar(t, false);
+  const mark = page.locator('[data-split]');
+  const setSplit = (ids, splitViewId) => page.evaluate(({ ids, splitViewId }) => {
+    for (const tab of fx.tabs.filter(tab => ids.includes(tab.id))) {
+      tab.splitViewId = splitViewId;
+      fx.fire('tabs.onUpdated', tab.id, { splitViewId }, tab);
+    }
+  }, { ids, splitViewId });
+  const first = page.locator('[data-key="t:3"]');
+  const second = page.locator('[data-key="t:4"]');
+  const favorite = page.locator('[data-key="v:v-cal"]');
+  const pin = page.locator('[data-key="e:e-linear"]');
+  assert.equal(await mark.count(), 0);
+  await setSplit([3, 4], 0);
+  await mark.nth(1).waitFor();
+  for (const row of [first, second]) {
+    assert.match(await row.getAttribute('aria-label'), /, Split View$/);
+    assert.match(await row.getAttribute('title'), /Split View$/);
+    assert.equal(await row.locator('.split-marker').isVisible(), false);
+  }
+  assert.equal(await mark.count(), 2);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.locator('[data-scheme="dark"]').first().waitFor();
+  await captureScreenshot(page, { path: evidenceDir() + '/breezer-split-sidebar.png' });
+  await setSplit([1, 8], 42);
+  await mark.nth(3).waitFor();
+  const checkPair = async () => {
+    const left = await first.boundingBox();
+    const right = await second.boundingBox();
+    assert.equal(left.y, right.y);
+    assert.equal(left.x + left.width, right.x);
+    assert.ok(Math.abs(left.width - right.width) <= 1);
+  };
+  await checkPair();
+  assert.ok(await pin.locator('.split-marker').isVisible());
+  await second.click();
+  await page.waitForFunction(() => fx.tabs.find(tab => tab.id === 4).active);
+  await checkPair();
+  await page.setViewportSize({ width: 118, height: 760 });
+  assert.ok(await favorite.locator('.split-marker').isVisible());
+  await checkPair();
+  await captureScreenshot(page, { path: evidenceDir() + '/breezer-split-compact.png' });
+  await setSplit([3, 4], -1);
+  await first.locator('.split-marker').waitFor({ state: 'detached' });
+  assert.doesNotMatch(await second.getAttribute('aria-label'), /Split View/);
+  assert.ok((await second.boundingBox()).y > (await first.boundingBox()).y);
+  await setSplit([1, 8], -1);
+  await mark.first().waitFor({ state: 'detached' });
+  assert.doesNotMatch(await favorite.getAttribute('title'), /Split View/);
+});
+
+test('a split keeps center clicks separate from mute and disambiguates matching icons', { skip }, async t => {
+  const page = await sidebar(t, false);
+  await page.setViewportSize({ width: 200, height: 720 });
+  await page.evaluate(() => {
+    const left = fx.tabs.find(tab => tab.id === 3);
+    for (const id of [3, 4]) {
+      const tab = fx.tabs.find(item => item.id === id);
+      const change = { splitViewId: 5, favIconUrl: left.favIconUrl,
+        title: id === 3 ? 'GitHub Inbox' : 'GitHub Work', audible: id === 4 };
+      Object.assign(tab, change);
+      fx.fire('tabs.onUpdated', id, change, tab);
+    }
+  });
+  const pane = page.locator('[data-pane="second"]');
+  await pane.click();
+  assert.equal(await page.evaluate(() => fx.tabs.find(tab => tab.active).id), 4);
+  await pane.getByRole('button', { name: 'Mute tab' }).click();
+  await pane.getByRole('button', { name: 'Unmute tab' }).waitFor();
+  for (const width of [118, 42]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.locator('[data-pane][data-compact-label="WO"]').waitFor();
+    const panes = await page.locator('[data-pane]').evaluateAll(nodes => nodes.map(node => {
+      const style = getComputedStyle(node, '::after');
+      const image = node.querySelector('.favicon').getBoundingClientRect();
+      const bounds = node.getBoundingClientRect();
+      return [node.dataset.compactLabel, style.display !== 'none', !image.width ||
+        (image.left >= bounds.left && image.right <= bounds.right)];
+    }));
+    assert.deepEqual(panes, [['IN', true, true], ['WO', true, true]]);
+  }
 });

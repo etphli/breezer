@@ -38,6 +38,8 @@ test('save a named split locally, reopen on demand, retry a rejected gesture and
   await choose('Review');
   await page.getByRole('button', { name: 'Split', exact: true }).click();
   await page.waitForFunction(() => fx.tabs.filter(tab => tab.splitViewId === 1).length === 2);
+  // The bridge fixture emits no update or move events for a split.
+  await page.locator('#today .row[data-pane]').nth(3).waitFor();
   assert.deepEqual(await page.evaluate(() => fx.tabs.slice(-2).map(t => t.url)), urls);
   assert.deepEqual(await page.evaluate(() => fx.calls.filter(([name]) => /SplitView/.test(name))),
     [['createSplitView', 9, 10], ['createSplitView', 9, 10]]);

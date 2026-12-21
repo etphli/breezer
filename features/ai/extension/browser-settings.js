@@ -19,7 +19,6 @@ const groups = [
     zoom,
     pref('webkit.webprefs.default_font_size', 'Default proportional font size', 'Used when a site follows the browser’s text defaults.', [[9, 'Very small'], [12, 'Small'], [16, 'Medium'], [20, 'Large'], [24, 'Very large']]),
     pref('browser.show_home_button', 'Show Home button', 'Add a Home button to the toolbar.'),
-    pref('helium.browser.vertical_right_aligned', 'Show sidebar on the right', 'Turn this off to keep the sidebar on the left.'),
     pref('helium.browser.new_tab_next_to_active', 'Open top tabs beside the current tab', 'Keep related tabs together in the top tab bar.'),
     pref('helium.browser.shift_right_click_context_menu', 'Use Shift + right-click for the browser menu', 'Open Breezer’s context menu on sites that provide their own.'),
   ]],
@@ -86,7 +85,8 @@ export function mountBrowserControls({ container, privacy, api, callBridge, setu
   const writes = new Set();
   const bind = (group, section, spec, read, write, paint) => {
     const { row, control, status } = createControl(spec);
-    group.append(row);
+    if (spec.before) spec.before.before(row);
+    else group.append(row);
     let revision = 0;
     let saving = false;
     let current;
@@ -139,6 +139,28 @@ export function mountBrowserControls({ container, privacy, api, callBridge, setu
     });
     return { control, refresh };
   };
+
+  // Keep the browser's per-profile preference as the only source of truth.
+  const sideKey = 'helium.browser.vertical_right_aligned';
+  const mode = !setup && doc.getElementById('sidebar-mode-label')?.closest('.setting-row');
+  if (mode && api.settingsPrivate?.getPref && api.settingsPrivate?.setPref) {
+    const spec = pref(sideKey, 'Sidebar position', 'Choose which side of the window shows your tabs.',
+      [['left', 'Left'], ['right', 'Right']]);
+    spec.before = mode;
+    spec.terms = 'left right vertical tabs';
+    const preview = doc.getElementById('layout-preview');
+    const binding = bind(mode.parentElement, mode.closest('.settings-section'), spec, async () => {
+      const data = await settingsCall(api, 'getPref', sideKey);
+      if (data?.type?.toLowerCase() !== 'boolean' || typeof data.value !== 'boolean') {
+        throw new Error('Sidebar position is unavailable.');
+      }
+      return { value: data.value ? 'right' : 'left', managed: isManaged(data) };
+    }, side => settingsCall(api, 'setPref', sideKey, side === 'right', ''), (control, { value }) => {
+      setOptions(control, spec.options, value);
+      preview.dataset.side = value;
+    });
+    prefReads.set(sideKey, binding.refresh);
+  }
 
   const sections = setup ? [['', [searchEngine, onStartup]]] : groups;
   let engineControl;
