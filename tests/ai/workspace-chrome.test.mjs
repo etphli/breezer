@@ -245,15 +245,17 @@ test('the downloads footer follows browser state and keeps actions on eligible d
       const items = [];
       window.changeDownloads = (rows, event = 'changed') => {
         items.splice(0, items.length, ...rows);
-        if (event) listeners.get(event)?.();
+        if (event === 'changed') {
+          for (const item of rows) listeners.get(event)?.({ id: item.id, state: { current: item.state } });
+        } else if (event) listeners.get(event)?.();
       };
       Object.defineProperty(navigator, 'clipboard', { value: {
         writeText: async text => fx.calls.push(['copy', text]),
       } });
       chrome.downloads = {
         showDefaultFolder: () => fx.calls.push(['folder']),
-        search: async ({ state, endedAfter }) => items.filter(item =>
-          (!state || item.state === state) && (!endedAfter || item.endTime > endedAfter)),
+        search: async ({ id, state, endedAfter }) => items.filter(item =>
+          (id == null || id === item.id) && item.state === state && (!endedAfter || item.endTime > endedAfter)),
         onCreated: event('created'), onChanged: event('changed'), onErased: event('erased'),
         pause: id => fx.calls.push(['pause', id]),
         resume: id => fx.calls.push(['resume', id]),
@@ -302,7 +304,7 @@ test('the downloads footer follows browser state and keeps actions on eligible d
     assert.equal(await streaming.locator('progress').isVisible(), false);
 
     const endTime = await page.evaluate(() => new Date().toISOString());
-    const interrupted = { ...known, state: 'interrupted', endTime, exists: false, canResume: true };
+    const interrupted = { ...known, state: 'interrupted', exists: false, canResume: true };
     await show([interrupted, { ...interrupted, id: 2, filename: unknown.filename, canResume: false },
       { ...interrupted, id: 3, filename: blocked.filename, danger: 'file' },
       { ...interrupted, id: 9, filename: '/test/canceled.txt', error: 'USER_CANCELED' },
