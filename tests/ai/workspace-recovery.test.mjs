@@ -323,3 +323,16 @@ test('fallback refuses unverified, future and out-of-order copies', async () => 
     assert.equal(f.data[STORE_KEY], 'damaged');
   }
 });
+
+test('repairing a corrupt daily snapshot preserves its last verified fallback', async () => {
+  const f = fixture();
+  const store = saved();
+  await f.open().save(store);
+  f.tomorrow();
+  await f.open().save({ ...store, rev: 5, favorites: [] });
+  f.data[DAILY_KEY].sha256 = 'bad';
+  await f.open().read();
+  f.data[DAILY_KEY].payload = 'damaged again';
+  f.data[STORE_KEY] = 'damaged';
+  assert.deepEqual(await f.open().read(), { ...store, rev: 5 });
+});

@@ -59,6 +59,11 @@ export function createWorkspaceRecovery(key, normalize, now = Date.now) {
     if (intact(raw, store) && JSON.stringify(store) === snapshot.payload) return store;
   }
 
+  function fallback(snapshot, today) {
+    if (snapshot?.version === 1 && Number.isSafeInteger(snapshot.day) &&
+        snapshot.day <= today && snapshot.previous?.day < snapshot.day) return snapshot.previous;
+  }
+
   // A backup is optional. Quota errors must never reject an otherwise
   // successful edit. Recheck the shared slot when another window starts.
   async function backup(local, raw, { firstSave = false, normalized } = {}) {
@@ -75,9 +80,10 @@ export function createWorkspaceRecovery(key, normalize, now = Date.now) {
         const bytes = encoder.encode(payload);
         if (bytes.length > MAX_BYTES) return;
         const snapshot = { version: 1, day, payload, sha256: await digest(bytes) };
-        if (valid && previous.day < day) {
+        const older = valid ? previous : fallback(previous, day);
+        if (older && older.day < day && (valid || await decode(older, day))) {
           // Copy verified fields only. Never chain snapshots or retain extra data.
-          const { version, day, payload, sha256 } = previous;
+          const { version, day, payload, sha256 } = older;
           snapshot.previous = { version, day, payload, sha256 };
         }
         await local.set({ [DAILY_KEY]: snapshot });
@@ -109,11 +115,7 @@ export function createWorkspaceRecovery(key, normalize, now = Date.now) {
       return store;
     }
     const today = Math.floor(now() / DAY);
-    let recovered = await decode(snapshot, today);
-    if (!recovered && snapshot?.version === 1 && Number.isSafeInteger(snapshot.day) &&
-        snapshot.day <= today && snapshot.previous?.day < snapshot.day) {
-      recovered = await decode(snapshot.previous, today);
-    }
+    const recovered = await decode(snapshot, today) ?? await decode(fallback(snapshot, today), today);
     // An unrecognized record containing private/session data stays in place.
     const original = JSON.stringify(raw, (field, value) => {
       if ((field === 'incognito' && value) || ['members', 'tabs', 'history'].includes(field)) {
