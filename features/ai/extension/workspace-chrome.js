@@ -252,6 +252,18 @@ function mountDownloads(api, sidebar) {
   // Interrupted downloads can lack endTime, even when resumable. Remember
   // only recent event IDs and resolve them against the browser's live state.
   const interruptions = new Map();
+  const eligible = new Set();
+  const recentKey = 'breezer.sidebar.interrupted.v1';
+  try {
+    const cached = JSON.parse(sessionStorage.getItem(recentKey) || '[]');
+    sessionStorage.removeItem(recentKey);
+    const now = Date.now();
+    for (const [id, time] of cached.slice(-32)) {
+      if (Number.isInteger(id) && Number.isFinite(time) && time <= now && time > now - RECENT_DOWNLOAD_MS) {
+        interruptions.set(id, time);
+      }
+    }
+  } catch { /* Session storage may be unavailable. */ }
   function changed(delta) {
     if (delta?.state?.current === 'interrupted') {
       interruptions.set(delta.id, Date.now());
@@ -395,8 +407,10 @@ function mountDownloads(api, sidebar) {
         if (queued || stopped || document.hidden) continue;
         const items = new Map();
         for (const item of [...active, ...completed]) if (!item.incognito) items.set(item.id, item);
+        eligible.clear();
         for (const [item] of paused) {
           if (item && !item.incognito && item.state === 'interrupted' && item.error !== 'USER_CANCELED') {
+            eligible.add(item.id);
             items.set(item.id, item);
           }
         }
@@ -460,6 +474,12 @@ function mountDownloads(api, sidebar) {
   document.addEventListener('visibilitychange', refresh);
   addEventListener('pagehide', () => {
     stopped = true;
+    // Keep only IDs of eligible regular transfers through a sidebar reload.
+    const recent = [...interruptions].filter(([id, time]) =>
+      eligible.has(id) && time > Date.now() - RECENT_DOWNLOAD_MS);
+    if (recent.length) {
+      try { sessionStorage.setItem(recentKey, JSON.stringify(recent)); } catch {}
+    }
     clearTimeout(timer);
     for (const [event, listener] of events) event.removeListener(listener);
     document.removeEventListener('visibilitychange', refresh);

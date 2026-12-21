@@ -385,6 +385,23 @@ test('the downloads footer follows browser state and keeps actions on eligible d
     await page.waitForFunction(() => fx.tabs.some(tab => tab.url === 'chrome://downloads/'));
     await show([], 'erased');
     await trigger.waitFor({ state: 'hidden' });
+    await page.setViewportSize({ width: 230, height: 720 });
+    await show([interrupted, { ...interrupted, id: 4, filename: privateItem.filename, incognito: true }]);
+    await trigger.click();
+    await sample.getByText('Interrupted', { exact: true }).waitFor();
+    // The reloaded sidebar receives no new download events.
+    await page.addInitScript(rows => {
+      document.addEventListener('readystatechange', () => {
+        if (document.readyState === 'interactive') window.changeDownloads(rows, null);
+      });
+    }, [interrupted, { ...interrupted, id: 4, filename: privateItem.filename }]);
+    await page.reload();
+    await trigger.click();
+    await sample.getByRole('button', { name: 'Resume' }).waitFor({ timeout: 3000 });
+    assert.equal(await item('private.txt').count(), 0, 'no private ID survived reload');
+    await page.keyboard.press('Escape');
+    await page.clock.fastForward(16000);
+    await trigger.waitFor({ state: 'hidden' });
     assert.deepEqual(errors, []);
   } finally {
     try { await browser?.close(); } finally { await new Promise(resolve => server.close(resolve)); }
