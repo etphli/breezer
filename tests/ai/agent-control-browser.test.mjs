@@ -3,15 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, copyFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-
-process.env.PLAYWRIGHT_BROWSERS_PATH ||= resolve('tests/agent-bench/.cache/browsers');
-const cache = resolve('tests/agent-bench/.cache/node_modules/playwright-core/index.mjs');
-const { chromium } = await import(process.env.BREEZER_PLAYWRIGHT_MODULE || (existsSync(cache) ? cache : 'playwright')).catch(() => ({}));
-const executablePath = process.env.BREEZER_TEST_BROWSER || chromium?.executablePath();
-const skip = !executablePath || !existsSync(executablePath) ? 'Chromium fixture unavailable' : false;
+import { chromium, executablePath, skip } from './browser-test-utils.mjs';
 
 test('real background debugger input, masking and Escape in a temporary profile', { skip, timeout: 45000 }, async t => {
   const folder = await mkdtemp(join(tmpdir(), 'breezer-agent-test-'));
@@ -58,7 +52,7 @@ test('real background debugger input, masking and Escape in a temporary profile'
       return messages.splice(messages.findIndex(m => m.type === response), 1)[0];
     };
   `);
-  const ctx = await chromium.launchPersistentContext('', { executablePath, headless: true,
+  const ctx = await chromium.launchPersistentContext('', { channel: 'chromium', executablePath, headless: true,
     args: ['--disable-extensions-except=' + folder, '--load-extension=' + folder] });
   t.after(() => ctx.close());
   const worker = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker');

@@ -1,19 +1,13 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { launch, skip } from './browser-test-utils.mjs';
 import { agentReader } from '../../features/ai/extension/agent-reader.js';
 
-process.env.PLAYWRIGHT_BROWSERS_PATH ||= resolve('tests/agent-bench/.cache/browsers');
-const cache = resolve('tests/agent-bench/.cache/node_modules/playwright-core/index.mjs');
-const { chromium } = await import(process.env.BREEZER_PLAYWRIGHT_MODULE || (existsSync(cache) ? cache : 'playwright')).catch(() => ({}));
-const executablePath = process.env.BREEZER_TEST_BROWSER || chromium?.executablePath();
-const skip = !executablePath || !existsSync(executablePath) ? 'Chromium fixture unavailable' : false;
 let browser;
 after(() => browser?.close());
 
 async function fixture(t, html) {
-  browser ??= await chromium.launch({ executablePath, headless: true });
+  browser ??= await launch();
   const page = await browser.newPage();
   t.after(() => page.close());
   await page.setContent(html);
