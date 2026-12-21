@@ -166,6 +166,7 @@ if [[ -e "$BREEZER_OMNIBOX_PREPARED" ]] &&
   exit 3
 fi
 BREEZER_WORKSPACE_ID="$("$BREEZER_PYTHON" "$BREEZER_ROOT/script/apply_breezer_workspace.py" --fingerprint)"
+BREEZER_WEBKIT_ID="$("$BREEZER_PYTHON" "$BREEZER_ROOT/script/apply_breezer_webkit.py" --fingerprint)"
 BREEZER_AI_UI_ID="$("$BREEZER_PYTHON" "$BREEZER_ROOT/script/apply_breezer_ai_ui.py" --fingerprint)"
 BREEZER_PASSWORDS_ID="$("$BREEZER_PYTHON" "$BREEZER_ROOT/features/passwords/native-ui/apply.py" --fingerprint)"
 BREEZER_CLONE_ID="$("$BREEZER_PYTHON" "$BREEZER_ROOT/features/storage/code-sign-clones/apply.py" --fingerprint)"
@@ -176,9 +177,11 @@ if [[ -f "$BREEZER_CLONE_PREPARED" ]] && [[ "$(cat "$BREEZER_CLONE_PREPARED")" !
 fi
 BREEZER_SYNC_ID="$("$BREEZER_PYTHON" "$BREEZER_ROOT/script/apply_breezer_sync.py" --fingerprint)"
 BREEZER_OFFLINE_RETRY_ID="$("$BREEZER_PYTHON" "$BREEZER_ROOT/script/apply_breezer_offline_retry.py" --fingerprint)"
-for BREEZER_OVERLAY in workspace ai-ui passwords sync offline-retry; do
+for BREEZER_OVERLAY in workspace webkit ai-ui passwords sync offline-retry; do
   if [[ "$BREEZER_OVERLAY" == workspace ]]; then
     BREEZER_OVERLAY_ID="$BREEZER_WORKSPACE_ID"
+  elif [[ "$BREEZER_OVERLAY" == webkit ]]; then
+    BREEZER_OVERLAY_ID="$BREEZER_WEBKIT_ID"
   elif [[ "$BREEZER_OVERLAY" == ai-ui ]]; then
     BREEZER_OVERLAY_ID="$BREEZER_AI_UI_ID"
   elif [[ "$BREEZER_OVERLAY" == sync ]]; then
@@ -253,10 +256,13 @@ fi
 "$BREEZER_PYTHON" "$BREEZER_ROOT/script/apply_breezer_omnibox.py" --check --allow-missing-upstream-test "$_src_dir"
 printf '%s\n' "$BREEZER_OMNIBOX_ID" > "$BREEZER_OMNIBOX_PREPARED.tmp"
 mv "$BREEZER_OMNIBOX_PREPARED.tmp" "$BREEZER_OMNIBOX_PREPARED"
-for BREEZER_OVERLAY in workspace ai-ui passwords sync offline-retry; do
+for BREEZER_OVERLAY in workspace webkit ai-ui passwords sync offline-retry; do
   if [[ "$BREEZER_OVERLAY" == workspace ]]; then
     BREEZER_OVERLAY_SCRIPT=script/apply_breezer_workspace.py
     BREEZER_OVERLAY_ID="$BREEZER_WORKSPACE_ID"
+  elif [[ "$BREEZER_OVERLAY" == webkit ]]; then
+    BREEZER_OVERLAY_SCRIPT=script/apply_breezer_webkit.py
+    BREEZER_OVERLAY_ID="$BREEZER_WEBKIT_ID"
   elif [[ "$BREEZER_OVERLAY" == ai-ui ]]; then
     BREEZER_OVERLAY_SCRIPT=script/apply_breezer_ai_ui.py
     BREEZER_OVERLAY_ID="$BREEZER_AI_UI_ID"
