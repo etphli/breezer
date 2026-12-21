@@ -750,7 +750,17 @@ try {
   await studio.getByRole('button', { name: /GPT-6.1 Sol/ }).waitFor();
   await studio.getByRole('button', { name: 'Browser tools' }).click();
   await captureScreenshot(studio, { path: `${evidence}/sidebar-browser-tools.png` });
-  await studio.getByRole('button', { name: 'Close browser tools' }).click();
+  await studio.setViewportSize({ width: 280, height: 420 });
+  const toolsDialog = studio.getByRole('dialog', { name: 'Browser tools' });
+  await toolsDialog.getByRole('switch').scrollIntoViewIfNeeded();
+  assert.ok(await toolsDialog.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= innerHeight && rect.left >= 0 && rect.right <= innerWidth
+      && el.scrollWidth === el.clientWidth;
+  }), 'tools scroll vertically within a narrow sidebar');
+  await studio.mouse.click(3, 3);
+  await toolsDialog.waitFor({ state: 'hidden' });
+  await studio.setViewportSize({ width: 320, height: 720 });
   await studio.getByLabel('Message Breezer').fill('What browser tabs are open and which one uses the most RAM?');
   await studio.getByRole('button', { name: 'Clear Browser stats' }).waitFor();
   await studio.getByRole('button', { name: 'Clear Browser stats' }).click();
