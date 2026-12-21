@@ -1,0 +1,12 @@
+{
+  "dependencies": {
+    "@playwright/cli": "^0.1.27",
+    "@playwright/mcp": "^0.0.88",
+    "agent-browser": "^0.45.1",
+    "bun": "^1.4.5",
+    "chrome-devtools-mcp": "^1.17.0",
+    "esbuild": "0.28.2",
+    "playwright": "^1.67.0-alpha-2026-12-17",
+    "prettier": "^3.10.3"
+  }
+}
