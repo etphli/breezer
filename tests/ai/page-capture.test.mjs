@@ -40,11 +40,11 @@ function fixture() {
   registerPageCapture(api);
   function read(sender = {}) {
     let payload;
-    message({ type: menu }, { url: previews.at(-1), id: api.runtime.id, ...sender }, value => { payload = value; });
+    message({ type: menu }, { url: previews.at(-1), id: api.runtime.id, tab: { id: 21 }, frameId: 0, ...sender }, value => { payload = value; });
     return payload;
   }
   return { api, calls, previews, read, install, created, removed,
-    capture: (current = tab, id = menu + '-full') => click({ menuItemId: id }, current) };
+    capture: (current = tab, id = menu + '-full', info = {}) => click({ menuItemId: id, pageUrl: current.url, ...info }, current) };
 }
 
 test('installs only the capture subtree and ignores unrelated clicks and restricted tabs', async () => {
@@ -57,6 +57,9 @@ test('installs only the capture subtree and ignores unrelated clicks and restric
     assert.deepEqual(item.documentUrlPatterns, ['https://*/*', 'http://*/*']);
   }
   await f.capture(tab, 'breezer-translate');
+  await f.capture(tab, undefined, { frameId: 8 });
+  await f.capture(tab, undefined, { pageUrl: 'https://other.test/' });
+  await f.capture(tab, undefined, { pageUrl: undefined });
   for (const change of [{ active: false }, { incognito: true }, { pendingUrl: tab.url }, { url: 'chrome://settings' }, { url: 'file:///private' }]) {
     await f.capture({ ...tab, ...change });
   }
@@ -74,6 +77,7 @@ test('bounds raster size, pins document checks and releases the image to its pre
   }
   assert.equal(f.read({ url: tab.url }), undefined);
   assert.equal(f.read({ id: 'other' }), undefined);
+  assert.equal(f.read({ frameId: 8 }), undefined);
   assert.equal(f.read({ tab: { incognito: true } }), undefined);
   assert.deepEqual(f.read(), { data: 'local-png' });
   assert.equal(f.read(), undefined);

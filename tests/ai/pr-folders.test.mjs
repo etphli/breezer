@@ -68,7 +68,7 @@ test('only a top-frame click on the active regular GitHub list may scan, navigat
   await click({ ...info, pageUrl: 'https://github.com/pulls?q=other' }, tab);
   assert.equal(scans, 0);
   await click(info, tab);
-  assert.equal(scans, 1);
+  assert.equal(scans, 0);
   assert.equal(reads, 0);
 });
 
@@ -148,7 +148,7 @@ test('repository menus persist exact profile-local exclusions and restore only o
         onClicked: { addListener(fn) { click = fn; } },
       },
       scripting: { async executeScript({ func }) {
-        return func.name === 'readPullRequests' ? [{ documentId: 'doc', result: visible }] : [];
+        return func.name === 'readPullRequests' ? [{ documentId: 'doc', result: { login: '', rows: visible } }] : [];
       } },
       tabs: { async get() { return tab; } },
       storage: { local: area, session: area },

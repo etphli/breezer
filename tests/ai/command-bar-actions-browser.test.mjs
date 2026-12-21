@@ -261,3 +261,59 @@ test('plugin searches share one read until consent changes and stay idle while h
   assert.equal(await page.evaluate(() => fx.reads), 3);
   assert.equal(await rows.filter({ hasText: 'Disabled' }).count(), 0);
 }));
+
+test('Tab accepts path segments, Esc and Backspace cancel, Space enters keywords and blank Enter returns to the recent tab', { skip }, () => open(async (page, input, rows) => {
+  // Path completion: Tab takes the shown segment and offers the next one.
+  await input.fill('docs.test/');
+  await input.pressSequentially('p');
+  assert.equal(await input.inputValue(), 'docs.test/path/');
+  await input.press('Tab');
+  assert.equal(await page.locator('#composer-form').getAttribute('data-mode'), 'search');
+  await page.waitForFunction(() => document.querySelector('#composer-input').value === 'docs.test/path/notes');
+  assert.deepEqual(await input.evaluate(el => [el.selectionStart, el.selectionEnd]), [15, 20]);
+  assert.equal(await input.evaluate(el => el === document.activeElement), true);
+  // Esc drops the offered ending and keeps the accepted segment.
+  await input.press('Escape');
+  assert.equal(await input.inputValue(), 'docs.test/path/');
+  assert.equal(await rows.count(), 0);
+  // Without a completion, Tab keeps its Ask role.
+  await input.fill('docs.test/path/notes');
+  await input.press('Tab');
+  assert.equal(await page.locator('#composer-form').getAttribute('data-mode'), 'ask');
+  await input.press('Escape');
+  assert.equal(await page.locator('#composer-form').getAttribute('data-mode'), 'search');
+
+  // Folder navigation: Backspace on an empty query goes back, text is deleted first.
+  await input.fill('> projects');
+  await input.press('Enter');
+  await page.locator('#command-guide').filter({ hasText: 'Projects' }).waitFor();
+  await input.fill('x');
+  await input.press('Backspace');
+  await page.locator('#command-guide').filter({ hasText: 'Projects' }).waitFor();
+  await input.press('Backspace');
+  await page.locator('#command-guide').filter({ hasNotText: 'Projects' }).waitFor();
+  assert.equal(await input.evaluate(el => el === document.activeElement), true);
+
+  // Space enters keyword mode, and Esc aborts a pending suggestion request.
+  await page.evaluate(() => {
+    fx.pending = [];
+    window.fetch = (url, options) => new Promise(() => fx.pending.push({ url, options }));
+  });
+  await page.locator('#command-options').click();
+  await page.locator('#command-remote').check();
+  await page.locator('#command-done').click();
+  await input.fill('');
+  await input.pressSequentially('!w ');
+  assert.equal(await input.getAttribute('data-keyword'), 'w');
+  await input.pressSequentially('rain');
+  await page.waitForFunction(() => fx.pending.length === 1);
+  await input.press('Escape');
+  assert.equal(await page.evaluate(() => fx.pending[0].options.signal.aborted), true);
+  assert.equal(await input.inputValue(), '');
+  assert.equal(await input.getAttribute('data-keyword'), null);
+
+  // Enter on a blank command bar returns to the most recent tab.
+  await rows.first().waitFor();
+  await input.press('Enter');
+  assert.deepEqual(await page.evaluate(() => fx.actions), [['tab', 4, { active: true }]]);
+}));

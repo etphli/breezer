@@ -10,9 +10,10 @@ async function fixture(t) {
   const store = defaultStore();
   store.spaces.push({ ...store.spaces[0], id: 'work', name: 'Work', pinned: [] });
   const data = { 'workspace.v1': store, 'workspace.window.2': { activeSpaceId: 'work' }, 'prFolders.excluded.org/skip': true };
+  let writes = 0;
   const area = {
     async get(keys) { return structuredClone(Object.fromEntries([keys].flat().map(key => [key, data[key]]))); },
-    async set(values) { Object.assign(data, structuredClone(values)); },
+    async set(values) { writes++; Object.assign(data, structuredClone(values)); },
     async remove(key) { delete data[key]; },
   };
   const pages = new Map();
@@ -20,14 +21,22 @@ async function fixture(t) {
   const restart = () => registerPrFolders({
     runtime: { onInstalled: { addListener() {} }, onMessage: { addListener(fn) { receive = fn; } } },
     contextMenus: { onClicked: { addListener(fn) { click = fn; } } },
-    tabs: { async get(id) { return pages.get(id).tab; }, onRemoved: { addListener(fn) { removed = fn; } } },
+    tabs: {
+      async get(id) { return pages.get(id).tab; },
+      async update(id, { url }) {
+        const { tab, page } = pages.get(id);
+        await page.goto(url);
+        tab.url = page.url();
+      },
+      onRemoved: { addListener(fn) { removed = fn; } },
+    },
     scripting: { async executeScript({ target, func, args }) {
       const { page, documentId } = pages.get(target.tabId);
       if (target.documentIds && !target.documentIds.includes(documentId)) throw Error('Document gone');
-      if (func.name === 'readPullRequests') scans++;
+      if (func.name === 'readPullRequests' && !args[2]) scans++;
       const result = await page.evaluate(({ source, args }) => (0, eval)('(' + source + ')')(...args),
         { source: String(func), args });
-      if (func.name === 'readPullRequests') await afterRead?.();
+      if (func.name === 'readPullRequests' && !args[2]) await afterRead?.();
       return [{ documentId, result }];
     } },
     storage: { session: area, local: area },
@@ -54,6 +63,17 @@ async function fixture(t) {
     });
     return {
       page, tab, send,
+      async login(name) {
+        await page.evaluate(login => {
+          let meta = document.querySelector('meta[name="user-login"]');
+          if (!meta) {
+            meta = document.createElement('meta');
+            meta.name = 'user-login';
+            document.head.append(meta);
+          }
+          meta.content = login;
+        }, name);
+      },
       click: action => click({ menuItemId: 'breezer-pr-' + action, pageUrl: tab.url }, { ...tab }),
       async add(number) {
         await page.locator('main').evaluate((main, n) => {
@@ -76,7 +96,7 @@ async function fixture(t) {
     }
     assert.fail('Expected PR update did not arrive');
   }
-  return { data, folder, open, restart, until, onRead(fn) { afterRead = fn; }, scans: () => scans, close: id => removed(id) };
+  return { data, folder, open, restart, until, onRead(fn) { afterRead = fn; }, scans: () => scans, writes: () => writes, close: id => removed(id) };
 }
 
 test('visible changes respect exclusions, completed state and user edits through worker restart', { skip }, async t => {
@@ -220,4 +240,188 @@ test('manual stack order is local to the repository, reversible and limited to v
   assert.deepEqual(order(), ['3', '4', '1', '2']);
   assert.equal(folder().children.at(-1).customTitle, 'My review');
   assert.equal(data['prFolders.stack.org/app'], undefined);
+});
+
+test('two logins keep separate folders, stack orders and exclusions across restarts', { skip }, async t => {
+  const { open, data, restart } = await fixture(t);
+  const a = await open(8, 'org/app/pulls');
+  const b = await open(9, 'org/app/pulls');
+  await a.login('Alice');
+  await b.login('Bob');
+  for (const list of [a, b]) {
+    await list.add(2);
+    await list.add(1);
+  }
+  const folders = () => data['workspace.v1'].spaces[1].pinned;
+  a.page.once('dialog', dialog => dialog.accept('1, 2'));
+  await a.click('stack');
+  await a.click('refresh');
+  const alice = folders()[0];
+  const urls = folder => folder.children.map(e => e.url.split('/').pop());
+  assert.deepEqual(urls(alice), ['1', '2']);
+  renameNode(data['workspace.v1'], alice.id, 'My reviews');
+  renameNode(data['workspace.v1'], alice.children[0].id, 'Keep me');
+  await a.click('exclude');
+  restart();
+  await b.click('refresh');
+  assert.equal(folders().length, 2);
+  const bob = folders().find(f => f.id !== alice.id);
+  assert.deepEqual(urls(bob), ['2', '1']);
+  assert.deepEqual(folders().find(f => f.id === alice.id), alice);
+  await a.login('alice');
+  await a.click('refresh');
+  const reviews = () => folders().find(f => f.id === alice.id);
+  assert.equal(reviews().name, 'My reviews');
+  assert.deepEqual(reviews().children, [alice.children[0]]);
+  await a.click('restore');
+  await a.click('refresh');
+  assert.deepEqual(urls(reviews()), ['2', '1']);
+  assert.deepEqual(folders().find(f => f.id === bob.id), bob);
+  assert.ok(!JSON.stringify(data).includes('private-filter'));
+});
+
+test('offline and failed lists preserve last good results and recover when visible', { skip }, async t => {
+  const { open, folder, until, data } = await fixture(t);
+  const list = await open(8);
+  await list.login('Alice');
+  await list.add(1);
+  await list.click('refresh');
+  const saved = structuredClone(folder());
+  await list.page.context().setOffline(true);
+  await list.add(2);
+  await list.click('refresh');
+  assert.deepEqual(folder(), saved);
+  assert.match(await list.page.getByRole('status').last().innerText(), /offline/i);
+  await list.page.context().setOffline(false);
+  await list.page.locator('main').evaluate(main => main.insertAdjacentHTML('afterbegin',
+    '<div role="alert">There was an error loading pull requests.</div>'));
+  await list.click('unfinished');
+  assert.deepEqual(folder(), saved);
+  await list.page.getByRole('alert').evaluate(el => el.remove());
+  await list.click('live');
+  await until(() => folder().children.length === 2);
+  await list.page.context().setOffline(true);
+  await list.add(3);
+  await list.send({ type: 'pr-list-changed', token: data['prFolders.live'].token });
+  assert.equal(folder().children.length, 2);
+  await list.page.waitForTimeout(350);
+  await list.page.context().setOffline(false);
+  await until(() => folder().children.length === 3);
+});
+
+test('a login change during or after a scan requires a fresh opt-in', { skip }, async t => {
+  const { open, data, folder, onRead, until } = await fixture(t);
+  const list = await open(8);
+  await list.login('Alice');
+  await list.add(1);
+  await list.click('live');
+  await until(() => folder()?.children.length === 1);
+  const saved = structuredClone(data['workspace.v1']);
+  const change = { type: 'pr-list-changed', token: data['prFolders.live'].token };
+  await list.add(2);
+  onRead(() => list.login('Bob'));
+  await list.send(change);
+  assert.deepEqual(data['workspace.v1'], saved);
+  onRead(undefined);
+  await list.send(change);
+  assert.deepEqual(data['workspace.v1'], saved);
+  await list.login('');
+  await list.click('refresh');
+  assert.deepEqual(data['workspace.v1'], saved);
+});
+
+test('return navigates only a current, bound PR tab to the canonical saved URL', { skip }, async t => {
+  const { open, data, folder, restart } = await fixture(t);
+  const list = await open(8);
+  await list.login('Alice');
+  await list.add(42);
+  await list.click('refresh');
+  const entry = folder().children[0];
+  const original = 'https://github.com/org/app/pull/42';
+  await list.page.route(original, route => route.fulfill({ contentType: 'text/html', body: 'Original PR' }));
+  await list.page.evaluate(() => history.pushState({}, '', '/org/app/pull/42/files?private-filter'));
+  list.tab.url = list.page.url();
+  const record = data['workspace.members.v1'].tabs[8] = { s: 'work', e: entry.id, k: 'old', u: list.tab.url };
+  restart();
+  await list.click('return');
+  assert.equal(list.page.url(), list.tab.url);
+  assert.notEqual(list.page.url(), original);
+  record.k = data['workspace.session'];
+  list.tab.pendingUrl = 'https://example.org/';
+  await list.click('return');
+  assert.notEqual(list.page.url(), original);
+  delete list.tab.pendingUrl;
+  renameNode(data['workspace.v1'], entry.id, 'Mine');
+  await list.click('return');
+  assert.equal(list.page.url(), original);
+  assert.equal(await list.page.locator('body').innerText(), 'Original PR');
+});
+
+test('one-shot refresh cannot follow a space change or write a partial scan after going offline', { skip }, async t => {
+  const { open, data, onRead } = await fixture(t);
+  const list = await open(8);
+  await list.login('Alice');
+  await list.add(1);
+  const saved = structuredClone(data['workspace.v1']);
+  onRead(() => { data['workspace.window.2'].activeSpaceId = 'space-default'; });
+  await list.click('refresh');
+  assert.deepEqual(data['workspace.v1'], saved);
+  data['workspace.window.2'].activeSpaceId = 'work';
+  onRead(() => list.page.context().setOffline(true));
+  await list.click('refresh');
+  assert.deepEqual(data['workspace.v1'], saved);
+});
+
+test('signed-in live updates coalesce changes, skip unchanged writes and honour dismissals until refresh', { skip }, async t => {
+  const { open, data, folder, until, writes, scans } = await fixture(t);
+  const list = await open(8);
+  await list.login('Bob');
+  await list.page.locator('main').evaluate(main => main.insertAdjacentHTML('beforeend', `
+    <li><a href="/org/app/pull/2">Top</a><a rel="depends-on" href="/org/app/pull/1">#1</a></li>
+    <li><span hidden aria-label="Merged"></span><a href="/org/app/pull/1">Base</a></li>
+    <li hidden><a href="/org/app/pull/3">Hidden</a></li>
+    <li><span aria-label="Closed pull request"></span><a href="/org/app/pull/4">Closed</a></li>`));
+  await list.click('live-unfinished');
+  await until(() => folder()?.children.length);
+  const order = () => folder().children.map(e => e.url.split('/').pop());
+  assert.deepEqual(order(), ['1', '2']);
+  const change = { type: 'pr-list-changed', token: data['prFolders.live'].token };
+  const before = writes();
+  await list.send(change);
+  assert.equal(writes(), before);
+  const priorScans = scans();
+  removeNode(data['workspace.v1'], folder().children[0].id);
+  await list.page.locator('main').evaluate(main => {
+    for (let i = 0; i < 100; i++) main.className = 'change-' + i;
+    main.querySelector('a[href$="/2"]').setAttribute('aria-label', 'Merged');
+  });
+  await until(() => !folder().children.length);
+  assert.equal(scans() - priorScans, 1);
+  await list.click('unfinished');
+  assert.deepEqual(order(), ['1']);
+  assert.equal(data['prFolders.live'], undefined);
+});
+
+test('clearing an error banner outside main resumes live updates without another list change', { skip }, async t => {
+  const { open, folder, until, scans } = await fixture(t);
+  const list = await open(8);
+  await list.login('Alice');
+  await list.add(1);
+  await list.click('live');
+  await until(() => folder()?.children.length === 1);
+  for (const action of ['remove', 'hide', 'wrapper']) {
+    const before = scans();
+    await list.page.evaluate(() => document.body.insertAdjacentHTML('afterbegin',
+      '<section><div data-testid="error-banner">Please try again</div></section>'));
+    const count = folder().children.length;
+    await list.add(count + 1);
+    await until(() => scans() > before);
+    assert.equal(folder().children.length, count);
+    await list.page.locator('[data-testid="error-banner"]').first().evaluate((element, action) => {
+      if (action === 'remove') element.remove();
+      else if (action === 'wrapper') element.parentElement.hidden = true;
+      else element.hidden = true;
+    }, action);
+    await until(() => folder().children.length === count + 1);
+  }
 });

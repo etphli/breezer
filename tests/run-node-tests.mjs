@@ -29,7 +29,7 @@ const suites = {
     'agent-control-browser.test.mjs', 'command-bar-permissions-browser.test.mjs',
     'filter-lists-native.test.mjs', 'link-actions-browser.test.mjs', 'link-routing-browser.test.mjs',
     'live-pins-browser.test.mjs', 'media-tools-browser.test.mjs', 'meeting-calendar-browser.test.mjs',
-    'mouse-gestures-browser.test.mjs', 'reading-tools-browser.test.mjs', 'shortcut-guide-browser.test.mjs',
+    'mouse-gestures-browser.test.mjs', 'page-capture-browser.test.mjs', 'reading-tools-browser.test.mjs', 'shortcut-guide-browser.test.mjs',
     'site-controls-browser.test.mjs', 'tab-workflow-browser.test.mjs', 'workspace-tools-integration.test.mjs',
   ]),
   onboarding: under('tests/ai', [
@@ -51,7 +51,7 @@ const suites = {
   'new-tab': under('tests/ai', ['newtab-browser.test.mjs', 'command-bar-actions-browser.test.mjs', 'command-bar-sites-browser.test.mjs']),
   'page-layout': under('tests/ai', [
     'experiments-browser.test.mjs', 'newtab-address-browser.test.mjs',
-    'visual-polish-browser.test.mjs', 'page-capture-browser.test.mjs',
+    'visual-polish-browser.test.mjs',
   ]),
   'whats-new': under('tests/ai', ['whats-new-browser.test.mjs']),
   translation: under('tests/ai', ['translation-browser.test.mjs', 'translation-local-browser.test.mjs', 'translation-regressions.test.mjs']),

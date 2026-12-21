@@ -10,7 +10,7 @@ const modes = new Map([
 // bytes enter the page, even on origins without a secure clipboard context.
 export async function selectCapture(mode) {
   if (document.hidden || !document.hasFocus()) return null;
-  const metrics = () => ({ ratio: devicePixelRatio, width: innerWidth, height: innerHeight,
+  const metrics = () => ({ ratio: devicePixelRatio, width: innerWidth, height: innerHeight, outerHeight,
     x: scrollX, y: scrollY, zoom: visualViewport.scale });
   if (mode === 'visible' || mode === 'full') return metrics();
 
@@ -104,12 +104,15 @@ async function capture(api, tab, mode) {
   const view = selection?.result;
   if (!view) return null;
   const target = { tabId, documentIds: [selection.documentId] };
-  async function check() {
+  async function check(attached = false) {
     const current = await api.tabs.get(tabId);
     if (!eligible(current) || current.url !== tab.url || current.windowId !== tab.windowId) throw new Error();
-    const [frame] = await api.scripting.executeScript({ target, args: [view], func: expected =>
+    // Chromium's debugger notice can shrink the viewport while attached.
+    // Keep the original clip, and still reject window resizes and scrolling.
+    const [frame] = await api.scripting.executeScript({ target, args: [view, attached], func: (expected, attached) =>
       document.hasFocus() && !document.hidden && devicePixelRatio === expected.ratio &&
-      innerWidth === expected.width && innerHeight === expected.height &&
+      innerWidth === expected.width && outerHeight === expected.outerHeight &&
+      (innerHeight === expected.height || (attached && innerHeight < expected.height)) &&
       scrollX === expected.x && scrollY === expected.y && visualViewport.scale === expected.zoom });
     if (!frame?.result) throw new Error();
   }
@@ -117,7 +120,7 @@ async function capture(api, tab, mode) {
   const debuggee = { tabId };
   await api.debugger.attach(debuggee, '1.3');
   try {
-    await check();
+    await check(true);
     const { cssContentSize } = await api.debugger.sendCommand(debuggee, 'Page.getLayoutMetrics');
     const rect = view.rect;
     const bounds = mode === 'full' ? cssContentSize : rect ?
@@ -133,9 +136,9 @@ async function capture(api, tab, mode) {
       return { error: 'This capture is too large or narrow. Try a smaller region.' };
     }
     const { data } = await api.debugger.sendCommand(debuggee, 'Page.captureScreenshot', {
-      format: 'png', captureBeyondViewport: mode !== 'visible', clip: { x, y, width, height, scale },
+      format: 'png', captureBeyondViewport: true, clip: { x, y, width, height, scale },
     });
-    await check();
+    await check(true);
     if (!data || data.length > 48 * 1024 * 1024) return { error: 'Image too large. Try a smaller region.' };
     return { data };
   } finally {
@@ -158,7 +161,7 @@ export function registerPageCapture(api) {
   let pending;
   api.runtime.onMessage.addListener((message, sender, reply) => {
     if (message?.type !== menu || !pending || sender.id !== api.runtime.id ||
-        sender.url !== pending.url || sender.tab?.incognito) return;
+        sender.url !== pending.url || sender.frameId !== 0 || !sender.tab || sender.tab.incognito) return;
     const { result, timer } = pending;
     clearTimeout(timer);
     pending = undefined;
@@ -166,7 +169,7 @@ export function registerPageCapture(api) {
   });
   api.contextMenus.onClicked.addListener(async (info, tab) => {
     const mode = [...modes.keys()].find(key => info.menuItemId === menu + '-' + key);
-    if (!mode || busy || !eligible(tab) || (info.pageUrl && info.pageUrl !== tab.url)) return;
+    if (!mode || busy || !eligible(tab) || info.frameId > 0 || info.pageUrl !== tab.url) return;
     busy = true;
     try {
       const result = await capture(api, tab, mode).catch(() =>

@@ -21,15 +21,23 @@ test('reading tools in disposable Chromium with isolated content scripts', { ski
   for (const file of ['reading-tools.js', 'reading-tools-content.js', 'reading-tools-access.html', 'reading-tools-access.js', 'translation-provider.js']) await copyFile(join(extensionRoot, file), join(folder, file));
   const { host_permissions, optional_host_permissions } = JSON.parse(await readFile(join(extensionRoot, 'manifest.json')));
   await writeFile(join(folder, 'manifest.json'), JSON.stringify({
-    name: 'Breezer reading fixture', version: '1.0', manifest_version: 3,
+    name: 'Breezer reading fixture', version: '1.0', manifest_version: 3, incognito: 'not_allowed',
     permissions: ['activeTab', 'scripting', 'storage', 'tabs', 'contextMenus'], action: {}, host_permissions, optional_host_permissions,
     background: { service_worker: 'worker.js', type: 'module' },
   }));
-  // Substitute only the native context-menu gesture.
+  // Substitute the native menu gesture and, for the final reload cases, the
+  // all-sites permission decision. Chromium still limits actual automatic
+  // injection to the production host permissions, all intercepted locally.
   await writeFile(join(folder, 'worker.js'), `
     import { registerReadingTools } from './reading-tools.js';
     chrome.action.onClicked.addListener(() => {});
-    registerReadingTools({ permissions: chrome.permissions, runtime: chrome.runtime, storage: chrome.storage, scripting: chrome.scripting, tabs: chrome.tabs,
+    const permissions = {
+      contains: query => globalThis.darkGrant && query.origins.length === 2
+        ? Promise.resolve(true) : chrome.permissions.contains(query),
+      onAdded: chrome.permissions.onAdded,
+      onRemoved: { addListener(fn) { globalThis.revoke = fn; chrome.permissions.onRemoved.addListener(fn); } },
+    };
+    registerReadingTools({ permissions, runtime: chrome.runtime, storage: chrome.storage, scripting: chrome.scripting, tabs: chrome.tabs,
       contextMenus: { remove: chrome.contextMenus.remove, create: chrome.contextMenus.create,
         onClicked: { addListener(fn) { globalThis.clickMenu = fn; } } } });
   `);
@@ -66,7 +74,8 @@ test('reading tools in disposable Chromium with isolated content scripts', { ski
         el.dispatchEvent(new Event('change'));
       }
       const rect = el.getBoundingClientRect();
-      return { text: el.innerText, size: el.style.fontSize, font: el.style.fontFamily, x: rect.x + 5, y: rect.y + 5 };
+      const style = getComputedStyle(el);
+      return { text: el.innerText, checked: el.checked, size: style.fontSize, font: style.fontFamily, scroll: el.scrollTop, x: rect.x + 5, y: rect.y + 5 };
     } });
     return result;
   }, [tabId, selector, index]);
@@ -91,11 +100,22 @@ test('reading tools in disposable Chromium with isolated content scripts', { ski
   assert.doesNotMatch(article.text, /Navigation|Private|Secret|Promotion/);
   assert.equal((await inspect('select:nth-of-type(2)')).text.split('px').length, 6);
   await captureScreenshot(page, { path: join(evidenceDir(), 'reading-tools.png') });
+  for (const [i, size] of [16, 18, 21, 24, 28].entries()) {
+    await inspect('select:nth-of-type(2)', i);
+    assert.equal((await inspect('article')).size, size + 'px');
+  }
+  for (const [i, font] of [/Georgia/, /system-ui/, /monospace/].entries()) {
+    await inspect('select', i);
+    assert.match((await inspect('article')).font, font);
+  }
   await inspect('select', 1);
   await inspect('select:nth-of-type(2)', 1);
   assert.equal((await inspect('article')).size, '18px');
   assert.match((await inspect('article')).font, /system-ui/);
+  await page.mouse.move(350, 400);
   await page.mouse.wheel(0, 900);
+  for (let i = 0; i < 30 && !(await inspect('dialog')).scroll; i++) await page.waitForTimeout(40);
+  assert.ok((await inspect('dialog')).scroll > 0, 'wheel scrolled the reader');
   await page.keyboard.press('Escape');
   assert.equal(await page.evaluate(() => scrollY === 550 && window.original === document.querySelector('article')), true);
   await page.evaluate(() => {
@@ -228,7 +248,21 @@ test('reading tools in disposable Chromium with isolated content scripts', { ski
   await checkRegistration([]);
   await page.evaluate(() => document.body.classList.add('dark'));
   await checkNight(false);
-  await page.evaluate(() => document.body.classList.remove('dark'));
+  await page.evaluate(() => { document.body.style.background = 'oklch(22% 0.02 255)'; });
+  await checkNight(false);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.evaluate(() => {
+    document.body.style.background = 'transparent';
+    document.documentElement.style.colorScheme = 'light dark';
+  });
+  await checkNight(false);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await checkNight(true);
+  await page.evaluate(() => {
+    document.documentElement.style.colorScheme = '';
+    document.body.style.background = '';
+    document.body.classList.remove('dark');
+  });
   await checkNight(true);
   await click('label:nth-of-type(2) input');
   await checkNight(false);
@@ -256,8 +290,12 @@ test('reading tools in disposable Chromium with isolated content scripts', { ski
   assert.ok(await canvasBrightness() < 80, 'default canvas is darkened');
   await menu('reader');
   assert.equal((await inspect('article')).size, '18px');
+  assert.match((await inspect('article')).font, /system-ui/);
+  // A page can scroll under the modal, for example while loading more stories.
+  await page.evaluate(() => scrollTo(0, 700));
   await click('button');
   await page.waitForSelector('html > div', { state: 'detached' });
+  assert.equal(await page.evaluate(() => scrollY), 0, 'exit restores the original page offset');
 
   // Exercise real automatic injection using a production required origin.
   // Intercept every request locally so the test never visits Wikipedia.
@@ -266,8 +304,10 @@ test('reading tools in disposable Chromium with isolated content scripts', { ski
   await checkNight(false);
   assert.deepEqual(await worker.evaluate(async () => (await chrome.permissions.getAll()).origins.sort()), host_permissions.sort());
   const fixture = 'https://en.wikipedia.org/reading-fixture';
-  await page.route('https://en.wikipedia.org/**', route => route.fulfill({
-    contentType: 'text/html', body: '<aside id="offer" style="height:100px">Promotion</aside>',
+  const other = 'https://commons.wikimedia.org/reading-fixture';
+  await page.route('**/*', route => route.fulfill({
+    contentType: 'text/html', body: `<!doctype html><body style="background:${route.request().url().endsWith('/dark') ? 'oklch(20% 0 0)' : 'white'}">
+      <aside id="offer" style="height:100px">Promotion</aside>`,
   }));
   await page.goto(fixture);
   pendingPrompt = context.waitForEvent('page', { timeout: 4000 });
@@ -284,8 +324,59 @@ test('reading tools in disposable Chromium with isolated content scripts', { ski
   await page.reload();
   await page.waitForSelector('#offer', { state: 'hidden' });
   await checkNight(false); // The site's hide grant cannot authorize automatic darkening.
+  await page.goto(other);
+  await menu('settings');
+  assert.equal(await page.locator('#offer').isVisible(), true);
+  assert.match((await inspect('section')).text, /No hidden elements/);
+  await page.goto(fixture);
+  await page.waitForSelector('#offer', { state: 'hidden' });
   await menu('settings');
   await click('section div button');
   await page.waitForSelector('#offer');
   await checkRegistration([]);
+  await page.reload();
+  await page.waitForSelector('#offer');
+  await checkNight(false);
+
+  await menu('settings');
+  pendingPrompt = context.waitForEvent('page', { timeout: 4000 });
+  await click('section button');
+  const darkApproval = await pendingPrompt;
+  await darkApproval.locator('#allow').waitFor();
+  await darkApproval.evaluate(() => {
+    chrome.permissions.request = async ({ origins }) => origins.join() === 'http://*/*,https://*/*';
+  });
+  await worker.evaluate(() => { globalThis.darkGrant = true; });
+  await darkApproval.click('#allow');
+  await page.bringToFront();
+  await checkRegistration(['http://*/*', 'https://*/*']);
+  await page.reload();
+  await checkNight(true);
+  await menu('settings');
+  await click('label:nth-of-type(2) input');
+  await checkNight(false);
+  await page.reload();
+  await page.waitForSelector('#offer');
+  await checkNight(false);
+  await page.goto(other);
+  await checkNight(true);
+  await page.goto(other + '/dark');
+  await page.reload();
+  await checkNight(false);
+  await page.evaluate(() => { document.body.style.background = 'white'; });
+  await checkNight(true);
+  await page.evaluate(() => { document.body.style.background = '#111'; });
+  await checkNight(false);
+  await page.goto(fixture);
+  await menu('settings');
+  assert.equal((await inspect('label:nth-of-type(2) input')).checked, true);
+  await checkNight(false);
+  await click('label:nth-of-type(2) input');
+  await checkNight(true);
+  await worker.evaluate(() => { globalThis.darkGrant = false; globalThis.revoke(); });
+  await checkRegistration([]);
+  await checkNight(false);
+  await page.reload();
+  await checkNight(false);
+  assert.deepEqual(await worker.evaluate(async () => (await chrome.permissions.getAll()).origins.sort()), host_permissions.sort());
 });

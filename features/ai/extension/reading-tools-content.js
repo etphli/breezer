@@ -1,5 +1,5 @@
 (() => {
-  if (globalThis.breezerReadingLoaded || window !== top || !/^https?:$/.test(location.protocol)) return;
+  if (globalThis.breezerReadingLoaded || chrome.extension.inIncognitoContext || window !== top || !/^https?:$/.test(location.protocol)) return;
   globalThis.breezerReadingLoaded = true;
   const site = location.hostname;
   const hidden = 'breezer-reading-hidden:' + location.protocol + '//' + site;
@@ -10,7 +10,9 @@
   const automaticDark = 'breezer-reading-automatic-dark';
   const allowed = 'breezer-reading-allowed:' + location.protocol + '//' + site;
   const keys = [allowed, hidden, dark, automaticDark, except, type];
-  let invoked = false;
+  let manualDark = false;
+  let manualHiding = false;
+  let refreshAccess;
   const store = chrome.storage.local;
   const prefs = {};
   const hiding = new CSSStyleSheet();
@@ -28,18 +30,29 @@
   function adapt() {
     observer.disconnect();
     system.removeEventListener('change', adapt);
-    if (!prefs[dark] || (!invoked && !prefs[automaticDark]) || prefs[except] || !document.body) {
+    if (!prefs[dark] || (!manualDark && !prefs[automaticDark]) || prefs[except] || !document.body) {
       sheet(night, false);
       return;
     }
     system.addEventListener('change', adapt);
     sheet(night, false);
-    let light = !getComputedStyle(document.documentElement).colorScheme.startsWith('dark');
+    const schemes = getComputedStyle(document.documentElement).colorScheme.split(' ');
+    let light = !schemes.includes('dark') || (schemes.includes('light') && !system.matches);
     for (const node of [document.documentElement, document.body]) {
       observer.observe(node, { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-color-mode'] });
       const color = getComputedStyle(node).backgroundColor;
       const rgb = color.match(/^rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)$/);
-      if (rgb && Number(rgb[4] ?? 1) > 0.5) light = rgb[1] * .213 + rgb[2] * .715 + rgb[3] * .072 > 115;
+      if (rgb) {
+        if (Number(rgb[4] ?? 1) > 0.5) light = rgb[1] * .213 + rgb[2] * .715 + rgb[3] * .072 > 115;
+      } else {
+        // Chromium preserves modern color spaces such as OKLCH in computed
+        // styles. Convert the CSS color alone, without sampling page pixels.
+        const context = new OffscreenCanvas(1, 1).getContext('2d');
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        const [r, g, b, alpha] = context.getImageData(0, 0, 1, 1).data;
+        if (alpha > 127) light = r * .213 + g * .715 + b * .072 > 115;
+      }
     }
     sheet(night, light);
   }
@@ -50,7 +63,7 @@
   `);
   function apply() {
     hiding.replaceSync('');
-    for (const selector of (invoked || prefs[allowed] ? prefs[hidden] || [] : [])) {
+    for (const selector of (manualHiding || prefs[allowed] ? prefs[hidden] || [] : [])) {
       try { hiding.insertRule(selector + ' { display: none !important }'); } catch { /* stale rule */ }
     }
     sheet(hiding, hiding.cssRules.length > 0);
@@ -61,7 +74,12 @@
     if (area !== 'local') return;
     const changed = keys.filter(key => Object.hasOwn(changes, key));
     for (const key of changed) prefs[key] = changes[key].newValue;
+    // Revocation must also stop a rule in documents where tools were
+    // previously invoked. A later manual action can opt back in for this page.
+    if (changes[automaticDark]?.oldValue && !prefs[automaticDark]) manualDark = false;
+    if (changes[allowed]?.oldValue && !prefs[allowed]) manualHiding = false;
     if (changed.some(key => key !== type)) apply();
+    if (changes[automaticDark] || changes[allowed]) void refreshAccess?.();
   });
 
   function node(tag, text, parent) {
@@ -211,8 +229,12 @@
         status.textContent = 'Automatic darkening is off. To revoke access to all sites, change site access in extension settings.';
       }
     }
+    refreshAccess = updateAccess;
     window.addEventListener('focus', updateAccess);
-    dialog.addEventListener('close', () => window.removeEventListener('focus', updateAccess), { once: true });
+    dialog.addEventListener('close', () => {
+      window.removeEventListener('focus', updateAccess);
+      if (refreshAccess === updateAccess) refreshAccess = null;
+    }, { once: true });
     void updateAccess();
     function toggle(label, key) {
       const row = node('label', '', panel);
@@ -222,6 +244,7 @@
       row.append(label);
       input.onchange = async () => {
         try {
+          if (key === dark && input.checked) manualDark = true;
           if (input.checked) await store.set({ [key]: true });
           else await store.remove(key);
           if (key === dark && input.checked) await access('dark');
@@ -316,16 +339,19 @@
     const cancel = event => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); close(); }
     };
+    const position = action === 'breezer-reading-reader'
+      ? { left: scrollX, top: scrollY, behavior: 'instant' } : null;
     const close = () => {
       window.removeEventListener('keydown', cancel, true);
       root.querySelector('dialog')?.close();
       host.remove();
+      if (position && location.href === message.pageUrl) window.scrollTo(position);
       if (dismiss === close) dismiss = null;
     };
     dismiss = close;
     void ready.then(() => {
       if (dismiss !== close) return;
-      invoked = true;
+      manualDark = manualHiding = true;
       apply();
       node('style', `
         :host { color-scheme: light dark; }

@@ -439,7 +439,7 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
     const others = [...fixedRows, ...matching([...folderRows, ...actions, ...saved.filter(entry => webUrl(entry.url)).map(entryRow)], query)];
     const completion = !preventInline && pathCompletion(text, [...tabs, ...saved].map(item => item.url));
     const path = completion && link(completion.url, text + completion.suffix, 'Complete path');
-    if (path) Object.assign(path, { inlineAutocompletion: completion.suffix, isDefault: true });
+    if (path) Object.assign(path, { inlineAutocompletion: completion.suffix, isDefault: true, segment: true });
     const priority = domain ? link(domain, new URL(domain).host, 'Open domain') : path || (first.checked && found.shift());
     const keywordReady = /^[\w-]+$/.test(text) && siteQuery(text + ' ', sites);
     // A bare keyword keeps web search first and offers keyword mode next.
@@ -477,6 +477,20 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
         return true;
       }
 
+      // Backspace on an empty folder query goes back to all results.
+      if (event.key === 'Backspace' && folder && !input.value) {
+        folder = null;
+        redraw(false);
+        return true;
+      }
+      // Tab takes a shown path segment and asks for the next one, as typing would.
+      const { selectionStart: start, selectionEnd: end, value } = input;
+      if (event.key === 'Tab' && selected?.segment && start < end && end === value.length
+          && value.slice(start) === selected.inlineAutocompletion) {
+        input.setSelectionRange(end, end);
+        input.dispatchEvent(new InputEvent('input', { inputType: 'insertText' }));
+        return true;
+      }
       if (!folder && event.key === 'Tab' && /^(?:!?[\w-]+)$/.test(input.value) && siteQuery(input.value + ' ', sites)) {
         input.value += ' ';
         redraw(false);
