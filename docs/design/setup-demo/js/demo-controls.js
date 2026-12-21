@@ -113,7 +113,7 @@ export function mountDemoControls(parent, { finish, transition }) {
     else if (act === 'motion') store.set(s => ({ demo: { ...s.demo, reduceMotion: !s.demo.reduceMotion } }));
     else if (act === 'restart') { setOpen(false, { focus: false }); restartBreezer(); }
     else if (act === 'setup-again') { setOpen(false, { focus: false }); runSetupAgain(); }
-    else if (act === 'skip') { setOpen(false, { focus: false }); finish({ skipped: true }); }
+    else if (act === 'skip') { setOpen(false, { focus: false }); finish(); }
     else if (act === 'reset') {
       if (!resetArmed) { resetArmed = true; target.textContent = 'Click again to reset'; return; }
       setOpen(false, { focus: false });

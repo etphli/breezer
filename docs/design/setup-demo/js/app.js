@@ -1,7 +1,7 @@
 // The shell: which phase is on screen (setup, Breezer, a simulated restart),
 // browser history for every step, and the view transitions that tie them.
 
-import { store, prefersReducedMotion, resolvedScheme, runSetupAgain } from './store.js';
+import { store, prefersReducedMotion, resolvedScheme, runSetupAgain, STEP_IDS } from './store.js';
 import { mountSetup, stepsFor, LABELS } from './setup.js';
 import { createWindow, session } from './browser.js';
 import { mountDemoControls } from './demo-controls.js';
@@ -114,11 +114,10 @@ function go(target, { fromHistory = false } = {}) {
   announce(`${LABELS[to]}, step ${index + 1} of ${steps.length}`);
 }
 
-function finish({ skipped = false } = {}) {
+function finish() {
   const state = store.get();
   const patch = { phase: 'browser' };
   if (!state.ai.choice) patch.ai = { ...state.ai, choice: 'skip' };
-  if (skipped && state.step !== 'ready') patch.furthest = state.furthest;
   history.pushState({ phase: 'browser' }, '', '#/breezer');
   transition(() => store.set(patch, { opened: true }), 'open');
 }
@@ -171,6 +170,8 @@ store.subscribe((state, prev, meta) => {
   }
   if (state.phase !== prev.phase) {
     if (meta.setupAgain) history.pushState(null, '', '#/setup/look');
+    // History moved during the restart; Breezer is what's on screen.
+    if (prev.phase === 'restarting' && location.hash !== '#/breezer') history.replaceState(null, '', '#/breezer');
     const nav = state.phase === 'setup' ? 'close'
       : state.phase === 'restarting' ? 'power-off'
       : prev.phase === 'restarting' ? 'power-on' : 'none';
@@ -205,6 +206,13 @@ addEventListener('popstate', () => {
     return;
   }
   const steps = stepsFor(state);
+  // An entry for a step that no longer applies (Side after choosing top tabs)
+  // is skipped in the direction the person was moving.
+  if (state.phase === 'setup' && !steps.includes(target.step)) {
+    history.replaceState(null, '', `#/setup/${state.step}`);
+    history.go(STEP_IDS.indexOf(target.step) < STEP_IDS.indexOf(state.step) ? -1 : 1);
+    return;
+  }
   const step = steps.includes(target.step) ? target.step : steps[Math.max(0, steps.indexOf(state.step))];
   if (state.phase === 'browser') {
     transition(() => store.set({ phase: 'setup', step }), 'close');

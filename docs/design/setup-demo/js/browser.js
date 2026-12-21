@@ -125,8 +125,9 @@ export function createWindow(container, { interactive = true } = {}) {
   function derive(state) {
     const s = session();
     const aiOn = interactive ? state.ai.status === 'installed' : state.ai.choice === 'install';
-    const imported = interactive ? state.imported
-      : (state.importFrom && state.importFrom !== 'none' ? { from: state.importFrom } : null);
+    // Only imported bookmarks add a folder; history alone adds nothing visible.
+    const imported = interactive ? (state.imported?.bookmarksOn ? state.imported : null)
+      : (state.importFrom && state.importFrom !== 'none' && state.importItems.bookmarks ? { from: state.importFrom } : null);
     const sidebar = state.tabs === 'sidebar';
     const space = s.spaces[s.space] ?? s.spaces.personal;
     let activeId = space.active;
@@ -329,7 +330,7 @@ export function createWindow(container, { interactive = true } = {}) {
     }
     if (settingsView || el.dataset.kind === 'settings') force = true;
     dropSettings();
-    const key = `${d.activeId}|${d.info.kind}|${state.look}|${d.aiOn}|${state.experiments.organato}|${state.experiments.clock}`;
+    const key = `${d.activeId}|${d.info.kind}|${d.info.q ?? ''}|${state.look}|${d.aiOn}|${state.experiments.organato}|${state.experiments.clock}`;
     if (!force && el.dataset.renderKey === key) return;
     el.dataset.renderKey = key;
     el.dataset.kind = d.info.kind;
@@ -403,6 +404,7 @@ export function createWindow(container, { interactive = true } = {}) {
     floatReturn = opener?.dataset?.key ?? 'newtab';
     floatOpen = true;
     clearTimeout(floatClosing);
+    delete region('float').dataset.closing;
     region('float').innerHTML = '';
     pendingFocus = '.float-input';
     store.set({}, { float: true });
@@ -424,7 +426,8 @@ export function createWindow(container, { interactive = true } = {}) {
   function pickFloat(type, id) {
     floatOpen = false;
     region('float').innerHTML = '';
-    if (type === 'tab' || type === 'fav') { pendingFocus = '[aria-current="page"]'; activate(id); }
+    pendingFocus = '[aria-current="page"]';
+    if (type === 'tab' || type === 'fav') activate(id);
     else openTab({ kind: 'search', q: id });
   }
 
@@ -536,6 +539,7 @@ export function createWindow(container, { interactive = true } = {}) {
 
   function openTab(extra, { focusSearch = false } = {}) {
     editingAddress = false;
+    if (focusSearch) pendingFocus = '.nt-input';
     setSession((s) => {
       const id = `x-${++s.seq}`;
       s.extra[id] = extra;
@@ -543,10 +547,10 @@ export function createWindow(container, { interactive = true } = {}) {
       s.spaces[s.space].active = id;
       return s;
     }, { morph: true });
-    if (focusSearch) pendingFocus = '.nt-input';
   }
 
   function closeTab(id) {
+    pendingFocus = '[aria-current="page"]';
     setSession((s) => {
       const space = s.spaces[s.space];
       const order = [...space.folders.flatMap(f => f.tabs), ...space.tabs];
@@ -566,7 +570,6 @@ export function createWindow(container, { interactive = true } = {}) {
       }
       return s;
     }, { morph: true });
-    pendingFocus = '[aria-current="page"]';
   }
 
   function openSettings() {
@@ -658,7 +661,7 @@ export function createWindow(container, { interactive = true } = {}) {
     // The imported folder's bookmarks open like tabs, without being closable.
     root.addEventListener('submit', (event) => event.preventDefault());
     // Choosing a suggestion keeps focus in the bar until the pick lands.
-    root.addEventListener('mousedown', (event) => { if (event.target.closest('.float-opt')) event.preventDefault(); });
+    root.addEventListener('mousedown', (event) => { if (event.target.closest('.float-opt, .bz-float-scrim')) event.preventDefault(); });
     root.addEventListener('input', (event) => {
       if (event.target.matches('.float-input')) { floatPick = 0; refreshFloatList(); }
     });

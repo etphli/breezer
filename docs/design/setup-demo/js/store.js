@@ -70,6 +70,7 @@ function createStore(initial) {
     },
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     reset() {
+      clearInterval(installTimer);
       try { localStorage.removeItem(KEY); } catch { /* ignore */ }
       const prev = state;
       state = defaults();

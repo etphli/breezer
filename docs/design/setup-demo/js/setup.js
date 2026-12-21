@@ -287,7 +287,7 @@ export function mountSetup(container, { go, finish, transition }) {
     const act = target.dataset.act;
     if (act === 'back') go(-1);
     else if (act === 'next') next();
-    else if (act === 'skip') finish({ skipped: true });
+    else if (act === 'skip') finish();
     else if (act === 'float') {
       transition(() => store.set(s => ({ prefs: { ...s.prefs, floatingBar: !s.prefs.floatingBar } })), 'morph', { origin: target });
     }
@@ -335,7 +335,7 @@ export function mountSetup(container, { go, finish, transition }) {
     }
     if (state.step === 'import' && !importDone(state)) { runImport(); return; }
     if (state.step === 'ai' && !state.ai.choice) return;
-    if (state.step === 'ready') { finish({ skipped: false }); return; }
+    if (state.step === 'ready') { finish(); return; }
     go(+1);
   }
 
@@ -538,6 +538,7 @@ export function mountSetup(container, { go, finish, transition }) {
     focusStep,
     previewRect: () => preview.root.getBoundingClientRect(),
     destroy() {
+      importToken++;
       unsubscribe();
       observer.disconnect();
       removeEventListener('resize', fitPreview);
