@@ -37,6 +37,7 @@ export const FEATURE_MOUNTS = Object.freeze([
 
 const $ = (id) => document.getElementById(id);
 const FIELD_LABELS = {
+  floatingBar: 'floating bar for New Tab',
   layout: 'tab layout', sidebarMode: 'sidebar behavior', theme: 'theme',
   colorMode: 'appearance', showBookmarks: 'bookmarks bar', bookmarkBarMode: 'bookmarks bar', sidebarWidth: 'sidebar width',
   sidebarFontSize: 'sidebar font size', centeredAddressBar: 'centered address bar',
@@ -45,6 +46,7 @@ const FIELD_LABELS = {
   alwaysShowTopBar: 'top bar visibility',
 };
 const FIELD_ERRORS = {
+  floatingBar: 'tabs-error',
   layout: 'layout-error', sidebarMode: 'layout-error', sidebarWidth: 'layout-error',
   showBookmarks: 'layout-error', bookmarkBarMode: 'layout-error', theme: 'theme-error', colorMode: 'theme-error',
   sidebarFontSize: 'typography-error', centeredAddressBar: 'address-error',

@@ -654,3 +654,23 @@ test('a saved panel read before Settings changes is not painted after them', asy
   assert.deepEqual(updates.filter(update => update.organato?.todos?.some(item => item.id === 'old')), []);
   assert.equal(result.organato.connected, false);
 });
+
+test('floating New Tab skips the startup dashboard and top sites', async () => {
+  const fake = fakeChrome();
+  fake.api.runtime.id = 'test';
+  fake.api.runtime.getURL = path => `chrome-extension://test/${path}`;
+  fake.api.runtime.onStartup = event();
+  fake.api.breezerPrivate = { getAppearance: async () => ({ floatingBar: true }) };
+  let sites = 0;
+  fake.api.topSites = { get: async () => { sites++; return []; } };
+  const session = addSession(fake);
+  installBackground(fake.api);
+  fake.api.runtime.onStartup.emit();
+  for (let i = 0; i < 5; i++) await tick();
+  fake.api.breezerPrivate.getAppearance = async () => { throw new Error('Preference unavailable'); };
+  fake.api.runtime.onStartup.emit();
+  for (let i = 0; i < 5; i++) await tick();
+  assert.equal(sites, 0);
+  assert.deepEqual(fake.native.sent, []);
+  assert.equal(session[BACKGROUND_VIEW_KEY], undefined);
+});

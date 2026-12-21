@@ -29,6 +29,7 @@
 #include "chrome/browser/ui/helium/breezer_workspace_prefs.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+#include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "components/prefs/pref_service.h"
 #include "components/omnibox/browser/autocomplete_classifier.h"
@@ -310,7 +311,8 @@ OmniboxSession* GetSession(ExtensionFunction& function,
                            BrowserWindowInterface* browser) {
   content::RenderFrameHost* const frame = function.render_frame_host();
   if (!frame || !frame->IsInPrimaryMainFrame() ||
-      (source.GetPath() != kNewTabPath && !IsSidebarFrame(browser, frame))) {
+      (source.GetPath() != kNewTabPath && !IsSidebarFrame(browser, frame) &&
+       !BreezerPrivateFunction::IsFloatingBar(browser, frame))) {
     return nullptr;
   }
   return OmniboxSession::GetOrCreateForCurrentDocument(frame);
@@ -380,7 +382,8 @@ BreezerPrivateOpenOmniboxFunction::RunFunction() {
   const bool sidebar = IsSidebarFrame(browser, render_frame_host());
   content::WebContents* const contents =
       browser->GetTabStripModel()->GetActiveWebContents();
-  if (!contents || (!sidebar && contents != GetSenderWebContents())) {
+  const bool floating = IsFloatingBar(browser, render_frame_host());
+  if (!floating && (!contents || (!sidebar && contents != GetSenderWebContents()))) {
     return RespondNow(Error("The calling tab is unavailable."));
   }
   if (args().size() != 1 || !args()[0].is_dict()) {
@@ -391,12 +394,15 @@ BreezerPrivateOpenOmniboxFunction::RunFunction() {
   const std::optional<int> revision = request.FindInt("revision");
   const std::optional<int> index = request.FindInt("index");
   const std::optional<int> tab_id = request.FindInt("tabId");
+  const std::optional<int> tab_index = request.FindInt("tabIndex");
   if (!text || text->empty() || revision.has_value() != index.has_value() ||
-      sidebar != tab_id.has_value() ||
-      request.size() != 1u + (index ? 2u : 0u) + (sidebar ? 1u : 0u)) {
+      (sidebar && !tab_id) || (tab_id && !sidebar && !floating) ||
+      (tab_index && (!floating || *tab_index < 0)) ||
+      request.size() != 1u + (index ? 2u : 0u) + (tab_id ? 1u : 0u) +
+                            (tab_index ? 1u : 0u)) {
     return RespondNow(Error("Invalid address."));
   }
-  if (sidebar && *tab_id != ExtensionTabUtil::GetTabId(contents)) {
+  if (tab_id && (!contents || *tab_id != ExtensionTabUtil::GetTabId(contents))) {
     return RespondNow(Error("The selected tab changed. Try again."));
   }
   const std::optional<Selection> selection =
@@ -405,15 +411,24 @@ BreezerPrivateOpenOmniboxFunction::RunFunction() {
     return RespondNow(Error("That address is no longer available."));
   }
 
-  // The same navigation the address bar starts for this match, pinned to the
-  // calling tab.
+  // Only a confirmed match in the window-owned popup creates a tab.
   const AutocompleteMatch& match = selection->match;
   NavigateParams params(
       browser, match.destination_url,
       ui::PageTransitionFromInt(match.transition |
                                 ui::PAGE_TRANSITION_FROM_ADDRESS_BAR));
   params.source_contents = contents;
-  params.disposition = WindowOpenDisposition::CURRENT_TAB;
+  params.disposition = floating ? WindowOpenDisposition::NEW_FOREGROUND_TAB
+                                : WindowOpenDisposition::CURRENT_TAB;
+  if (tab_index && *tab_index <= browser->GetTabStripModel()->count()) {
+    params.tabstrip_index = *tab_index;
+  }
+  // Only "Below current" supplies an opener in the floating bar.
+  if (floating && tab_id) {
+    auto* strip = browser->GetTabStripModel();
+    params.group = strip->GetTabGroupForTab(strip->active_index());
+    params.tabstrip_add_types |= AddTabTypes::ADD_INHERIT_OPENER;
+  }
   params.is_using_https_as_default_scheme = selection->typed_without_scheme;
   params.url_typed_with_http_scheme = selection->typed_with_http_scheme;
   for (const auto& header : match.extra_headers) {

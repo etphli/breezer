@@ -25,8 +25,10 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/browser/ui/helium/breezer_workspace_prefs.h"
+#include "chrome/browser/ui/views/extensions/extension_popup.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
+#include "components/prefs/pref_service.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "extensions/browser/extension_host.h"
@@ -42,6 +44,53 @@
 #include "ui/views/layout/fill_layout.h"
 #include "ui/views/view_utils.h"
 #include "url/gurl.h"
+
+// Shared by native New Tab controls and the bundled sidebar. The popup host
+// belongs to the window, never to its active tab or the sidebar document.
+bool chrome::MaybeShowFloatingBar(BrowserWindowInterface* browser) {
+  if (!browser || browser->IsDeleteScheduled() ||
+      browser->GetType() != BrowserWindowInterface::TYPE_NORMAL) {
+    return false;
+  }
+  Profile* profile = browser->GetProfile();
+  if (profile->IsOffTheRecord() ||
+      !profile->GetPrefs()->GetBoolean(breezer_workspace::prefs::kFloatingBar)) {
+    return false;
+  }
+  auto* view = BrowserView::GetBrowserViewForBrowser(browser);
+  auto* anchor = view ? view->contents_container() : nullptr;
+  auto* registry = extensions::ExtensionRegistry::Get(profile);
+  const auto* extension = registry ? registry->enabled_extensions().GetByID(
+                                         breezer_workspace::kExtensionId)
+                                   : nullptr;
+  if (!anchor || !anchor->GetWidget() || !extension) {
+    return false;
+  }
+
+  const GURL url = extension->ResolveExtensionURL(base::StrCat(
+      {"floating-bar.html?w=",
+       base::NumberToString(extensions::ExtensionTabUtil::GetWindowId(browser))}));
+  // The host is registered before first paint, including during key repeat.
+  auto* hosts = extensions::ExtensionHostRegistry::Get(profile);
+  if (!hosts) {
+    return false;
+  }
+  for (auto* host : hosts->GetHostsForExtension(extension->id())) {
+    if (host->initial_url() == url) {
+      host->host_contents()->Focus();
+      return true;
+    }
+  }
+  auto host = extensions::ExtensionViewHostFactory::CreatePopupHost(
+      *extension, url, browser);
+  if (!host) {
+    return false;
+  }
+  ExtensionPopup::ShowPopup(browser, std::move(host), views::BubbleAnchor(anchor),
+                            views::BubbleBorder::NONE, PopupShowAction::kShow,
+                            base::DoNothing());
+  return true;
+}
 
 BreezerWorkspaceView::BreezerWorkspaceView(
     BrowserWindowInterface& browser,

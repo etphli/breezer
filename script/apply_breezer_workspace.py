@@ -579,8 +579,102 @@ def _tab_api_replacements():
     ]
 
 
-def _numbered_tab_replacements():
+def _floating_bar_replacements():
+    # NewTab() returns a reference to a newly-created WebContents. Keep that
+    # contract for startup, groups and programmatic callers. Intercept UI only.
+    declaration = "content::WebContents& NewTab(BrowserWindowInterface* browser,\n"
+    button = "  chrome::NewTab(browser_, NewTabTypes::kNewTabButton);\n"
+    action = "                chrome::NewTab(bwi, NewTabTypes::kNewTabCommand);\n"
+    anchor = "gfx::Size ExtensionPopup::GetMaxBounds() {\n"
+    return {
+        "chrome/browser/ui/browser_commands.h": [(
+            declaration,
+            "bool MaybeShowFloatingBar(BrowserWindowInterface* browser);\n" + declaration,
+        )],
+        "chrome/browser/ui/browser_commands.cc": [(
+            declaration,
+            "#if !BUILDFLAG(ENABLE_EXTENSIONS)\n"
+            "bool MaybeShowFloatingBar(BrowserWindowInterface*) { return false; }\n"
+            "#endif\n\n" + declaration,
+        )],
+        "chrome/browser/ui/browser_actions.cc": [(
+            action,
+            "                if (!chrome::MaybeShowFloatingBar(bwi)) {\n  " + action +
+            "                }\n",
+        )],
+        sidebar_frame.TOOLBAR: [(
+            button,
+            "  if (!chrome::MaybeShowFloatingBar(browser_)) {\n  " + button + "  }\n",
+        )],
+        "chrome/browser/ui/views/tabs/tab_strip.cc": [(
+            "  new_tab_button_pressed_start_time_ = base::TimeTicks::Now();\n",
+            "  if ((!event.IsMouseEvent() || !event.AsMouseEvent()->IsOnlyMiddleMouseButton()) &&\n"
+            "      chrome::MaybeShowFloatingBar(GetBrowserWindowInterface())) {\n"
+            "    return;\n"
+            "  }\n"
+            "  new_tab_button_pressed_start_time_ = base::TimeTicks::Now();\n",
+        )],
+        sidebar_frame.BROWSER_VIEW: [(
+            "  if (command_id == IDC_NEW_TAB &&\n",
+            "  if (command_id == IDC_NEW_TAB && !browser_->GetTabStripModel()->empty() &&\n",
+        )],
+        "chrome/browser/ui/views/extensions/extension_popup.h": [(
+            "  gfx::Size GetMaxBounds() override;\n",
+            "  gfx::Size GetMaxBounds() override;\n"
+            "  gfx::Rect GetAnchorRect() const override;\n",
+        )],
+        "chrome/browser/ui/views/extensions/extension_popup.cc": [(
+            "  set_use_round_corners(false);\n",
+            """  const bool floating_bar = arrow == views::BubbleBorder::NONE;
+  set_use_round_corners(floating_bar);
+  if (floating_bar) {
+    // The popup widget already uses a translucent native window. Let the
+    // document paint the tint, leaving both backing surfaces transparent.
+    set_corner_radius(18);
+    SetBackgroundColor(SK_ColorTRANSPARENT);
+    host_->host_contents()->SetPageBaseBackgroundColor(SK_ColorTRANSPARENT);
+  }
+""",
+        ), (
+            anchor,
+            """// Breezer's arrowless address popup is anchored inside the content area.
+gfx::Rect ExtensionPopup::GetAnchorRect() const {
+  gfx::Rect bounds = BubbleDialogDelegateView::GetAnchorRect();
+  if (arrow() == views::BubbleBorder::NONE) {
+    bounds.set_height(bounds.height() / 5);
+  }
+  return bounds;
+}
+
+""" + anchor + """  if (arrow() == views::BubbleBorder::NONE) {
+    // The standard screen-space calculation only accepts corner arrows.
+    gfx::Rect bounds = BubbleDialogDelegateView::GetAnchorRect();
+    bounds.Inset(12);
+    gfx::Size limit(bounds.width(), bounds.height() * 4 / 5);
+    limit.SetToMin(kMaxSize);
+    limit.SetToMax(kMinSize);
+    return limit;
+  }
+""",
+        )],
+    }
+
+
+def _command_controller_replacements():
     return [
+        (
+            '  if (browser_->tab_strip_model()->active_index() == TabStripModel::kNoTab) {\n',
+            '  if (browser_->tab_strip_model()->active_index() == TabStripModel::kNoTab) {\n'
+            '    if (id == IDC_NEW_TAB) {\n'
+            '      MaybeShowFloatingBar(browser_);\n'
+            '    }\n',
+        ),
+        (
+            '      NewTab(browser_, NewTabTypes::kNewTabCommand);\n',
+            '      if (!MaybeShowFloatingBar(browser_)) {\n'
+            '        NewTab(browser_, NewTabTypes::kNewTabCommand);\n'
+            '      }\n',
+        ),
         (
             '#include "chrome/browser/ui/views/frame/browser_view.h"\n',
             '#include "chrome/browser/ui/views/frame/browser_view.h"\n'
@@ -961,6 +1055,12 @@ def replacements():
                 "  registry->RegisterBooleanPref(\n"
                 "      breezer_workspace::prefs::kNewTabComposer, false);\n",
             ),
+            (
+                "      breezer_workspace::prefs::kNewTabComposer, false);\n",
+                "      breezer_workspace::prefs::kNewTabComposer, false);\n"
+                "  registry->RegisterBooleanPref(\n"
+                "      breezer_workspace::prefs::kFloatingBar, false);\n",
+            ),
         ],
         "chrome/browser/ui/BUILD.gn": [
             (
@@ -1034,10 +1134,11 @@ def replacements():
             ),
         ],
         "chrome/browser/extensions/api/tabs/tabs_api.cc": _tab_api_replacements(),
-        "chrome/browser/ui/browser_command_controller.cc": _numbered_tab_replacements(),
+        "chrome/browser/ui/browser_command_controller.cc": _command_controller_replacements(),
         AVATAR_STATE: _avatar_replacements(),
         HIDDEN_SCROLLBAR: hidden_scrollbar_replacements(),
         HIDDEN_SCROLLBAR_HEADER: hidden_scrollbar_replacements(HIDDEN_SCROLLBAR_HEADER),
+        **_floating_bar_replacements(),
         **_settings_address_replacements(),
         **_split_divider_replacements(),
         **_peek_replacements(),

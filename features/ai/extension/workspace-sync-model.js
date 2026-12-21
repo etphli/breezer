@@ -29,6 +29,10 @@ export function wellFormedSyncModel(model) {
 
 export function emptySyncModel() { return { version: SYNC_MODEL_VERSION, records: {} }; }
 
+// showBookmarks aliases bookmarkBarMode. The floating bar is device-local
+// because older clients reject the entire model on any unknown field.
+const localAppearance = new Set(['showBookmarks', 'floatingBar']);
+
 // Only these fields can cross the native workspace boundary. In particular this
 // never traverses workspace.members.v1, tab IDs, window IDs, AI state or secrets.
 export function projectWorkspace(rawStore, rawAppearance) {
@@ -55,8 +59,7 @@ export function projectWorkspace(rawStore, rawAppearance) {
   entities.preferences = { newTabPosition: store.prefs.newTabPosition, closeButton: store.prefs.closeButton };
   if (rawAppearance) {
     for (const [key, value] of Object.entries(normalizeAppearance(rawAppearance))) {
-      // showBookmarks is a compatibility alias of bookmarkBarMode.
-      if (key !== 'showBookmarks') entities[`appearance/${key}`] = { appearance: value };
+      if (!localAppearance.has(key)) entities[`appearance/${key}`] = { appearance: value };
     }
   }
   return entities;
@@ -65,7 +68,7 @@ export function projectWorkspace(rawStore, rawAppearance) {
 function validField(key, field, value) {
   if (!fields.has(field)) return false;
   if (key.startsWith('appearance/')) {
-    if (field !== 'appearance' || key === 'appearance/showBookmarks') return false;
+    if (field !== 'appearance' || localAppearance.has(key.slice(11))) return false;
     try { validateAppearancePatch({ [key.slice(11)]: value }); return true; } catch { return false; }
   }
   if (key === 'preferences') return field === 'newTabPosition' ? ['top', 'bottom'].includes(value) : field === 'closeButton' && ['always', 'hover'].includes(value);

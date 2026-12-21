@@ -93,6 +93,7 @@ function createDashboardCache({ now = Date.now, maximumBytes = 1024 * 1024 } = {
 
 return createDashboardCache;
 })();
+import { readAppearance } from './panel-theme.js';
 import { modelProviders } from './model-catalog.js';
 import { prepareResearch, researchSelection } from './research-policy.js';
 import { publicSearchQuery, SEARCH_KEY, searchPublicWeb, sourceExcerpt, validGeneratedImage, validSearchKey } from './assistant-search.js';
@@ -597,7 +598,15 @@ export function installBackground(api) {
   const warmDateFormatting = () => {
     try { new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(Date.now()); } catch { /* New Tab formats it itself. */ }
   };
-  api.runtime.onStartup?.addListener(() => { void warmNewTabView(); warmDateFormatting(); });
+  api.runtime.onStartup?.addListener(async () => {
+    // A failed preference read can wait for an actual dashboard request.
+    if (api.breezerPrivate?.getAppearance) {
+      const appearance = await readAppearance(api);
+      if (!appearance || appearance.floatingBar) return;
+    }
+    void warmNewTabView();
+    warmDateFormatting();
+  });
   if (!HAS_NATIVE_HELPER) {
     installCommands(api);
     return;

@@ -128,6 +128,23 @@ def check_overlay(tree, originals):
     host = added[
         "chrome/browser/ui/views/frame/breezer_workspace_view.cc"
     ].read_text()
+    controller = (tree / "chrome/browser/ui/browser_command_controller.cc").read_text()
+    require("case IDC_NEW_TAB: {\n      if (!MaybeShowFloatingBar(browser_))" in controller and
+            "if (id == IDC_NEW_TAB) {\n      MaybeShowFloatingBar(browser_);" in controller,
+            "Both normal and empty windows must route the New Tab shortcut")
+    for path in ("chrome/browser/ui/browser_actions.cc", workspace.sidebar_frame.TOOLBAR,
+                 "chrome/browser/ui/views/tabs/tab_strip.cc"):
+        require("chrome::MaybeShowFloatingBar(" in (tree / path).read_text(),
+                f"New Tab bypassed the floating preference in {path}")
+    popup = (tree / "chrome/browser/ui/views/extensions/extension_popup.cc").read_text()
+    require("SetPageBaseBackgroundColor(SK_ColorTRANSPARENT)" in popup and
+            "SetBackgroundColor(SK_ColorTRANSPARENT)" in popup,
+            "Both native backing surfaces must allow the bar's tint through")
+    floating = host.split("bool chrome::MaybeShowFloatingBar(", 1)[1].split("\n}", 1)[0]
+    require(floating.index("IsOffTheRecord()") < floating.index("kFloatingBar") <
+            floating.index("CreatePopupHost") and "ExtensionPopup::ShowPopup" in floating and
+            "NewTab(" not in floating and "newtab.html" not in floating,
+            "The floating bar must open a regular-profile popup without a home page")
     region = workspace._region_replacements()
     feature = next(
         after
@@ -460,6 +477,10 @@ def check_omnibox(added, idl):
             'url.ref().starts_with("/sidebar?w=")' in source,
             "Suggestions must be limited to the New Tab or the window-owned sidebar")
     opened = source.split("BreezerPrivateOpenOmniboxFunction::RunFunction()", 1)[1]
+    require("BreezerPrivateFunction::IsFloatingBar(browser, frame)" in session and
+            "floating ? WindowOpenDisposition::NEW_FOREGROUND_TAB" in opened and
+            "WindowOpenDisposition::CURRENT_TAB" in opened,
+            "Only the verified popup should navigate a new foreground tab")
     require("params.source_contents = contents;" in opened and
             "contents != GetSenderWebContents()" in opened and
             "*tab_id != ExtensionTabUtil::GetTabId(contents)" in opened and

@@ -398,7 +398,15 @@ async function createTab({ url, spaceId = state.activeSpaceId, entryId = '', pin
   }
 }
 
-function newTab() {
+async function newTab() {
+  if (api.breezerPrivate?.showFloatingBar) {
+    try {
+      if (await callBridge('showFloatingBar', -1)) return;
+    } catch (error) {
+      showToast(errorText(error));
+      return;
+    }
+  }
   return placement.newTab();
 }
 
@@ -3204,9 +3212,14 @@ function bindSidebar() {
     if (changes[APPEARANCE_REV_KEY]) void refreshAppearance();
   });
   // Space commands are forwarded by the background worker.
-  api.runtime.onMessage.addListener((message) => {
+  api.runtime.onMessage.addListener((message, sender, respond) => {
     if (message?.type === 'breezer.theme.refresh') { void refreshAppearance(); return; }
     if (message?.windowId !== state.windowId) return;
+    if (message.type === 'breezer.workspace.new-tab-placement') {
+      const { index, source } = placement.planNewTab();
+      respond({ tabIndex: index, tabId: source?.id });
+      return;
+    }
     if (message.type === 'breezer.workspace.switch-tabs') {
       void switchTabs(message.reverse ? -1 : 1, true);
       return;

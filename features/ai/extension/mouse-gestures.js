@@ -61,7 +61,9 @@ export function registerMouseGestures(api) {
         case 'back': return api.tabs.goBack(tab.id);
         case 'forward': return api.tabs.goForward(tab.id);
         case 'reload': return api.tabs.reload(tab.id);
-        case 'newTab': return api.tabs.create({ windowId: tab.windowId, openerTabId: tab.id });
+        case 'newTab':
+          if (await api.breezerPrivate?.showFloatingBar?.(tab.id)) return;
+          return api.tabs.create({ windowId: tab.windowId, openerTabId: tab.id });
         case 'duplicate': return api.tabs.duplicate(tab.id);
       }
     }).catch(() => {}); // No history entry, or the tab closed.

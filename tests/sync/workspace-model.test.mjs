@@ -18,6 +18,16 @@ const edit = (model, store, client, fn) => {
   return recordWorkspaceChanges(model, projectWorkspace(store), projectWorkspace(changed), client);
 };
 
+test('floating bar stays local so older clients can validate the entire workspace', () => {
+  const store = defaultStore();
+  const before = projectWorkspace(store, {});
+  assert.ok(!('appearance/floatingBar' in before));
+  assert.deepEqual(projectWorkspace(store, { floatingBar: true }), before);
+  const model = recordWorkspaceChanges(emptySyncModel(), {}, before, 'client_alpha');
+  model.records['appearance/floatingBar'] = { appearance: [1, 'client_alpha', true] };
+  assert.throws(() => validateSyncModel(model), /Invalid workspace sync field/);
+});
+
 test('persistent identity preserves duplicate URLs; local IDs and folder expansion never sync', () => {
   const { store, model, folder } = initial();
   store.tabs = { 12: 'secret' }; store.members = { 123: { windowId: 2 } };
