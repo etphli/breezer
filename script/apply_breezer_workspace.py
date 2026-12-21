@@ -521,6 +521,64 @@ def _bookmark_bar_replacements():
     )]
 
 
+def _tab_api_replacements():
+    """Guard background reloads and explicit discards by bundled extensions."""
+    reload_call = '  web_contents->GetController().Reload('
+    reload_guard = """  // Blocker startup can request a recovery reload of the old document
+  // while the next navigation is awaiting response headers. Reload would
+  // cancel that navigation. Keep explicit user and cache-bypass reloads.
+  if (extension() && extension()->id() == "blockjmkbacgjkknlgpkjjiijinjdanf" &&
+      params->tab_id && !bypass_cache && !user_gesture() &&
+      web_contents->HasUncommittedNavigationInPrimaryMainFrame()) {
+    return RespondNow(NoArguments());
+  }
+"""
+    include = '#include "chrome/browser/resource_coordinator/tab_lifecycle_unit_external.h"'
+    discard = '    contents = tab_list->DiscardTab(tab_list->GetTab(tab_index)->GetHandle());'
+    guard = """#if BUILDFLAG(ENABLE_EXTENSIONS)
+    // The tabs API doesn't expose dirty documents or silent calls to the
+    // sidebar. Check on the UI sequence immediately before replacing the tab.
+    if (extension() && extension()->id() == "@COMPONENT@") {
+      using LiveState = performance_manager::PageLiveStateDecorator;
+      auto* target = tab_list->GetTab(tab_index);
+      auto* lifecycle =
+          resource_coordinator::TabLifecycleUnitExternal::FromWebContents(
+              contents);
+      if (!performance_manager::PerformanceManager::IsAvailable() ||
+          !lifecycle || !lifecycle->IsAutoDiscardable() ||
+          target->IsActivated() || target->IsSplit() ||
+          contents->GetVisibility() != content::Visibility::HIDDEN ||
+          contents->GetController().GetPendingEntry() || contents->IsLoading() ||
+          contents->IsCurrentlyAudible() || contents->IsBeingCaptured() ||
+          !contents->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
+        return RespondNow(Error("Protected tab cannot be discarded."));
+      }
+      const auto page = performance_manager::PerformanceManager::
+          GetPrimaryPageNodeForWebContents(contents);
+      if (!page || page->HadUserEdits() || page->UsesWebRTC() ||
+          LiveState::IsCapturingAudio(contents) ||
+          LiveState::IsCapturingVideo(contents) ||
+          LiveState::IsCapturingWindow(contents) ||
+          LiveState::IsCapturingDisplay(contents) ||
+          LiveState::IsBeingMirrored(contents) ||
+          page->HasPictureInPicture() || page->IsHoldingWebLock() ||
+          page->IsHoldingBlockingIndexedDBLock()) {
+        return RespondNow(Error("Protected tab cannot be discarded."));
+      }
+    }
+#endif
+""".replace("@COMPONENT@", COMPONENT_ID)
+    return [
+        (include, include + """
+#include "components/performance_manager/public/decorators/page_live_state_decorator.h"
+#include "components/performance_manager/public/graph/page_node.h"
+#include "components/performance_manager/public/performance_manager.h"
+""".rstrip()),
+        (reload_call, reload_guard + reload_call),
+        (discard, guard + discard),
+    ]
+
+
 def _numbered_tab_replacements():
     return [
         (
@@ -975,6 +1033,7 @@ def replacements():
                 ');\n',
             ),
         ],
+        "chrome/browser/extensions/api/tabs/tabs_api.cc": _tab_api_replacements(),
         "chrome/browser/ui/browser_command_controller.cc": _numbered_tab_replacements(),
         AVATAR_STATE: _avatar_replacements(),
         HIDDEN_SCROLLBAR: hidden_scrollbar_replacements(),
