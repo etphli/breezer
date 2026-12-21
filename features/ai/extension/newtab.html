@@ -39,13 +39,16 @@
     <label><input id="command-first" type="checkbox"> Show matching tabs before web search</label>
     <h3>Site keywords</h3>
     <p>Type maps and press Tab or Space to search Maps. Try !w for Wikipedia, !g for Google or !yt for YouTube. Bangs work at either end.</p>
-    <label><input id="command-remote" type="checkbox"> Send !w and Wikipedia keyword searches to Wikipedia as I type for suggestions</label>
-    <p>Save a fixed HTTPS address or include {q} where the search goes. Keywords use browser sync when available.</p>
+    <label hidden id="command-extensions-label"><input id="command-extensions" type="checkbox"> Search installed extension settings on this device. Requires access to manage extensions.</label>
+    <label><input id="command-remote" type="checkbox"> Send keyword searches to Wikipedia or a suggestion address you add here as I type</label>
+    <p>Save a fixed HTTPS address or include {q} where the search goes. Leave the keyword empty to show the row by name in typed results. Keywords use browser sync when available.</p>
     <form id="command-site">
-      <label>Keyword<input id="command-keyword" required maxlength="32" autocomplete="off" placeholder="docs"></label>
-      <label>Address<input id="command-template" required maxlength="1024" autocomplete="off" placeholder="Site URL with {q}"></label>
-      <button type="submit">Save</button>
+      <label>Keyword<input id="command-keyword" maxlength="32" autocomplete="off" placeholder="docs"></label>
+      <label>Name<input id="command-name" maxlength="48" autocomplete="off" placeholder="Team docs"></label>
+      <label class="command-wide">Address<input id="command-template" required maxlength="1024" autocomplete="off" placeholder="Site URL with {q}"></label>
+      <label class="command-wide">Suggestion address<input id="command-endpoint" maxlength="1024" autocomplete="off" placeholder="Brave Search or Wikipedia URL with {q}"></label>
       <label id="command-source"><input id="command-wiki" type="checkbox"> Use Wikipedia suggestions for this keyword</label>
+      <button type="submit">Save</button>
     </form>
     <ul id="command-sites"></ul>
     <p id="command-error" role="alert"></p>

@@ -25,7 +25,7 @@ const suites = {
   ]),
   // These fixtures load unpacked extensions and require the full Chromium binary.
   'desktop-extensions': under('tests/ai', [
-    'filter-lists-native.test.mjs', 'link-actions-browser.test.mjs', 'link-routing-browser.test.mjs',
+    'command-bar-permissions-browser.test.mjs', 'filter-lists-native.test.mjs', 'link-actions-browser.test.mjs', 'link-routing-browser.test.mjs',
     'live-pins-browser.test.mjs', 'media-tools-browser.test.mjs', 'meeting-calendar-browser.test.mjs',
     'mouse-gestures-browser.test.mjs', 'reading-tools-browser.test.mjs', 'shortcut-guide-browser.test.mjs',
     'site-controls-browser.test.mjs', 'tab-workflow-browser.test.mjs', 'workspace-tools-integration.test.mjs',
@@ -45,7 +45,7 @@ const suites = {
     'tests/passkeys/component.mjs',
     'tests/passkeys/virtual.mjs',
   ],
-  'new-tab': under('tests/ai', ['newtab-browser.test.mjs', 'command-bar-actions-browser.test.mjs']),
+  'new-tab': under('tests/ai', ['newtab-browser.test.mjs', 'command-bar-actions-browser.test.mjs', 'command-bar-sites-browser.test.mjs']),
   'page-layout': under('tests/ai', [
     'experiments-browser.test.mjs', 'newtab-address-browser.test.mjs',
     'visual-polish-browser.test.mjs', 'page-capture-browser.test.mjs',

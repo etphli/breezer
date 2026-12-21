@@ -1,9 +1,10 @@
 import { WorkspaceStore, addEntry, defaultStore, entriesOf, STORE_KEY, MEMBERS_KEY } from './workspace-store.js';
 import { canOpenProfileChooser, canSwitchProfile, openProfileChooser, switchProfile } from './profile-chooser.js';
 import { cleanLink } from './link-actions.js';
-import { emailDomain, matching, pathCompletion, siteQuery, tabIndex, validSite, webUrl } from './command-bar-model.js';
+import { customRows, emailDomain, matching, pathCompletion, siteKey, siteQuery, suggestionEndpoint, suggestionTitles, tabIndex, validSite, webUrl } from './command-bar-model.js';
 
 const PREF = 'commandBar.v1', SITES = 'commandSites.v1';
+const WIKIPEDIA = 'https://en.wikipedia.org/w/api.php?action=opensearch&limit=4&format=json&search={q}';
 const cleanSites = value => Array.isArray(value) ? value.filter(site => site && validSite(site)).slice(0, 24) : [];
 
 export function installCommandBar({ api, root, input, listen, subscribe, say, refresh, active }) {
@@ -16,6 +17,7 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
   const enabled = get('command-enabled'), pins = get('command-pins'), first = get('command-first');
   const remote = get('command-remote'), form = get('command-site'), error = get('command-error');
   const keyword = get('command-keyword'), template = get('command-template');
+  const named = get('command-name'), endpoint = get('command-endpoint');
   const controls = [enabled, pins, first, remote];
   let sites = [], tabs = [], folders = [], saved = [], current, folder, index, pending, timer;
   let disposed = false, ready = false, remoteAllowed = false;
@@ -116,6 +118,57 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
     } catch { /* Optional plugin links must not block built-in commands. */ }
   }
 
+  // Options pages of other extensions, when the browser grants the management
+  // API. Read once per visible session, on the first typed search.
+  async function loadExtensions(session, rows) {
+    try {
+      if (!await api.permissions?.contains?.({ permissions: ['management'] }) || session !== index || session.extensions !== rows) return;
+      const all = await api.management.getAll();
+      if (session !== index || session.extensions !== rows) return;
+      for (const item of all) {
+        if (!item?.enabled || item.type !== 'extension' || item.id === api.runtime?.id || !item.optionsUrl) continue;
+        if (typeof item.name !== 'string' || !/^[a-p]{32}$/.test(item.id)) continue;
+        rows.push({ id: 'options-' + item.id, contents: item.name.slice(0, 80) + ' options', extensionId: item.id });
+      }
+      if (pluginQuery !== undefined && matching(rows, pluginQuery).length) redraw();
+    } catch { /* Extension options are optional. */ }
+  }
+  const extensionPermission = { permissions: ['management'] };
+  const extensionToggle = get('command-extensions');
+  const extensionsChanged = () => {
+    if (!index) return;
+    index.extensions = undefined;
+    if (pluginQuery !== undefined) redraw();
+  };
+  if (extensionToggle && api.permissions?.request && api.permissions.remove) {
+    const allowed = async () => {
+      try { return await api.permissions.contains(extensionPermission); }
+      catch { return false; }
+    };
+    const showAccess = async () => {
+      extensionToggle.disabled = true;
+      extensionToggle.checked = await allowed();
+      extensionToggle.disabled = false;
+    };
+    get('command-extensions-label').hidden = false;
+    listen(extensionToggle, 'change', async () => {
+      extensionToggle.disabled = true;
+      try {
+        if (extensionToggle.checked) await api.permissions.request(extensionPermission);
+        else await api.permissions.remove(extensionPermission);
+      } catch { error.textContent = 'Couldn’t change extension access.'; }
+      await showAccess();
+      extensionsChanged();
+    });
+    listen(dialog, 'toggle', () => { if (dialog.open) void showAccess(); });
+    for (const event of [api.permissions.onAdded, api.permissions.onRemoved]) subscribe(event, change => {
+      if (!change.permissions?.includes('management')) return;
+      if (dialog.open) void showAccess();
+      extensionsChanged();
+    });
+  }
+  for (const event of ['onInstalled', 'onUninstalled', 'onEnabled', 'onDisabled']) subscribe(api.management?.[event], extensionsChanged);
+
   function apply(value) {
     const wasEnabled = root.documentElement.dataset.commands === 'on';
     enabled.checked = value?.enabled === true;
@@ -151,23 +204,41 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
       const row = root.createElement('li'), remove = root.createElement('button');
       remove.type = 'button';
       remove.textContent = 'Remove';
-      remove.setAttribute('aria-label', 'Remove ' + site.keyword);
+      const label = [site.keyword, site.name].filter(Boolean).join(' · ');
+      remove.setAttribute('aria-label', 'Remove ' + (site.keyword || site.name));
       remove.addEventListener('click', async () => {
-        if (await saveSites(sites.filter(item => item.keyword !== site.keyword))) keyword.focus();
+        if (await saveSites(sites.filter(item => siteKey(item) !== siteKey(site)))) keyword.focus();
       });
-      row.append(site.keyword + ' · ' + new URL(site.template).host + (site.wikipedia ? ' · Wikipedia' : ''), remove);
+      const source = site.wikipedia ? ' · Wikipedia suggestions' : site.endpoint ? ' · Suggestions from ' + new URL(suggestionEndpoint(site.endpoint)).host : '';
+      row.append(label + ' · ' + new URL(site.template).host + source, remove);
       return row;
     }));
   }
   listen(form, 'submit', async event => {
     event.preventDefault();
-    const site = { keyword: keyword.value.trim().toLowerCase(), template: template.value.trim() };
-    if (get('command-wiki').checked) {
-      if (!site.template.includes('{q}')) { error.textContent = 'Wikipedia suggestions need a search address containing {q}.'; return; }
-      site.wikipedia = true;
+    const site = { template: template.value.trim() };
+    const word = keyword.value.trim().toLowerCase(), title = named.value.trim(), source = endpoint.value.trim();
+    if (word) site.keyword = word;
+    if (title) site.name = title;
+    if (!word && !title) { error.textContent = 'Add a keyword, a name or both.'; return; }
+    if (get('command-wiki').checked) site.wikipedia = true;
+    if (source) site.endpoint = source;
+    if ((site.wikipedia || source) && (!word || !site.template.includes('{q}'))) {
+      error.textContent = 'Suggestions need a keyword and a search address containing {q}.';
+      return;
     }
-    if (!validSite(site)) { error.textContent = 'Use a short keyword and an HTTPS URL. Put {q} after the site name.'; return; }
-    if (await saveSites([...sites.filter(item => item.keyword !== site.keyword), site])) form.reset();
+    if (site.wikipedia && source) { error.textContent = 'Choose Wikipedia or a suggestion address, not both.'; return; }
+    if (source && !suggestionEndpoint(source)) { error.textContent = 'Use an HTTPS suggestion address with {q} after the site name.'; return; }
+    if (source && !allowedService(source)) {
+      error.textContent = 'Use a suggestion address on search.brave.com or en.wikipedia.org.';
+      return;
+    }
+    if (source && !await granted(source)) {
+      error.textContent = 'Breezer can only ask services it already has access to. Grant access to ' + new URL(source.replaceAll('{q}', '')).host + ' in site settings first.';
+      return;
+    }
+    if (!validSite(site)) { error.textContent = 'Use a short keyword or a name and an HTTPS URL. Put {q} after the site name.'; return; }
+    if (await saveSites([...sites.filter(item => siteKey(item) !== siteKey(site)), site])) form.reset();
   });
   listen(get('command-options'), 'click', () => dialog.showModal());
   listen(get('command-done'), 'click', () => dialog.close());
@@ -227,19 +298,32 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
     startupPreferenceChange = startupSitesChange = undefined;
   }).catch(() => {});
 
-  function suggestions(query) {
+  // Suggestion services must already be reachable. The command bar never asks
+  // for a new site grant, and a revoked grant stops later requests.
+  // Keep typed queries inside the search providers allowed by the shipped
+  // extension CSP. A reading or filtering grant does not expand that list.
+  function allowedService(address) {
+    return ['https://search.brave.com', 'https://en.wikipedia.org'].includes(suggestionEndpoint(address));
+  }
+  async function granted(address) {
+    const origin = suggestionEndpoint(address);
+    if (!origin || !allowedService(address)) return false;
+    if (address === WIKIPEDIA) return true;
+    try { return await api.permissions?.contains?.({ origins: [origin + '/*'] }) === true; } catch { return false; }
+  }
+
+  function suggestions(query, address) {
     const controller = pending = new AbortController();
     return new Promise(resolve => {
       controller.signal.addEventListener('abort', () => resolve([]), { once: true });
       timer = setTimeout(async () => {
         try {
-          const endpoint = 'https://en.wikipedia.org/w/api.php?action=opensearch&limit=4&format=json&search=';
-          const response = await fetch(endpoint + encodeURIComponent(query), {
+          if (!await granted(address) || controller.signal.aborted) { resolve([]); return; }
+          const response = await fetch(address.replaceAll('{q}', encodeURIComponent(query)), {
             credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
             signal: AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]),
           });
-          const data = response.ok && await response.json();
-          resolve(Array.isArray(data?.[1]) ? data[1].filter(title => typeof title === 'string' && title.length <= 200).slice(0, 4) : []);
+          resolve(suggestionTitles(response.ok && await response.json()));
         } catch { resolve([]); }
       }, 250);
     });
@@ -261,13 +345,15 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
     const local = (rows, extra) => ({ extra, merge: (more = []) => ({ matches: [...rows, ...more], limit: 100 }) });
     if (site) {
       const custom = sites.find(item => item.keyword === site.keyword);
-      const wikipedia = custom ? custom.wikipedia === true && custom.template.includes('{q}') : site.keyword === 'w';
-      const approved = remoteAllowed && wikipedia && !root.hidden && current && !current.incognito
+      const address = !custom ? site.keyword === 'w' && WIKIPEDIA
+        : custom.template.includes('{q}') && (custom.wikipedia === true ? WIKIPEDIA : custom.endpoint);
+      const approved = remoteAllowed && address && !root.hidden && current && !current.incognito
         && site.query.length >= 2 && site.query.length <= 200;
-      const extra = approved ? suggestions(site.query).then(titles => titles.map(title => {
+      const from = address && address !== WIKIPEDIA ? new URL(suggestionEndpoint(address)).host : 'Wikipedia';
+      const extra = approved ? suggestions(site.query, address).then(titles => titles.map(title => {
         const url = custom ? custom.template.replaceAll('{q}', encodeURIComponent(title.toWellFormed()))
           : 'https://en.wikipedia.org/wiki/' + encodeURIComponent(title.toWellFormed());
-        return link(url, title, 'Wikipedia');
+        return link(url, title, from);
       })) : null;
       return local([link(site.url, site.query || site.keyword, new URL(site.url).host)], extra);
     }
@@ -324,6 +410,16 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
 
     const commandsOnly = query.startsWith('>');
     pluginQuery = commandsOnly ? query.slice(1) : query;
+    if (index && api.management?.getAll) {
+      if (!index.extensions) {
+        index.extensions = [];
+        void loadExtensions(index, index.extensions);
+      }
+      for (const item of index.extensions) {
+        actions.push(row(item.id, item.contents, 'Extension options',
+          () => index?.extensions?.includes(item) && navigate('chrome://extensions/?options=' + item.extensionId), null, '›', 'extension settings preferences'));
+      }
+    }
     if (index && api.tabs.create) {
       if (!index.links) {
         index.links = [];
@@ -337,18 +433,28 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
 
     const domain = emailDomain(query);
     const found = matching(tabRows, query);
-    const others = matching([...folderRows, ...actions, ...saved.filter(entry => webUrl(entry.url)).map(entryRow)], query);
+    const custom = customRows(query, sites);
+    const fixedRows = custom.fixed.map(item => link(item.url, item.site.name, new URL(item.url).host));
+    const templateRows = custom.templates.map(item => link(item.url, item.site.name + ': ' + query, new URL(item.url).host));
+    const others = [...fixedRows, ...matching([...folderRows, ...actions, ...saved.filter(entry => webUrl(entry.url)).map(entryRow)], query)];
     const completion = !preventInline && pathCompletion(text, [...tabs, ...saved].map(item => item.url));
     const path = completion && link(completion.url, text + completion.suffix, 'Complete path');
     if (path) Object.assign(path, { inlineAutocompletion: completion.suffix, isDefault: true });
     const priority = domain ? link(domain, new URL(domain).host, 'Open domain') : path || (first.checked && found.shift());
-    const keywordReady = /^[\w-]+$/.test(text) && !!siteQuery(text + ' ', sites);
+    const keywordReady = /^[\w-]+$/.test(text) && siteQuery(text + ' ', sites);
+    // A bare keyword keeps web search first and offers keyword mode next.
+    const hint = keywordReady && row('keyword-' + keywordReady.keyword, 'Search ' + new URL(keywordReady.url).host,
+      'Press Tab or Space · ' + keywordReady.keyword, () => {
+        input.focus();
+        input.value = text + ' ';
+        redraw(false);
+      }, null, '⇥', 'keyword');
     // Native opens use the original revision and index even when local rows
     // move a browser result down. Streaming updates reuse the same priority.
-    return { native: true, preventInline: keywordReady, merge(native) {
+    return { native: true, preventInline: !!keywordReady, merge(native) {
       const browser = native.map((item, nativeIndex) => ({ ...item, nativeIndex }));
       const search = browser.shift() || { kind: 'search', contents: query, description: 'Search or open', fillIntoEdit: text };
-      return { matches: [priority, search, ...found.slice(0, 3), ...others.slice(0, 4), ...browser].filter(Boolean), limit: 10 };
+      return { matches: [priority, search, hint, ...found.slice(0, 3), ...others.slice(0, 4), ...templateRows, ...browser].filter(Boolean), limit: 10 };
     } };
   }
 
