@@ -10,7 +10,13 @@ sys.path.insert(0, str(ROOT / "script"))
 import apply_breezer_workspace as workspace
 
 SOURCE = "chrome/browser/extensions/api/tabs/tabs_api.cc"
-BEFORE = b"""#include "chrome/browser/resource_coordinator/tab_lifecycle_unit_external.h"
+# The container overlay also edits tabs_api.cc. Keep its independent
+# anchors in this minimal Chromium fixture so both edits run together.
+BEFORE = b"""#include "content/public/browser/navigation_controller.h"
+#include "chrome/browser/resource_coordinator/tab_lifecycle_unit_external.h"
+  load_params.source_site_instance = content::SiteInstance::CreateForURL(
+      web_contents->GetBrowserContext(),
+      load_params.initiator_origin->GetURL());
   web_contents->GetController().Reload(
     contents = tab_list->DiscardTab(tab_list->GetTab(tab_index)->GetHandle());
 """
