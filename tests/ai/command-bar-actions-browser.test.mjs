@@ -82,6 +82,30 @@ test('empty results, typed pins, keyboard actions, cancellation and folder filin
   assert.equal(await input.inputValue(), '');
 }));
 
+test('tab commands need a verb, close tabs and bring other-window tabs here', { skip }, () => open(async (page, input, rows) => {
+  await page.evaluate(() => {
+    chrome.tabs.remove = async id => fx.actions.push(['remove', id]);
+    chrome.tabs.move = async (id, to) => fx.actions.push(['move', id, to]);
+  });
+  await input.fill('inbox');
+  assert.doesNotMatch((await rows.allTextContents()).join(), /Close Inbox/);
+  await input.fill('close inbox');
+  assert.match((await rows.allTextContents()).join(), /Close InboxClose tab/);
+  await input.fill('> move');
+  assert.match((await rows.allTextContents()).join(), /Move Notes here/);
+  if (process.env.BREEZER_COMMAND_EVIDENCE) await page.screenshot({ path: process.env.BREEZER_COMMAND_EVIDENCE });
+  await input.fill('move inbox');
+  assert.doesNotMatch((await rows.allTextContents()).join(), /Move Inbox here/);
+  for (const query of ['> close inbox', '> move notes']) {
+    await input.fill(query);
+    await input.press('Enter');
+  }
+  await page.waitForFunction(() => fx.actions.length === 3);
+  assert.deepEqual(await page.evaluate(() => fx.actions), [
+    ['remove', 4], ['move', 3, { windowId: 1, index: -1 }], ['tab', 3, { active: true }],
+  ]);
+}));
+
 test('profile commands use native slots only in a regular window', { skip }, () => open(async (page, input, rows) => {
   await page.evaluate(() => {
     chrome.extension = { inIncognitoContext: false };

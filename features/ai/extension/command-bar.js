@@ -397,6 +397,19 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
       actions.push(row('split-' + tab.id, (tab.splitViewId >= 0 ? 'Exit split view for ' : 'Split view with ') + tab.label,
         'Split view', () => bridge.toggleSplitView(tab.id), null, '◫'));
     }
+    // Tab management needs an explicit verb so ordinary typing never puts a
+    // close row next to the tab it names.
+    if (current && /^>?\s*(?:close|move|bring)\b/i.test(query)) for (const tab of tabs) {
+      if (api.tabs.remove) actions.push(row('close-' + tab.id, 'Close ' + tab.label, 'Close tab', async () => {
+        await api.tabs.remove(tab.id);
+        say('Closed ' + tab.label + '.');
+      }, null, '×', 'close tab ' + (tab.title || '')));
+      if (api.tabs.move && tab.windowId !== current.windowId) actions.push(row('move-' + tab.id, 'Move ' + tab.label + ' here',
+        'Bring tab to this window', async () => {
+          await api.tabs.move(tab.id, { windowId: current.windowId, index: -1 });
+          await api.tabs.update(tab.id, { active: true });
+        }, null, '⇤', 'bring move tab window ' + (tab.title || '')));
+    }
     const folderRows = folders.map(item => row('folder-' + item.id, item.name, 'Folder in ' + item.space, () => {
       folder = item;
       input.value = '';
