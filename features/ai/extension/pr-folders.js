@@ -1,6 +1,7 @@
-import { WorkspaceStore, addFolder, resolveSpaceId, spaceById, uid, windowStateKey } from './workspace-store.js';
+import { SESSION_KEY, WorkspaceStore, addFolder, findNode, resolveSpaceId, spaceById, uid, windowStateKey } from './workspace-store.js';
 
 const listUrl = /^https:\/\/github\.com\/(?:([\w.-]+\/[\w.-]+)\/)?pulls\/?(?:[?#].*)?$/;
+const returnAction = 'breezer-pr-return';
 const liveKey = 'prFolders.live';
 const actions = new Map([
   ['breezer-pr-live', 'Keep PR folder updated while this list is visible'],
@@ -15,24 +16,56 @@ const repositoryActions = new Map([
   ['breezer-pr-restore', 'Include this repository in future PR folder refreshes'],
 ]);
 
-// Separate profile-local keys keep changes to different repositories independent.
-const exclusionKey = repo => 'prFolders.excluded.' + repo.toLowerCase();
-const stackKey = repo => 'prFolders.stack.' + repo.toLowerCase();
+// Keep the old unscoped keys and folders separate. Never infer ownership
+// from the first account to refresh after an upgrade.
+const preference = (repo, scope) => (scope ? scope + ':' : '') + repo.toLowerCase();
+const exclusionKey = (repo, scope) => 'prFolders.excluded.' + preference(repo, scope);
+const stackKey = (repo, scope) => 'prFolders.stack.' + preference(repo, scope);
 
-// Runs in the isolated world of the clicked document. Only read rendered
-// result titles, explicit dependency links and state icons. Page filters (including -repo:) apply as-is.
-export function readPullRequests(expected, token) {
+async function accountScope(login) {
+  if (!login) return '';
+  // The folder and its generated child IDs must both fit the 64-character
+  // workspace limit, including after a sync or a folder rename.
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(login));
+  return Array.from(new Uint8Array(hash, 0, 10), b => b.toString(16).padStart(2, '0')).join('');
+}
+
+const folderPrefix = scope => scope ? 'pr-folder-' + scope : 'pr-folder';
+
+function accountFolder(space, scope) {
+  const prefix = folderPrefix(scope) + '-';
+  return space.pinned.find(node => node.kind === 'folder' && node.id.startsWith(prefix) &&
+    !node.id.slice(prefix.length).includes('-'));
+}
+
+// Runs in the isolated world of the clicked document. Never read cookies,
+// credentials or hidden result data. Page filters (including -repo:) apply as-is.
+export function readPullRequests(expected, token, checkOnly = false) {
   if (token && !globalThis.breezerPrList?.matches(token)) return;
   if (document.hidden || location.href !== expected || location.origin !== 'https://github.com') return;
+  const accounts = document.head.querySelectorAll('meta[name="user-login"]');
+  const login = accounts[0]?.content.trim().toLowerCase() ?? '';
+  if (accounts.length > 1 || (accounts.length && !/^[a-z0-9][a-z0-9_-]{0,99}$/.test(login)) ||
+      document.body?.classList.contains('logged-out') || (!login && document.body?.classList.contains('logged-in'))) {
+    return { error: 'Check your GitHub login and refresh the PR folder again.' };
+  }
+  if (!navigator.onLine) return { error: 'You’re offline. Your PR folder is unchanged.' };
   const main = document.querySelector('main');
-  if (!main || main.matches('[aria-busy="true"]') || main.querySelector('[aria-busy="true"]')) return;
+  if (!main || main.closest('[aria-busy="true"]') || main.querySelector('[aria-busy="true"]')) return;
+  const rendered = element => !element.closest('[hidden], [aria-hidden="true"]') &&
+    element.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  for (const error of document.querySelectorAll('main [role="alert"], .flash-error, [data-testid="error-state"], [data-testid="error-banner"]')) {
+    if (rendered(error)) {
+      return { error: 'GitHub couldn’t load the list. Your PR folder is unchanged.' };
+    }
+  }
+  if (checkOnly) return { login };
   const results = new Map();
   const rowSelector = '.js-issue-row, [id^="issue_"], [data-testid="list-row"]';
   const byRow = new Map();
   for (const link of main.querySelectorAll('a[href*="/pull/"]')) {
     const row = link.closest(rowSelector) || link.closest('[role="listitem"], li, tr');
-    if (!row || !link.checkVisibility({ visibilityProperty: true, opacityProperty: true }) ||
-        !link.getClientRects().length || link.closest('[aria-hidden="true"], [hidden]')) continue;
+    if (!row || !rendered(link) || !link.getClientRects().length) continue;
     const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)\/?(?:[?#].*)?$/.exec(link.href);
     if (!match) continue;
     const [, repo, number] = match;
@@ -57,11 +90,14 @@ export function readPullRequests(expected, token) {
       results.get(key).ambiguous = true;
       continue;
     }
-    const completed = Boolean(row.querySelector('.octicon-git-merge, .octicon-git-pull-request-closed, [aria-label="Merged"], [aria-label="Closed"], [aria-label="Merged pull request" i], [aria-label="Closed pull request" i]'));
+    const states = row.querySelectorAll('.octicon-git-merge, .octicon-git-pull-request-closed, [aria-label="Merged" i], [aria-label="Closed" i], [aria-label="Merged pull request" i], [aria-label="Closed pull request" i]');
+    // GitHub's decorative state SVGs can be aria-hidden but still visible.
+    const completed = [...states].some(icon => !icon.closest('[hidden]') &&
+      icon.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
     results.set(key, { ...result, completed, ambiguous, parents: [...parents] });
     if (results.size > 200) return;
   }
-  return [...results.values()];
+  return { login, rows: [...results.values()] };
 }
 
 // Only linear components have one unambiguous review order. Emit each
@@ -106,7 +142,14 @@ function orderStacks(group, manual = []) {
   });
 }
 
-export function refreshPrFolder(store, spaceId, rows, hideCompleted, excluded = new Set(), session, orders = new Map()) {
+function originalPr(entry, folder) {
+  if (!folder?.id.startsWith('pr-folder-') || !entry.id.startsWith(folder.id + '-item-')) return false;
+  const pr = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)$/.exec(entry.url);
+  return pr && entry.title.startsWith(pr[1] + '#' + pr[2] + ' · ');
+}
+
+export function refreshPrFolder(store, spaceId, rows, hideCompleted, excluded = new Set(), session, orders = new Map(),
+    { login = '', scope = '' } = {}) {
   if (!rows?.length) return;
   const groups = new Map();
   for (const row of rows) {
@@ -120,35 +163,34 @@ export function refreshPrFolder(store, spaceId, rows, hideCompleted, excluded = 
   // The workspace normalizer retains IDs but discards arbitrary metadata.
   // Scope ownership to one folder so moving a pin out releases it.
   const space = spaceById(store, spaceId);
-  let folder = space.pinned.find(node => node.kind === 'folder' && node.id.startsWith('pr-folder-'));
+  let folder = accountFolder(space, scope);
   if (session?.folderId && folder?.id !== session.folderId) return;
   if (!folder) {
     if (!groups.size) return 0;
-    folder = addFolder(store, spaceId, 'GitHub PRs');
-    folder.id = uid('pr-folder');
+    folder = addFolder(store, spaceId, login ? 'GitHub PRs · @' + login : 'GitHub PRs');
+    folder.id = uid(folderPrefix(scope));
   }
   const prefix = folder.id + '-item';
   const managed = new Map();
   const personal = [];
   for (const entry of folder.children) {
     // “Pin this page instead” retains the ID. Only manage the original PR.
-    const pr = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d*)$/.exec(entry.url);
-    if (entry.id.startsWith(prefix + '-') && !entry.customTitle && pr &&
-        entry.title.startsWith(pr[1] + '#' + pr[2] + ' · ')) managed.set(entry.url, entry);
+    if (!entry.customTitle && originalPr(entry, folder)) managed.set(entry.url.toLowerCase(), entry);
     else personal.push(entry);
   }
   // A disappearing result can return. A pin removed or repurposed by the
   // user stays dismissed until the next explicit refresh.
   const dismissed = new Set(session?.dismissed);
   for (const [url, id] of session?.previous ?? []) {
-    if (managed.get(url)?.id !== id) dismissed.add(url.toLowerCase());
+    if (managed.get(url.toLowerCase())?.id !== id) dismissed.add(url.toLowerCase());
   }
   const saved = new Set(personal.map(entry => entry.url.toLowerCase()));
   const entries = [];
   for (const [key, group] of groups) {
     const visible = group.filter(({ url }) => !saved.has(url.toLowerCase()) && !dismissed.has(url.toLowerCase()));
     for (const { url, repo, number, title } of orderStacks(visible, orders.get(key))) {
-      const entry = managed.get(url) ?? { kind: 'entry', id: uid(prefix), url };
+      const entry = managed.get(url.toLowerCase()) ?? { kind: 'entry', id: uid(prefix), url };
+      entry.url = url;
       entry.title = (repo + '#' + number + ' · ' + title).slice(0, 200).toWellFormed();
       entries.push(entry);
     }
@@ -164,17 +206,19 @@ export function refreshPrFolder(store, spaceId, rows, hideCompleted, excluded = 
 
 // Injected only after a menu click. Keep the exact URL (including private
 // filters) in this document. Messages carry no page data or workspace IDs.
-function watchList(expected, token) {
+function watchList(expected, token, login) {
   globalThis.breezerPrList?.stop();
   if (document.hidden || location.href !== expected) return false;
   const events = new AbortController();
   const options = { signal: events.signal };
   let timer;
+  const sameLogin = () => (document.head.querySelector('meta[name="user-login"]')?.content.trim().toLowerCase() ?? '') === login;
   const observer = new MutationObserver(records => {
+    if (!sameLogin()) return stop();
     // Ignore unrelated page chrome, including our own status messages.
     if (records.some(record => record.target.parentElement?.closest('main') ||
-        record.target.matches?.('main') || [...record.addedNodes].some(node =>
-          node.matches?.('main') || node.querySelector?.('main')))) changed();
+        record.target.matches?.('main, .flash-error, [role="alert"]') || [...record.addedNodes].some(node =>
+          node.matches?.('main, .flash-error, [role="alert"]') || node.querySelector?.('main')))) changed();
   });
   function stop() {
     if (events.signal.aborted) return;
@@ -185,11 +229,11 @@ function watchList(expected, token) {
     chrome.runtime.sendMessage({ type: 'pr-list-ended', token }).catch(() => {});
   }
   function changed() {
-    if (location.href !== expected) return stop();
+    if (location.href !== expected || !sameLogin()) return stop();
     if (document.hidden || timer) return;
     timer = setTimeout(() => {
       timer = undefined;
-      if (location.href !== expected) return stop();
+      if (location.href !== expected || !sameLogin()) return stop();
       if (!document.hidden) chrome.runtime.sendMessage({ type: 'pr-list-changed', token }).catch(stop);
     }, 250);
   }
@@ -200,12 +244,13 @@ function watchList(expected, token) {
     if (document.hidden) return;
     observer.observe(document.documentElement, {
       subtree: true, childList: true, characterData: true,
-      attributeFilter: ['href', 'aria-busy', 'aria-hidden', 'aria-label', 'hidden', 'rel', 'class', 'style'],
+      attributeFilter: ['content', 'name', 'role', 'data-testid', 'href', 'aria-busy', 'aria-hidden', 'aria-label', 'hidden', 'rel', 'class', 'style'],
     });
     changed();
   }
   globalThis.breezerPrList = { stop, matches: id => token === id && location.href === expected };
   document.addEventListener('visibilitychange', visibility, options);
+  window.addEventListener('online', changed, options);
   window.addEventListener('pagehide', stop, options);
   window.navigation?.addEventListener('currententrychange', () => {
     if (location.href !== expected) stop();
@@ -234,59 +279,83 @@ async function stopWatching(api, session) {
   }).catch(() => {}); // The original document may already be gone.
 }
 
-async function refresh(api, tab, hideCompleted, session, valid = () => true) {
-  const target = session ? documentTarget(session) : { tabId: tab.id };
-  const [{ result: rows, documentId }] = await api.scripting.executeScript({
-    target, func: readPullRequests, args: session ? [tab.url, session.token] : [tab.url],
+const unreadable = 'Couldn’t read the PR list. Let it finish loading and try again.';
+
+async function inspectList(api, tab, target, token, checkOnly) {
+  const [scan] = await api.scripting.executeScript({
+    target, func: readPullRequests, args: [tab.url, token ?? null, checkOnly],
   });
-  if (!valid() || !currentTab(await api.tabs.get(tab.id), tab)) return;
-  let message = 'Couldn’t read the PR list. Let it finish loading and try again.';
-  if (rows?.length === 0) message = 'No PRs found. Your folder is unchanged.';
-  if (rows?.length) {
-    try {
-      const repos = new Set(rows.map(row => row.repo.toLowerCase()));
-      const flags = await api.storage.local.get([...repos].flatMap(repo => [exclusionKey(repo), stackKey(repo)]));
-      const orders = new Map([...repos].map(repo => [repo, flags[stackKey(repo)]]));
-      const excluded = new Set([...repos].filter(repo => flags[exclusionKey(repo)] === true));
-      const workspace = new WorkspaceStore({ storage: api.storage });
-      const count = await workspace.update(async (store, members) => {
-        const key = windowStateKey(tab.windowId);
-        const state = (await api.storage.session.get(key))[key];
-        const selected = state?.activeSpaceId ?? members.tabs[tab.id]?.s;
-        const spaceId = resolveSpaceId(store, selected);
-        if (session) {
-          if (spaceId !== session.spaceId || (selected && selected !== spaceId)) return;
-          const [check] = await api.scripting.executeScript({
-            target, args: [session.token],
-            func: token => !document.hidden && globalThis.breezerPrList?.matches(token),
-          });
-          if (!check?.result || !currentTab(await api.tabs.get(tab.id), tab)) return;
-        }
-        if (!valid()) return;
-        return refreshPrFolder(store, spaceId, rows, hideCompleted, excluded, session, orders);
-      });
-      if (session && count !== undefined && valid()) await api.storage.session.set({ [liveKey]: session });
-      message = count ? `Refreshed ${count} pull request${count === 1 ? '' : 's'}` : 'No matching PRs to add.';
-    } catch {
-      message = 'Couldn’t save the PR folder. Try refreshing again.';
-    }
+  if (!scan?.documentId || !currentTab(await api.tabs.get(tab.id), tab)) return;
+  const document = { tabId: tab.id, documentIds: [scan.documentId] };
+  if (typeof scan.result?.login !== 'string') {
+    if (!token) await showStatus(api, document, scan.result?.error ?? unreadable);
+    return;
   }
-  if (!session) await showStatus(api, { ...target, documentIds: [documentId] }, message);
+  return { ...scan.result, target: document };
+}
+
+async function refresh(api, tab, hideCompleted, session, valid) {
+  const key = windowStateKey(tab.windowId);
+  if (!session && !currentTab(await api.tabs.get(tab.id), tab)) return;
+  const initialSpace = session?.spaceId ?? (await api.storage.session.get(key))[key]?.activeSpaceId;
+  const scan = await inspectList(api, tab, session ? documentTarget(session) : { tabId: tab.id }, session?.token, false);
+  if (!scan || !valid()) return;
+  const { rows, login, target } = scan;
+  if (!rows?.length) {
+    if (!session) await showStatus(api, target, 'No PRs found. Your folder is unchanged.');
+    return;
+  }
+  const scope = await accountScope(login);
+  if (session && scope !== session.scope) return stopWatching(api, session);
+  let message;
+  try {
+    const repos = new Set(rows.map(row => row.repo.toLowerCase()));
+    const flags = await api.storage.local.get([...repos].flatMap(repo =>
+      [exclusionKey(repo), exclusionKey(repo, scope), stackKey(repo, scope)]));
+    const orders = new Map([...repos].map(repo => [repo, flags[stackKey(repo, scope)]]));
+    // Honour existing profile exclusions until this account explicitly restores one.
+    const excluded = new Set([...repos].filter(repo =>
+      (flags[exclusionKey(repo, scope)] ?? flags[exclusionKey(repo)]) === true));
+    const workspace = new WorkspaceStore({ storage: api.storage });
+    const before = session && JSON.stringify(session);
+    const count = await workspace.update(async (store, members) => {
+      const state = (await api.storage.session.get(key))[key];
+      const selected = state?.activeSpaceId ?? members.tabs[tab.id]?.s;
+      const spaceId = resolveSpaceId(store, selected);
+      if (selected && selected !== spaceId) return;
+      if (session ? spaceId !== initialSpace : state?.activeSpaceId !== initialSpace) return;
+      // Recheck the exact document under the workspace lock, including for
+      // one-shot refreshes that raced a navigation, logout or failed load.
+      const check = await inspectList(api, tab, target, session?.token, true);
+      if (check?.login !== login || !valid()) return;
+      return refreshPrFolder(store, spaceId, rows, hideCompleted, excluded, session, orders, { login, scope });
+    });
+    if (count === undefined || !valid()) return;
+    if (session && before !== JSON.stringify(session)) await api.storage.session.set({ [liveKey]: session });
+    message = count ? `Refreshed ${count} pull request${count === 1 ? '' : 's'}` : 'No matching PRs to add.';
+  } catch {
+    message = 'Couldn’t save the PR folder. Try refreshing again.';
+  }
+  if (!session) await showStatus(api, target, message);
 }
 
 async function startWatching(api, tab, hideCompleted, valid) {
+  const scan = await inspectList(api, tab, { tabId: tab.id }, null, true);
+  if (!scan || !valid()) return;
+  const scope = await accountScope(scan.login);
   const key = windowStateKey(tab.windowId);
   const state = (await api.storage.session.get(key))[key];
   const { store, members } = await new WorkspaceStore({ storage: api.storage }).read();
   const spaceId = state?.activeSpaceId ?? members.tabs[tab.id]?.s ?? store.spaces[0].id;
-  if (!spaceById(store, spaceId) || !currentTab(await api.tabs.get(tab.id), tab) || !valid()) return;
-  const folder = spaceById(store, spaceId).pinned.find(node => node.kind === 'folder' && node.id.startsWith('pr-folder-'));
+  const space = spaceById(store, spaceId);
+  if (!space || !currentTab(await api.tabs.get(tab.id), tab) || !valid()) return;
+  const folder = accountFolder(space, scope);
   const token = crypto.randomUUID();
   const [watch] = await api.scripting.executeScript({
-    target: { tabId: tab.id }, func: watchList, args: [tab.url, token],
+    target: scan.target, func: watchList, args: [tab.url, token, scan.login],
   });
   if (!watch?.result || !watch.documentId) return;
-  const session = { token, tabId: tab.id, windowId: tab.windowId, documentId: watch.documentId, spaceId, hideCompleted };
+  const session = { token, scope, tabId: tab.id, windowId: tab.windowId, documentId: watch.documentId, spaceId, hideCompleted };
   if (folder) session.folderId = folder.id;
   try {
     await api.storage.session.set({ [liveKey]: session });
@@ -297,18 +366,20 @@ async function startWatching(api, tab, hideCompleted, valid) {
   await showStatus(api, documentTarget(session), 'Live PR updates enabled for this list while visible.');
 }
 
-async function setStack(api, tab, repo) {
-  const key = stackKey(repo);
+async function setStack(api, tab, repo, scan, scope) {
+  const key = stackKey(repo, scope);
   const saved = (await api.storage.local.get(key))[key] ?? [];
   if (!currentTab(await api.tabs.get(tab.id), tab)) return;
   const [{ documentId, result }] = await api.scripting.executeScript({
-    target: { tabId: tab.id }, args: [tab.url, repo, saved.join(', ')],
+    target: scan.target, args: [tab.url, repo, saved.join(', ')],
     func: (expected, name, order) => {
       if (document.hidden || location.href !== expected) return;
       return prompt('Enter PR numbers for ' + name + ' in review order, base first (e.g. 12, 15, 18). Leave blank to clear.', order);
     },
   });
-  if (typeof result !== 'string' || !currentTab(await api.tabs.get(tab.id), tab)) return;
+  if (typeof result !== 'string') return;
+  const check = await inspectList(api, tab, scan.target, null, true);
+  if (check?.login !== scan.login) return;
   const numbers = result.trim().split(/[\s,]+/).map(n => n.replace(/^#/, ''));
   let message = 'Enter 2–200 different PR numbers separated by commas.';
   if (!result.trim()) {
@@ -322,18 +393,18 @@ async function setStack(api, tab, repo) {
   await showStatus(api, { tabId: tab.id, documentIds: [documentId] }, message);
 }
 
-async function setExcluded(api, tab, repo, exclude) {
+async function setExcluded(api, tab, repo, exclude, scan, scope) {
   if (!currentTab(await api.tabs.get(tab.id), tab)) return;
   let message;
   try {
-    const key = exclusionKey(repo);
-    if (exclude) await api.storage.local.set({ [key]: true });
+    const key = exclusionKey(repo, scope);
+    if (exclude || scope) await api.storage.local.set({ [key]: exclude });
     else await api.storage.local.remove(key);
     message = exclude ? 'Repository excluded from future PR refreshes.' : 'Repository included in future PR refreshes.';
   } catch {
     message = 'Couldn’t save the repository preference. Try again.';
   }
-  await showStatus(api, { tabId: tab.id }, message);
+  await showStatus(api, scan.target, message);
 }
 
 async function showStatus(api, target, message) {
@@ -350,12 +421,28 @@ async function showStatus(api, target, message) {
   });
 }
 
+// Only the current workspace binding can supply a destination. Do not
+// infer it from history, page links, the active account or a reused tab ID.
+async function returnToPr(api, tab) {
+  const { store, members } = await new WorkspaceStore({ storage: api.storage }).read();
+  const record = members.tabs[tab.id];
+  if (!record?.e || !record.k || record.k !== members.session || record.u !== tab.url) return;
+  const found = findNode(store, record.e);
+  if (!found || !originalPr(found.node, found.folder) || found.node.url === tab.url ||
+      found.space.id !== record.s) return;
+  const key = windowStateKey(tab.windowId);
+  const state = await api.storage.session.get([SESSION_KEY, key]);
+  if (state[SESSION_KEY] !== record.k || (state[key]?.activeSpaceId ?? record.s) !== record.s ||
+      !currentTab(await api.tabs.get(tab.id), tab)) return;
+  await api.tabs.update(tab.id, { url: found.node.url });
+}
+
 export function registerPrFolders(api) {
   api.runtime.onInstalled.addListener(() => {
-    for (const [id, title] of [...actions, ...repositoryActions]) {
+    for (const [id, title] of [...actions, ...repositoryActions, [returnAction, 'Return to original pull request']]) {
       api.contextMenus.remove(id, () => {
         void api.runtime.lastError;
-        const documentUrlPatterns = ['https://github.com/*/*/pulls*'];
+        const documentUrlPatterns = id === returnAction ? ['https://*/*', 'http://*/*'] : ['https://github.com/*/*/pulls*'];
         if (actions.has(id)) documentUrlPatterns.push('https://github.com/pulls*');
         api.contextMenus.create({ id, title, contexts: ['page'], documentUrlPatterns });
       });
@@ -389,15 +476,20 @@ export function registerPrFolders(api) {
     if ((await current())?.tabId === tabId) await api.storage.session.remove(liveKey);
   }));
   api.contextMenus.onClicked.addListener((info, tab) => {
-    if (!tab?.active || tab.incognito || info.frameId || info.pageUrl !== tab.url) return;
+    if (!tab?.active || tab.incognito || tab.pendingUrl || info.frameId || info.pageUrl !== tab.url) return;
+    if (info.menuItemId === returnAction && /^https?:\/\//.test(tab.url)) return returnToPr(api, tab).catch(() => {});
     const list = listUrl.exec(tab.url);
     if (!list) return;
     if (repositoryActions.has(info.menuItemId) && list[1]) {
-      if (info.menuItemId === 'breezer-pr-stack') return setStack(api, tab, list[1]).catch(() => {});
-      return setExcluded(api, tab, list[1], info.menuItemId === 'breezer-pr-exclude').catch(() => {});
+      return enqueue(async valid => {
+        const scan = await inspectList(api, tab, { tabId: tab.id }, null, true);
+        if (!scan || !valid()) return;
+        const scope = await accountScope(scan.login);
+        if (info.menuItemId === 'breezer-pr-stack') return setStack(api, tab, list[1], scan, scope);
+        return setExcluded(api, tab, list[1], info.menuItemId === 'breezer-pr-exclude', scan, scope);
+      });
     }
     if (!actions.has(info.menuItemId)) return;
-    if (tab.pendingUrl) return;
     generation++;
     return enqueue(async valid => {
       if (api.runtime.onMessage) await stopWatching(api, await current());
