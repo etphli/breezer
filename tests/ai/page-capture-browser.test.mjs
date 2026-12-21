@@ -138,7 +138,14 @@ test('capture previews use Chromium PNGs and copy only on request', { skip, time
     if (['region', 'element'].includes(mode)) assert.deepEqual(copied.pixel, [255, 0, 0, 255]);
     if (mode === 'visible') assert.deepEqual(copied.pixel, [0, 0, 255, 255]);
     if (mode === 'full' || mode === 'scaled') assert.deepEqual(copied.pixel, [255, 255, 255, 255]);
-    await Promise.all([preview.waitForEvent('close'), preview.keyboard.down('Escape')]);
+    // Chromium can close the preview before acknowledging the key event.
+    // Still require its close event and a working source page.
+    assert.equal(preview.isClosed(), false);
+    const closed = preview.waitForEvent('close');
+    await Promise.all([closed, preview.keyboard.down('Escape').catch(error => {
+      if (!/Target page, context or browser has been closed/.test(error.message)) throw error;
+    })]);
+    assert.equal(await page.evaluate(() => document.readyState), 'complete');
     previews.length = 0;
   }
   await page.bringToFront();
