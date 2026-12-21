@@ -9,7 +9,7 @@ Icon=breezer
 Terminal=false
 Categories=Network;WebBrowser;
 MimeType=text/html;application/xhtml+xml;application/pdf;x-scheme-handler/http;x-scheme-handler/https;
-StartupWMClass=Breezer
+StartupWMClass=breezer
 Actions=NewWindow;PrivateWindow;
 
 [Desktop Action NewWindow]

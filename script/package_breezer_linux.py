@@ -20,13 +20,13 @@ ROOT = Path(__file__).resolve().parents[1]
 LINUX = ROOT / 'packaging/linux'
 COMPONENT = ROOT / 'features/ai/extension'
 REQUIRED = {
-    'chrome', 'chrome_sandbox', 'chrome_crashpad_handler', 'chrome_100_percent.pak',
+    'helium', 'chrome_sandbox', 'helium_crashpad_handler', 'chrome_100_percent.pak',
     'chrome_200_percent.pak', 'icudtl.dat', 'resources.pak', 'locales/en-US.pak',
     'v8_context_snapshot.bin', 'libEGL.so', 'libGLESv2.so',
 }
 OPTIONAL = {'libvulkan.so.1', 'libvk_swiftshader.so', 'vk_swiftshader_icd.json',
             'snapshot_blob.bin'}
-EXECUTABLES = {'chrome', 'chrome_crashpad_handler', 'chrome_sandbox'}
+EXECUTABLES = {'helium', 'helium_crashpad_handler', 'chrome_sandbox'}
 DESKTOP = {
     'usr/bin/breezer': LINUX / 'breezer',
     'usr/share/applications/breezer.desktop': LINUX / 'breezer.desktop',
@@ -109,6 +109,11 @@ def check_elf(header, length, name):
         raise ValueError(f'Invalid ELF program headers in {name}')
 
 
+def check_swiftshader(names):
+    if ('libvk_swiftshader.so' in names) != ('vk_swiftshader_icd.json' in names):
+        raise ValueError('Incomplete SwiftShader runtime')
+
+
 def payload(build):
     files = dict(DESKTOP)
     locales = build / 'locales'
@@ -119,8 +124,7 @@ def payload(build):
         if not re.fullmatch(r'[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*\.pak', path.name):
             raise ValueError(f'Unexpected locale {path.name}')
         names.add(f'locales/{path.name}')
-    if ('libvk_swiftshader.so' in names) != ('vk_swiftshader_icd.json' in names):
-        raise ValueError('Incomplete SwiftShader runtime')
+    check_swiftshader(names)
     for name in sorted(names):
         path = build / name
         info = path.lstat()

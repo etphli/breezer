@@ -6,6 +6,6 @@ case ${XDG_CONFIG_HOME:-} in
     *) config=${HOME:?}/.config ;;
 esac
 export CHROME_USER_DATA_DIR="$config/breezer"
-export CHROME_DESKTOP=breezer.desktop
+export HELIUM_DESKTOP=breezer.desktop
 export CHROME_WRAPPER=/usr/bin/breezer
-exec /opt/breezer/chrome --class=Breezer "$@"
+exec /opt/breezer/helium --class=breezer "$@"

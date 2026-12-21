@@ -24,10 +24,16 @@ def fixture(build, platform=None):
     struct.pack_into('<HHIQQ', elf, 16, 3, 62, 1, 4096, 64)
     struct.pack_into('<HHH', elf, 52, 64, 56, 1)
     struct.pack_into('<II', elf, 64, 1, 5)
-    for name in linux.REQUIRED | {'locales/fr.pak', 'libvulkan.so.1'}:
+    # Model the Linux build independently of the packager's input list.
+    executables = {'helium', 'helium_crashpad_handler', 'chrome_sandbox'}
+    for name in executables | {
+        'chrome_100_percent.pak', 'chrome_200_percent.pak', 'icudtl.dat', 'resources.pak',
+        'locales/en-US.pak', 'locales/fr.pak', 'v8_context_snapshot.bin', 'libEGL.so',
+        'libGLESv2.so', 'libvulkan.so.1',
+    }:
         target = build / name
         target.parent.mkdir(exist_ok=True, parents=True)
-        target.write_bytes(elf if name in linux.EXECUTABLES or '.so' in name else b'fixture')
+        target.write_bytes(elf if name in executables or '.so' in name else b'fixture')
     identity = build / 'gen/base/version_info/version_info_values.h'
     identity.parent.mkdir(parents=True)
     identity.write_text('#define PRODUCT_NAME "Breezer"\n'
@@ -73,11 +79,13 @@ class LinuxPackageTest(unittest.TestCase):
         self.assertEqual({name for name, mode in modes.items() if mode & 0o7000}, {'opt/breezer/chrome-sandbox'})
         self.assertEqual(modes['opt/breezer/chrome-sandbox'], 0o4755)
         self.assertEqual(modes['usr/bin/breezer'], 0o755)
+        self.assertEqual(modes['opt/breezer/helium'], 0o755)
+        self.assertEqual(modes['opt/breezer/helium_crashpad_handler'], 0o755)
         self.assertIn('opt/breezer/locales/fr.pak', modes)
         self.assertIn('usr/share/icons/hicolor/128x128/apps/breezer.png', modes)
         self.assertFalse(any('Default' in path for path in modes))
         self.assertFalse((self.build / 'chrome_sandbox').stat().st_mode & 0o4000)
-        (self.build / 'chrome').chmod(0o777)
+        (self.build / 'helium').chmod(0o777)
         self.assertEqual(deb.read_bytes(), linux.package(self.build, self.root / 'again').read_bytes())
         with self.assertRaises(FileExistsError):
             linux.package(self.build, self.release)
@@ -117,11 +125,11 @@ class LinuxPackageTest(unittest.TestCase):
         mutations = {
             'branding': lambda p: (p / 'gen/base/version_info/version_info_values.h').write_text('Chromium'),
             'missing': lambda p: (p / 'icudtl.dat').unlink(),
-            'arm': lambda p: (p / 'chrome').write_bytes((p / 'chrome').read_bytes().replace(b'\x3e', b'\xb7')),
+            'arm': lambda p: (p / 'helium').write_bytes((p / 'helium').read_bytes().replace(b'\x3e', b'\xb7')),
             'sandbox': lambda p: (p / 'chrome_sandbox').write_bytes(b'#! /bin/sh'),
             'empty': lambda p: (p / 'chrome_100_percent.pak').write_bytes(b''),
             'truncated': lambda p: (p / 'libEGL.so').write_bytes((p / 'libEGL.so').read_bytes()[:64]),
-            'link': lambda p: (p / 'locales/de.pak').symlink_to(self.build / 'chrome'),
+            'link': lambda p: (p / 'locales/de.pak').symlink_to(self.build / 'helium'),
             'locale': lambda p: (p / 'locales/private info.pak').write_bytes(b'private'),
             'swiftshader': lambda p: (p / 'vk_swiftshader_icd.json').write_bytes(b'{}'),
             'resources': lambda p: (p / 'resources.pak').write_bytes(b'foreign browser'),
@@ -181,6 +189,21 @@ class LinuxPackageTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     verifier.verify(deb, self.version, linux.sha256(deb))
 
+    def test_verify_swiftshader_pair(self):
+        library, config = 'libvk_swiftshader.so', 'vk_swiftshader_icd.json'
+        shutil.copyfile(self.build / 'libEGL.so', self.build / library)
+        (self.build / config).write_bytes(b'{}')
+        complete = linux.package(self.build, self.release)
+        verifier.verify(complete, self.version, linux.sha256(complete))
+        for missing in (library, config):
+            with self.subTest(missing=missing):
+                files = linux.payload(self.build)
+                del files['opt/breezer/' + missing]
+                with patch.object(linux, 'payload', return_value=files):
+                    deb = linux.package(self.build, self.root / missing)
+                with self.assertRaisesRegex(ValueError, 'Incomplete SwiftShader'):
+                    verifier.verify(deb, self.version, linux.sha256(deb))
+
     def test_reject_maintainer_scripts(self):
         original = linux.write_tar
 
@@ -215,7 +238,7 @@ class LinuxPackageTest(unittest.TestCase):
         with patch.object(verifier.subprocess, 'check_output', dpkg), patch.object(
                 verifier, 'Path', lambda path: InstalledRoot() if path == '/' else Path(path)):
             verifier.verify(deb, self.version, digest, installed=True)
-            (self.build / 'chrome').write_bytes(bytes(120))
+            (self.build / 'helium').write_bytes(bytes(120))
             with self.assertRaisesRegex(ValueError, 'Installed file differs'):
                 verifier.verify(deb, self.version, digest, installed=True)
             # --installed must still enforce architecture when disk and package agree.
@@ -227,15 +250,17 @@ class LinuxPackageTest(unittest.TestCase):
     def test_launcher_isolates_profile_and_preserves_arguments(self):
         script = (linux.LINUX / 'breezer').read_text()
         self.assertNotIn('sandbox', script)
-        stub = 'printf "%s\\n" "$CHROME_USER_DATA_DIR" "$CHROME_DESKTOP" "$CHROME_WRAPPER"'
-        launcher = script.replace('exec /opt/breezer/chrome', stub)
+        self.assertIn('exec /opt/breezer/helium ', script)
+        stub = 'printf "%s\\n" "$CHROME_USER_DATA_DIR" "$HELIUM_DESKTOP" "$CHROME_WRAPPER"'
+        launcher = script.replace('exec /opt/breezer/helium', stub)
         for config, expected in [('/tmp/test home', '/tmp/test home'), ('relative', '/fake/.config')]:
             result = subprocess.check_output(['sh', '-c', launcher, 'breezer', '--', 'https://example.test/a b'],
                                              env={'XDG_CONFIG_HOME': config, 'HOME': '/fake',
                                                   'CHROME_USER_DATA_DIR': '/unrelated'}, text=True)
             self.assertEqual(result.splitlines(), [expected + '/breezer', 'breezer.desktop', '/usr/bin/breezer',
-                                                  '--class=Breezer', '--', 'https://example.test/a b'])
+                                                  '--class=breezer', '--', 'https://example.test/a b'])
         desktop = linux.LINUX / 'breezer.desktop'
+        self.assertIn('StartupWMClass=breezer\n', desktop.read_text())
         self.assertIn('Exec=/usr/bin/breezer -- %U\n', desktop.read_text())
         if shutil.which('desktop-file-validate'):
             subprocess.run(['desktop-file-validate', desktop], check=True)

@@ -103,6 +103,7 @@ def verify(deb, version, digest, *, previous=None, installed=False):
                 raise ValueError(f'Installed file differs from package: {name}')
 
     read_tar(deb, 'data', check_data)
+    linux.check_swiftshader({name.removeprefix('opt/breezer/') for name in files})
     missing = (required | linux.DESKTOP.keys()) - files
     if missing:
         raise ValueError(f'Missing package files: {sorted(missing)}')
