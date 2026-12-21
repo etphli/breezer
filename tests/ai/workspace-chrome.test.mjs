@@ -245,15 +245,17 @@ test('the downloads footer follows browser state and keeps actions on eligible d
       const items = [];
       window.changeDownloads = (rows, event = 'changed') => {
         items.splice(0, items.length, ...rows);
-        if (event) listeners.get(event)?.();
+        if (event === 'changed') {
+          for (const item of rows) listeners.get(event)?.({ id: item.id, state: { current: item.state } });
+        } else if (event) listeners.get(event)?.();
       };
       Object.defineProperty(navigator, 'clipboard', { value: {
         writeText: async text => fx.calls.push(['copy', text]),
       } });
       chrome.downloads = {
         showDefaultFolder: () => fx.calls.push(['folder']),
-        search: async ({ state, endedAfter }) => items.filter(item =>
-          item.state === state && (!endedAfter || item.endTime > endedAfter)),
+        search: async ({ id, state, endedAfter }) => items.filter(item =>
+          state !== 'interrupted' && (id == null || id === item.id) && (!state || item.state === state) && (!endedAfter || item.endTime > endedAfter)),
         onCreated: event('created'), onChanged: event('changed'), onErased: event('erased'),
         pause: id => fx.calls.push(['pause', id]),
         resume: id => fx.calls.push(['resume', id]),
@@ -302,6 +304,20 @@ test('the downloads footer follows browser state and keeps actions on eligible d
     assert.equal(await streaming.locator('progress').isVisible(), false);
 
     const endTime = await page.evaluate(() => new Date().toISOString());
+    const interrupted = { ...known, state: 'interrupted', exists: false, canResume: true };
+    await show([interrupted, { ...interrupted, id: 2, filename: unknown.filename, canResume: false },
+      { ...interrupted, id: 3, filename: blocked.filename, danger: 'file' },
+      { ...interrupted, id: 9, filename: '/test/canceled.txt', error: 'USER_CANCELED' },
+      { ...interrupted, id: 4, filename: privateItem.filename, incognito: true }]);
+    await sample.getByText('Interrupted', { exact: true }).waitFor({ timeout: 1500 });
+    assert.equal(await item('canceled.txt').count(), 0);
+    assert.equal(await trigger.getAttribute('aria-label'), 'Downloads');
+    assert.equal(await item('private.txt').count(), 0);
+    assert.equal(await item('review.txt').getByRole('button').count(), 0);
+    assert.equal(await streaming.getByRole('button').count(), 0);
+    assert.deepEqual(await sample.getByRole('button').allTextContents(), ['Resume']);
+    if (process.env.BREEZER_RESUME_EVIDENCE) await panel.screenshot({ path: process.env.BREEZER_RESUME_EVIDENCE });
+    await sample.getByRole('button', { name: 'Resume' }).click();
     const complete = { ...known, state: 'complete', endTime };
     await show([complete, { ...unknown, state: 'complete', endTime, exists: false }]);
     await sample.getByRole('button', { name: 'Show in folder' }).click();
@@ -309,7 +325,7 @@ test('the downloads footer follows browser state and keeps actions on eligible d
     assert.equal(await streaming.getByText('File missing').isVisible(), true);
     assert.equal(await streaming.getByRole('button').count(), 0);
     assert.deepEqual((await page.evaluate(() => fx.calls)).filter(([name]) =>
-      ['pause', 'resume', 'show', 'open'].includes(name)), [['pause', 1], ['resume', 1], ['show', 1], ['open', 1]]);
+      ['pause', 'resume', 'show', 'open'].includes(name)), [['pause', 1], ['resume', 1], ['resume', 1], ['show', 1], ['open', 1]]);
     const bounds = await panel.boundingBox();
     const buttonBounds = await trigger.boundingBox();
     assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 230);
@@ -368,6 +384,36 @@ test('the downloads footer follows browser state and keeps actions on eligible d
     assert.equal(await panel.isVisible(), false);
     await page.waitForFunction(() => fx.tabs.some(tab => tab.url === 'chrome://downloads/'));
     await show([], 'erased');
+    await trigger.waitFor({ state: 'hidden' });
+    await page.setViewportSize({ width: 230, height: 720 });
+    await show([interrupted, { ...interrupted, id: 4, filename: privateItem.filename, incognito: true }]);
+    await trigger.click();
+    await sample.getByText('Interrupted', { exact: true }).waitFor();
+    // The reloaded sidebar receives no new download events.
+    await page.addInitScript(rows => {
+      document.addEventListener('readystatechange', () => {
+        if (document.readyState !== 'interactive') return;
+        window.changeDownloads(rows, null);
+        if (sessionStorage.getItem('pauseLookup')) {
+          sessionStorage.removeItem('pauseLookup');
+          const search = chrome.downloads.search;
+          chrome.downloads.search = query => {
+            if (query.id == null) return search(query);
+            window.pendingLookup = true;
+            return new Promise(() => {});
+          };
+        }
+      });
+    }, [interrupted, { ...interrupted, id: 4, filename: privateItem.filename }]);
+    await page.evaluate(() => sessionStorage.setItem('pauseLookup', '1'));
+    await page.reload();
+    await page.waitForFunction(() => window.pendingLookup, null, { timeout: 3000 });
+    await page.reload();
+    await trigger.click({ timeout: 3000 });
+    await sample.getByRole('button', { name: 'Resume' }).waitFor({ timeout: 3000 });
+    assert.equal(await item('private.txt').count(), 0, 'no private ID survived reload');
+    await page.keyboard.press('Escape');
+    await page.clock.fastForward(16000);
     await trigger.waitFor({ state: 'hidden' });
     assert.deepEqual(errors, []);
   } finally {
