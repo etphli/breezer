@@ -21,9 +21,10 @@ if (intro) {
   try { seen = sessionStorage.getItem('breezer.intro') === '1'; sessionStorage.setItem('breezer.intro', '1'); } catch {}
   if (seen || calm()) intro.remove();
   else {
-    introDelay = 1150;
-    setTimeout(() => { intro.classList.add('out'); air.gust(1.6); }, 1050);
-    setTimeout(() => intro.remove(), 2200);
+    introDelay = 420;
+    setTimeout(() => intro.classList.add('out'), 420);
+    setTimeout(() => air.gust(1.6), 1050);
+    setTimeout(() => intro.remove(), 950);
   }
 }
 
@@ -77,19 +78,20 @@ document.querySelectorAll('.duo .frame').forEach((el, n) => el.style.setProperty
 
 // The hero's parts arrive one after another, after the opening gust and its headline.
 for (const group of document.querySelectorAll('.hero, .get-copy, .install-steps')) {
-  const base = group.classList.contains('hero') ? introDelay + 700 : 0;
-  [...group.querySelectorAll('.reveal')].forEach((el, n) => el.style.setProperty('--d', `${base + n * 130}ms`));
+  const base = group.classList.contains('hero') ? introDelay + 160 : 0;
+  [...group.querySelectorAll('.reveal')].forEach((el, n) => el.style.setProperty('--d', `${base + n * 65}ms`));
 }
 document.querySelector('.hero .title')?.style.setProperty('--d', `${introDelay}ms`);
 
 const io = new IntersectionObserver((entries) => {
   for (const entry of entries) {
-    if (!entry.isIntersecting) continue;
+    if (entry.target.matches('.wave')) entry.target.classList.toggle('visible', entry.isIntersecting);
+    if (!entry.isIntersecting || entry.target.classList.contains('in')) continue;
     entry.target.classList.add('in');
-    io.unobserve(entry.target);
+    if (!entry.target.matches('.wave')) io.unobserve(entry.target);
     if (entry.target.matches('.specs-row > div') && !calm()) scramble(entry.target.querySelector('dd'));
   }
-}, { rootMargin: '0px 0px -8% 0px' });
+}, { rootMargin: '160px 0px' });
 for (const el of document.querySelectorAll('.split, .reveal, .blow, .rise')) io.observe(el);
 
 // Letters flicker through random characters before settling on the real text.
@@ -111,37 +113,6 @@ function scramble(el) {
 // ---------------------------------------- scroll: landing, drift, progress
 
 const app = document.querySelector('.app');
-const drifts = [...document.querySelectorAll('[data-drift]')];
-let lastY = scrollY;
-let velocity = 0;
-let driftX = 0;
-function frame() {
-  velocity = velocity * 0.88 + (scrollY - lastY) * 0.12;
-  lastY = scrollY;
-  if (!calm()) {
-    if (app) {
-      const top = app.getBoundingClientRect().top;
-      app.style.setProperty('--p', clamp((innerHeight - top) / (innerHeight * 0.75)).toFixed(4));
-    }
-    if (drifts.length) {
-      driftX += 0.5 + Math.abs(velocity) * 0.6;
-      for (const row of drifts) {
-        const half = row.scrollWidth / 2;
-        const dir = Number(row.dataset.drift);
-        const x = dir > 0 ? -(driftX % half) : -half + (driftX % half);
-        row.style.setProperty('--x', `${x.toFixed(1)}px`);
-        row.style.setProperty('--k', `${clamp(velocity * -0.6, -18, 18).toFixed(2)}deg`);
-      }
-    }
-    const max = root.scrollHeight - innerHeight;
-    root.style.setProperty('--sp', max > 0 ? (scrollY / max).toFixed(4) : '0');
-  } else if (app) {
-    app.style.setProperty('--p', '1');
-  }
-  requestAnimationFrame(frame);
-}
-requestAnimationFrame(frame);
-
 // --------------------------------------------------- the window's controls
 
 if (app) {
@@ -249,16 +220,24 @@ const cursor = document.querySelector('.cursor');
 const hotSelector = 'a, button, label, input, [role="radio"]';
 if (cursor) {
   let cx = -100, cy = -100, tx = -100, ty = -100;
-  addEventListener('pointermove', (e) => { tx = e.clientX; ty = e.clientY; cursor.classList.toggle('hot', !!e.target.closest?.(hotSelector)); }, { passive: true });
+  let following = false;
+  addEventListener('pointermove', (e) => {
+    if (calm() || !fine.matches) return;
+    tx = e.clientX;
+    ty = e.clientY;
+    cursor.classList.toggle('hot', !!e.target.closest?.(hotSelector));
+    if (!following) requestAnimationFrame(follow);
+    following = true;
+  }, { passive: true });
   addEventListener('pointerdown', () => cursor.classList.add('press'));
   addEventListener('pointerup', () => cursor.classList.remove('press'));
   const follow = () => {
     cx += (tx - cx) * 0.2; cy += (ty - cy) * 0.2;
     cursor.style.setProperty('--cx', `${cx.toFixed(1)}px`);
     cursor.style.setProperty('--cy', `${cy.toFixed(1)}px`);
-    requestAnimationFrame(follow);
+    following = Math.abs(cx - tx) + Math.abs(cy - ty) > 0.2;
+    if (following) requestAnimationFrame(follow);
   };
-  if (!calm() && fine.matches) requestAnimationFrame(follow);
 }
 
 for (const el of document.querySelectorAll('.magnetic')) {
@@ -283,13 +262,20 @@ const pointer = { x: -1e4, y: -1e4 };
 addEventListener('pointermove', (e) => { pointer.x = e.clientX; pointer.y = e.clientY; }, { passive: true });
 const air = { refresh() {}, burst() {}, gust() {} };
 
-if (canvas && !calm()) {
+if (canvas) {
   const ctx = canvas.getContext('2d');
   const colorSample = document.createElement('canvas');
   colorSample.width = colorSample.height = 1;
   const sample = colorSample.getContext('2d', { willReadFrequently: true });
   let w = 0, h = 0, particles = [], sparks = [], tint = '236, 232, 220', surge = 0;
+  // Reuse the original three-decimal colours across particles and frames.
+  const strokes = [];
+  function strokeColor(alpha) {
+    const index = Math.round(alpha * 1000);
+    return strokes[index] ??= `rgba(${tint}, ${alpha.toFixed(3)})`;
+  }
   air.refresh = () => {
+    strokes.length = 0;
     const probe = document.createElement('i');
     probe.style.color = 'var(--accent)';
     document.body.append(probe);
@@ -302,6 +288,7 @@ if (canvas && !calm()) {
   };
   air.gust = (strength = 1) => { surge = Math.max(surge, strength); };
   air.burst = (x, y, count = 40) => {
+    if (calm()) return;
     for (let n = 0; n < count; n++) {
       const a = Math.random() * Math.PI * 2, v = 2 + Math.random() * 7;
       sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: 35 + Math.random() * 40, width: 0.8 + Math.random() * 1.6 });
@@ -331,11 +318,24 @@ if (canvas && !calm()) {
     Math.cos(y * 0.0034 - t * 0.00017) * 0.7 +
     Math.sin((x + y) * 0.0012 + t * 0.0003) * 0.5;
 
-  let running = true;
-  document.addEventListener('visibilitychange', () => { running = !document.hidden; if (running) requestAnimationFrame(draw); });
+  // Keep the original scroll response in the wind frame, without a
+  // second animation loop measuring layout and writing styles.
+  let lastY = scrollY, velocity = 0;
+  let frameId;
+  function syncWind() {
+    cancelAnimationFrame(frameId);
+    lastY = scrollY;
+    if (calm()) ctx.clearRect(0, 0, w, h);
+    else if (!document.hidden) frameId = requestAnimationFrame(draw);
+  }
+  document.addEventListener('visibilitychange', syncWind);
+  reduce.addEventListener('change', syncWind);
 
   function draw(t) {
-    if (!running) return;
+    frameId = requestAnimationFrame(draw);
+    const y = scrollY;
+    velocity = velocity * 0.88 + (y - lastY) * 0.12;
+    lastY = y;
     surge *= 0.975;
     ctx.globalCompositeOperation = 'destination-out';
     ctx.fillStyle = `rgba(0,0,0,${(0.085 - surge * 0.015).toFixed(3)})`;
@@ -357,7 +357,7 @@ if (canvas && !calm()) {
         vy += (dx / d) * f + (dy / d) * f * 0.35;
       }
       const alpha = Math.sin(Math.PI * (p.life / p.max)) * (p.bright ? 0.26 : 0.09) * (1 + surge * 1.4);
-      ctx.strokeStyle = `rgba(${tint}, ${alpha.toFixed(3)})`;
+      ctx.strokeStyle = strokeColor(alpha);
       ctx.lineWidth = p.width;
       ctx.beginPath();
       ctx.moveTo(p.x, p.y);
@@ -369,7 +369,7 @@ if (canvas && !calm()) {
     for (let n = sparks.length - 1; n >= 0; n--) {
       const s = sparks[n];
       const alpha = (1 - s.life / s.max) * 0.7;
-      ctx.strokeStyle = `rgba(${tint}, ${alpha.toFixed(3)})`;
+      ctx.strokeStyle = strokeColor(alpha);
       ctx.lineWidth = s.width;
       ctx.beginPath();
       ctx.moveTo(s.x, s.y);
@@ -379,9 +379,8 @@ if (canvas && !calm()) {
       ctx.stroke();
       if (++s.life > s.max) sparks.splice(n, 1);
     }
-    requestAnimationFrame(draw);
   }
-  requestAnimationFrame(draw);
+  syncWind();
 }
 
 // ---------------------------------------------------------- download page
