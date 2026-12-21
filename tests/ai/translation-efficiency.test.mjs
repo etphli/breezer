@@ -324,3 +324,18 @@ test('viewport lookahead restarts if a page removes the cursor node', async () =
   await h.drain();
   assert.deepEqual(h.messages.find(m => m.type === 'batch').texts, ['visible']);
 });
+
+test('detached cursor retains visible nodes even at the viewport visit limit', async () => {
+  for (const limit of [4, 10]) {
+    const h = fixture(source.replace('visited < 50000', 'visited < ' + limit), 4, 1);
+    h.nodes[0].data = 'above';
+    h.nodes[1].data = 'visible';
+    h.start();
+    await h.step();
+    await h.step();
+    h.nodes[2].isConnected = false;
+    h.mutate();
+    await h.drain();
+    assert.deepEqual(h.messages.find(m => m.type === 'batch').texts, ['visible']);
+  }
+});

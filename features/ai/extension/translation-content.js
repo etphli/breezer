@@ -61,6 +61,7 @@
   // and cap retained nodes even on pages with many overlapping elements.
   function prioritizeViewport() {
     let cursor;
+    const visibleNodes = new Set();
     const range = document.createRange();
     let visited = 0;
     function collect() {
@@ -68,25 +69,26 @@
       if (!active || checkNavigation()) return;
       const root = document.body || document.documentElement;
       if (!cursor || cursor.root !== root || !root.contains(cursor.currentNode)) {
-        // Detached cursors cannot advance. Rebuild the queue without resetting
-        // the work limit, even if the site keeps replacing the same content.
+        // Keep visible nodes across restarts without counting a node twice.
+        // The visit limit still applies on pages that replace content in a loop.
+        for (const node of visibleNodes) if (!root.contains(node)) visibleNodes.delete(node);
         cursor = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-        priority = [];
       }
       const deadline = performance.now() + 8;
       let node;
-      while (visited < 50000 && priority.length < 256 && (node = cursor.nextNode())) {
+      while (visited < 50000 && visibleNodes.size < 256 && (node = cursor.nextNode())) {
         visited++;
         if (allowed(node)) {
           range.selectNodeContents(node);
           const rect = range.getBoundingClientRect();
-          if (rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth) priority.push(node);
+          if (rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth) visibleNodes.add(node);
         }
         if (performance.now() >= deadline) {
           viewportTimer = setTimeout(collect, 0);
           return;
         }
       }
+      priority = [...visibleNodes];
       scan();
     }
     collect();

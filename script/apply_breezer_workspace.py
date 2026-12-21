@@ -549,18 +549,17 @@ def _tab_api_replacements():
           contents->GetVisibility() != content::Visibility::HIDDEN ||
           contents->GetController().GetPendingEntry() || contents->IsLoading() ||
           contents->IsCurrentlyAudible() || contents->IsBeingCaptured() ||
+          !contents->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
+        return RespondNow(Error("Protected tab cannot be discarded."));
+      }
+      const auto page = performance_manager::PerformanceManager::
+          GetPrimaryPageNodeForWebContents(contents);
+      if (!page || page->HadUserEdits() || page->UsesWebRTC() ||
           LiveState::IsCapturingAudio(contents) ||
           LiveState::IsCapturingVideo(contents) ||
           LiveState::IsCapturingWindow(contents) ||
           LiveState::IsCapturingDisplay(contents) ||
           LiveState::IsBeingMirrored(contents) ||
-          !contents->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
-        return RespondNow(Error("Protected tab cannot be discarded."));
-      }
-      auto node = performance_manager::PerformanceManager::
-          GetFrameNodeForRenderFrameHost(contents->GetPrimaryMainFrame());
-      const auto* page = node ? node->GetPageNode() : nullptr;
-      if (!page || page->HadUserEdits() || page->UsesWebRTC() ||
           page->HasPictureInPicture() || page->IsHoldingWebLock() ||
           page->IsHoldingBlockingIndexedDBLock()) {
         return RespondNow(Error("Protected tab cannot be discarded."));
@@ -571,7 +570,6 @@ def _tab_api_replacements():
     return [
         (include, include + """
 #include "components/performance_manager/public/decorators/page_live_state_decorator.h"
-#include "components/performance_manager/public/graph/frame_node.h"
 #include "components/performance_manager/public/graph/page_node.h"
 #include "components/performance_manager/public/performance_manager.h"
 """.rstrip()),

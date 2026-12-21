@@ -51,6 +51,9 @@ class SleepTests(unittest.TestCase):
         for part in source.split('return RespondNow(Error("Protected tab')[:-1]:
             conditions.append(part.rsplit("if (", 1)[1].strip().removesuffix(") {"))
         self.assertEqual(len(conditions), 2)
+        self.assertIn("GetPrimaryPageNodeForWebContents(contents)", source)
+        self.assertNotIn("LiveState::", conditions[0])
+        self.assertTrue(conditions[1].startswith("!page ||"))
         expressions = [
             "!performance_manager::PerformanceManager::IsAvailable()",
             "!lifecycle", "!lifecycle->IsAutoDiscardable()",
