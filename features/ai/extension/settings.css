@@ -137,7 +137,6 @@ body.route-settings {
 .context-save { align-items: center; padding: 12px 16px; border-top: 1px solid var(--set-rule); margin: 0; }
 .context-save .field-note { margin: 0; }
 .context-settings .setting-group > .setting-details { padding: 12px 16px; margin: 0; border-top: 1px solid var(--set-rule); }
-#collapse[aria-pressed="true"] { background: var(--hover); color: var(--accent); }
 @media (max-width: 560px) {
   .settings-head-inner { min-height: 60px; }
   .crumbs h1 { font-size: 18px; line-height: 24px; }

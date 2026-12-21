@@ -40,6 +40,35 @@ async function openSidebar({ seed: initial = seed(), w = 7, viewport = { width: 
   return { page, errors };
 }
 
+test('Today leaves sidebar visibility to the toolbar in both themes and the compact rail', { skip }, async () => {
+  const { page, errors } = await openSidebar({ contextOptions: { reducedMotion: 'reduce' } });
+  await page.locator('#today .row.active').waitFor();
+  const divider = page.locator('.divider-row');
+  for (const [width, colorScheme] of [[260, 'dark'], [218, 'light'], [56, 'dark']]) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.emulateMedia({ colorScheme });
+    await page.waitForFunction(theme => document.documentElement.dataset.scheme === theme, colorScheme);
+    await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/today-${colorScheme}-${width}.png` });
+    assert.deepEqual(await divider.locator('button').evaluateAll(nodes => nodes.map(node => node.id)),
+      ['organize-tabs', 'clear-today']);
+    if (width === 56) {
+      assert.equal(await divider.isVisible(), false);
+      continue;
+    }
+    const organize = divider.locator('#organize-tabs');
+    const clear = divider.locator('#clear-today');
+    const left = await organize.boundingBox();
+    const right = await clear.boundingBox();
+    assert.ok(left.x + left.width <= right.x && right.x + right.width <= width);
+    await organize.focus();
+    await page.keyboard.press('Tab');
+    assert.ok(await clear.evaluate(node => node === document.activeElement));
+    await page.keyboard.press('Tab');
+    assert.ok(await page.locator('#new-tab').evaluate(node => node === document.activeElement));
+  }
+  assert.deepEqual(errors, []);
+});
+
 test('compact folder disclosure stays inside the rail at every sidebar font size', { skip }, async () => {
   const { page } = await openSidebar({ viewport: { width: 42, height: 820 }, contextOptions: { reducedMotion: 'reduce' } });
   const folder = page.locator('.folder').first();
@@ -99,17 +128,10 @@ test('empty Settings-created spaces and sidebar controls respond to held clicks'
   await page.getByRole('menuitem', { name: 'Pin tab', exact: true }).click();
   await page.locator('#pinned [data-key^="e:"]').waitFor();
   await page.waitForFunction(() => window.fx.tabs.find(tab => tab.id === 4)?.pinned);
-  await page.getByRole('button', { name: 'Keep sidebar visible' }).click({ delay: 120 });
-  await page.waitForFunction(() => window.fx.appearance.alwaysShowSidebar === true);
-  assert.equal(await page.locator('#collapse').getAttribute('aria-pressed'), 'true');
-  assert.equal(await page.evaluate(() => window.fx.appearance.sidebarMode), 'expanded', 'Pinning does not compact the sidebar');
+  assert.equal(await page.evaluate(() => window.fx.appearance.alwaysShowSidebar), false, 'Tab pinning leaves sidebar visibility unchanged');
   await page.reload();
-  await page.getByRole('button', { name: 'Auto-hide sidebar' }).waitFor();
-  assert.equal(await page.evaluate(() => window.fx.appearance.alwaysShowSidebar), true, 'Pin preference survives reload');
-  await page.getByRole('button', { name: 'Auto-hide sidebar' }).click({ delay: 120 });
-  await page.waitForFunction(() => window.fx.appearance.alwaysShowSidebar === false);
-  assert.equal(await page.locator('#collapse').getAttribute('aria-pressed'), 'false');
-  assert.equal(await page.evaluate(() => window.fx.appearance.sidebarMode), 'expanded', 'Unpinning preserves the chosen sidebar mode');
+  await page.locator('#pinned [data-key^="e:"]').waitFor();
+  assert.equal(await page.locator('#collapse').count(), 0);
   await page.getByRole('tab', { name: /^Work,/, selected: true }).press('Shift+F10');
   await page.getByRole('menuitem', { name: 'New space', exact: true }).click();
   await page.getByRole('button', { name: 'Create', exact: true }).click();
@@ -906,7 +928,7 @@ test('Arc-style sidebar and settings work against the chrome.* fixture', { skip 
   assert.deepEqual(await tree.getByRole('treeitem').allInnerTexts(), ['Arc-style sidebar · Pull request #42', 'Arc review notes', 'Mail — 3 unread']);
   assert.equal(await page.getByRole('treeitem', { name: /Pull request #42/ }).getAttribute('aria-selected'), 'true');
   assert.equal(await page.getByRole('treeitem', { name: 'Sidebar spec, asleep' }).count(), 1, 'unbound pinned entry is asleep');
-  assert.equal(await page.locator('#collapse').isVisible(), true);
+  assert.equal(await page.locator('#collapse').count(), 0);
   await captureScreenshot(page, { animations: 'disabled', path: `${evidence}/workspace-sidebar.png` });
 
   const spaceTone = await page.locator('#sidebar').getAttribute('data-tone');
@@ -980,10 +1002,6 @@ test('Arc-style sidebar and settings work against the chrome.* fixture', { skip 
   assert.equal(await page.locator('#pinned').getByRole('treeitem', { name: 'Linear' }).count(), 1, 'pinned binding survives (live, not asleep)');
   assert.equal(await page.locator('#pinned').getByRole('treeitem', { name: 'Arc review notes' }).count(), 1, 'pin made this session survives');
   assert.equal(await tree.getByRole('treeitem', { name: /Miso/ }).count(), 0, 'Personal tabs stay out of Work');
-
-  // Pinning calls the native bridge without changing the compact preference.
-  await page.getByRole('button', { name: 'Keep sidebar visible' }).click();
-  await page.waitForFunction(() => window.fx.calls.some(([name, patch]) => name === 'setAppearance' && patch.alwaysShowSidebar === true));
 
   // Dark scheme.
   await page.emulateMedia({ colorScheme: 'dark' });
@@ -1101,7 +1119,7 @@ test('Arc-style sidebar and settings work against the chrome.* fixture', { skip 
   const sidebarWithoutBridge = await newPage({ bridge: false });
   await sidebarWithoutBridge.goto(`${base}/workspace.html#/sidebar?w=7`);
   await sidebarWithoutBridge.getByRole('treeitem', { name: /Pull request #42/ }).waitFor();
-  assert.equal(await sidebarWithoutBridge.locator('#collapse').isVisible(), false, 'no collapse button without native support');
+  assert.equal(await sidebarWithoutBridge.locator('#collapse').count(), 0, 'no collapse button without native support');
 
   // Whole-window composition for review.
   const windowPage = await newPage({ bridge: true }, { width: 1280, height: 800 });
