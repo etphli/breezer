@@ -298,6 +298,18 @@
                   <input id="automation-enabled" class="toggle" type="checkbox" disabled>
                 </div>
                 <p class="field-error" id="automation-error" role="alert" hidden>Couldn’t save the browser control setting.</p>
+                <div class="setting-row" data-search-terms="agents command line cli automation">
+                  <label class="setting-label" for="agent-enabled">Allow external programs
+                    <small id="agent-gate">Turn on Allow browser control first.</small>
+                    <small>Approve programs individually. Each gets its own tab group and a Stop button. Sharing an existing tab requires another approval.</small>
+                  </label>
+                  <input id="agent-enabled" class="toggle" type="checkbox" disabled>
+                </div>
+                <p class="field-error" id="agent-error" role="alert" hidden></p>
+                <div class="setting-row" id="agent-grants">
+                  <div class="setting-label"><span>Allowed programs</span><small id="agent-empty" hidden>No programs have access.</small></div>
+                  <button class="button danger" id="agent-revoke-all" hidden>Revoke all</button>
+                </div>
               </div>
             </section>
             <section class="settings-section" aria-labelledby="content-filter-heading">

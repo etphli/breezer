@@ -333,7 +333,7 @@ fi
 while IFS= read -r -d '' BREEZER_NODE; do
   codesign --force --sign - "$BREEZER_NODE"
   codesign --verify --strict "$BREEZER_NODE"
-done < <(find "$BREEZER_APP/Contents/Frameworks/Breezer Framework.framework/Versions" -path '*/Resources/breezer_ai/runtime/node' -type f -print0)
+done < <(find "$BREEZER_APP/Contents/Frameworks/Breezer Framework.framework/Versions" \( -path '*/Resources/breezer_ai/runtime/node' -o -path '*/Resources/breezer_ai/host/agent-peer' \) -type f -print0)
 if [[ -n "${BREEZER_RUST_LOCAL_HOST:-}" ]]; then
   BREEZER_HOST="$BREEZER_APP/Contents/Frameworks/Breezer Framework.framework/Versions/Current/Resources/breezer_ai/host/launch.sh"
   codesign --force --sign - "$BREEZER_HOST"
