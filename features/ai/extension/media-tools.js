@@ -62,7 +62,14 @@ function registerAutoPip(api) {
     if (area === 'local' && Object.keys(changes).some(key => key.startsWith(AUTO_PIP_PREFIX))) { refresh(); sync(); }
   });
   api.tabs.onActivated?.addListener(sync);
-  api.tabs.onUpdated?.addListener((id, change, tab) => { if (change.url && tab?.active) sync(); });
+  // A reload can retain both tab ID and URL during the native permission prompt.
+  const approvals = new Map();
+  api.tabs.onUpdated?.addListener((id, change, tab) => {
+    if (change.status === 'loading' || change.url || change.discarded) approvals.delete(id);
+    if (change.url && tab?.active) sync();
+  });
+  api.tabs.onRemoved.addListener(id => approvals.delete(id));
+  api.tabs.onReplaced?.addListener((added, removed) => approvals.delete(removed));
   api.windows?.onFocusChanged?.addListener(sync);
   return {
     create() {
@@ -81,18 +88,28 @@ function registerAutoPip(api) {
       const site = tab?.active && !tab.incognito && !(info.frameId > 0) && info.pageUrl === tab.url && autoPipSite(tab.url);
       if (!site) return sync();
       const key = AUTO_PIP_PREFIX + site;
+      approvals.delete(tab.id);
       if (!info.checked) {
         return api.storage.local.remove([key, 'breezerAutoPip:' + new URL(tab.url).origin]).catch(() => {}).then(sync);
       }
+      const approval = Symbol();
+      approvals.set(tab.id, approval);
+      const valid = () => approvals.get(tab.id) === approval;
       return api.permissions.request({ origins: [site + '/*'] }).then(async granted => {
-        if (!granted) return sync();
+        if (!granted || !valid()) return sync();
+        const [document] = await api.scripting.executeScript({ target: { tabId: tab.id }, func: () => location.href });
         const current = await api.tabs.get(tab.id);
-        if (!current.active || current.incognito || current.url !== tab.url || current.pendingUrl ||
+        if (!valid() || !document?.documentId || document.frameId !== 0 || document.result !== tab.url ||
+            !current.active || current.incognito || current.url !== tab.url || current.pendingUrl ||
             current.windowId !== tab.windowId) return sync();
         await api.storage.local.set({ [key]: true });
         await refresh();
-        await api.scripting.executeScript({ target: { tabId: tab.id }, files: ['media-tools-autopip.js'] }).catch(() => {});
-      }).catch(() => sync());
+        if (valid()) await api.scripting.executeScript({
+          target: { tabId: tab.id, documentIds: [document.documentId] }, files: ['media-tools-autopip.js'],
+        });
+      }).catch(() => sync()).finally(() => {
+        if (valid()) approvals.delete(tab.id);
+      });
     },
   };
 }

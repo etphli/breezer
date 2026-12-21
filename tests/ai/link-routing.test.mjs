@@ -197,7 +197,13 @@ function popupFixture({ origin = { windowId: 42, index: 2 }, home = { id: 42, ty
       async create(options) { calls.push(['window', options]); return { id: 80, tabs: [{ id: 81 }] }; },
       async update(id, options) { calls.push(['focus', id, options]); },
     },
-    tabs: { async create(options) { calls.push(['tab', options]); return { id: 12 }; } },
+    tabGroups: { async query() { return [{ windowId: 42, id: 11, title: 'Docs' }]; } },
+    tabs: {
+      async create(options) { calls.push(['tab', options]); return { id: 12, windowId: 42, incognito: false }; },
+      async group() { return 11; },
+      async get() { return { groupId: 11, windowId: 42, incognito: false, url: 'about:blank' }; },
+      async update(id, options) { calls.push(['update', id, options]); },
+    },
   });
   const tab = { id: 9, windowId: 70, index: 0, active: true, incognito: false, url: 'https://source.example/' };
   const run = target => {
@@ -214,6 +220,11 @@ test('links routed from a compact window open in its origin window, never a wind
     ['tab', { url: 'https://target.example/', windowId: 42, active: true }],
     ['focus', 42, { focused: true }],
   ]);
+  assert.deepEqual((await run('group:Docs')).slice(-2), [
+    ['update', 12, { url: 'https://target.example/', active: true }],
+    ['focus', 42, { focused: true }],
+  ]);
+  assert.deepEqual(await run('group:Missing'), []);
   const space = await run('space:work');
   assert.deepEqual(space.slice(2), [
     ['session', { 'workspace.open-space.42': { spaceId: 'work', tabId: 12 } }],
@@ -257,5 +268,5 @@ test('a popup routed from a regular tab records a return beside that tab', async
   });
   const tab = { id: 3, windowId: 42, index: 4, active: true, incognito: false, url: 'https://source.example/' };
   await click({ menuItemId: 'breezer-route-link', pageUrl: tab.url, linkUrl: 'https://a.test/' }, tab);
-  assert.deepEqual(calls, [{ compactTabOrigins: [{ tabId: 81, popupId: 80, windowId: 42, index: 5 }] }]);
+  assert.deepEqual(calls, [{ compactTabOrigins: [{ tabId: 81, popupId: 80, windowId: 42, index: 5, sourceId: 3 }] }]);
 });

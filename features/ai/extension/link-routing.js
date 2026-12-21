@@ -92,6 +92,7 @@ async function openInGroup(api, windowId, target, url) {
       || tab.incognito !== false || (tab.pendingUrl || tab.url) !== 'about:blank') return;
     await api.tabs.update(blank.id, { url, active: true });
     opened = true;
+    return true;
   } finally {
     if (!opened) {
       const tab = await api.tabs.get(blank.id).catch(() => null);
@@ -126,10 +127,10 @@ const regular = win => win?.type === 'normal' && win.incognito === false;
 async function sourceHome(api, tab) {
   const win = await api.windows.get(tab.windowId).catch(() => null);
   if (!win || win.id !== tab.windowId || win.incognito !== false) return null;
-  if (regular(win)) return { window: win, index: tab.index };
+  if (regular(win)) return { window: win, index: tab.index, sourceId: tab.id };
   if (win.type !== 'popup') return null;
   const home = await compactHome(api, tab);
-  return home && { window: home.window, index: home.index - 1 };
+  return home && { ...home, index: home.index - 1 };
 }
 
 async function openSpace(api, windowId, tabId, target) {
@@ -155,10 +156,15 @@ async function openLink(api, info, tab) {
   if (target === 'window') return api.windows.create({ url, type: 'normal', focused: true });
   const home = await sourceHome(api, tab);
   if (target === 'popup') {
-    const returnTo = home && { windowId: home.window.id, index: home.index + 1 };
+    const returnTo = home && { windowId: home.window.id, index: home.index + 1, sourceId: home.sourceId };
     return openCompact(api, url, returnTo);
   }
-  if (isGroupTarget(target)) return home && openInGroup(api, home.window.id, target, url);
+  if (isGroupTarget(target)) {
+    if (home && await openInGroup(api, home.window.id, target, url) && home.window.id !== tab.windowId) {
+      await api.windows.update(home.window.id, { focused: true }).catch(() => {});
+    }
+    return;
+  }
   if (!home) {
     // A compact window without a recorded origin, or a closed origin.
     const opened = await api.windows.create({ url, type: 'normal', focused: true });

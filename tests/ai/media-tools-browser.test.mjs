@@ -531,6 +531,7 @@ test('approved sites float on every visit, keep playing when dismissed and retur
         async contains({ origins }) { return origins.every(origin => this.granted.has(origin)); },
         async request({ origins }) {
           requested.push(origins);
+          if (globalThis.hold) await new Promise(resolve => { globalThis.completePrompt = resolve; });
           if (allow) origins.forEach(origin => this.granted.add(origin));
           return allow;
         },
@@ -607,6 +608,17 @@ test('approved sites float on every visit, keep playing when dismissed and retur
   assert.deepEqual(await stored(), []);
   assert.deepEqual(await registered(), []);
   assert.equal(await menuChecked(), false);
+
+  // A same-URL reload while the prompt is pending replaces the approved document.
+  await worker.evaluate(() => { globalThis.allow = true; globalThis.hold = true; });
+  const interrupted = click('breezer-media-autopip', true);
+  await until(() => worker.evaluate(() => !!globalThis.completePrompt), true);
+  await page.reload();
+  await start();
+  await worker.evaluate(() => { globalThis.hold = false; globalThis.completePrompt(); });
+  await interrupted;
+  assert.deepEqual(await stored(), []);
+  assert.deepEqual(await registered(), []);
 
   // Approval asks for this one site only, then floats on tab switches without
   // moving keyboard focus.

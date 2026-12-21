@@ -87,5 +87,5 @@ test('compact link menu preserves the window and insertion point beside its sour
   };
   registerLinkActions(api);
   await clicked({ menuItemId: 'breezer-compact-link', pageUrl: source.url, linkUrl: 'https://target.test/' }, source);
-  assert.deepEqual(saved.compactTabOrigins, [{ tabId: 15, popupId: 7, windowId: 4, index: 4 }]);
+  assert.deepEqual(saved.compactTabOrigins, [{ tabId: 15, popupId: 7, windowId: 4, index: 4, sourceId: 9 }]);
 });

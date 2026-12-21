@@ -80,7 +80,10 @@ test('the page menu requests one site inside the click and registers only approv
       async registerContentScripts([script]) { registered = script; },
       async updateContentScripts([script]) { registered = script; },
       async unregisterContentScripts() { registered = null; },
-      async executeScript(details) { log.push(['inject', details.target.tabId, ...details.files]); },
+      async executeScript(details) {
+        if (details.func) return [{ frameId: 0, result: tab.url, documentId: 'original' }];
+        log.push(['inject', details.target.tabId, ...details.files, details.target.documentIds]);
+      },
     },
     contextMenus: { onClicked: event(), remove(id, done) { done(); }, create(item, done) { done?.(); }, update(id, value, done) { log.push(['menu', value.checked]); done?.(); } },
   };
@@ -111,6 +114,14 @@ test('the page menu requests one site inside the click and registers only approv
   assert.equal(registered, null);
 
   allow = true;
+  const interrupted = click(true);
+  api.tabs.onUpdated.fire(tab.id, { status: 'loading' }, tab);
+  await interrupted;
+  await settle();
+  assert.deepEqual(local, {}, 'a reload at the same URL cancels the pending decision');
+  assert.equal(registered, null);
+  assert.equal(log.some(entry => entry[0] === 'inject'), false);
+
   const approved = click(true);
   assert.deepEqual(log.at(-1), ['request', 'https://video.example/*']);
   await approved;
@@ -118,7 +129,7 @@ test('the page menu requests one site inside the click and registers only approv
   assert.deepEqual(local, { [AUTO_PIP_PREFIX + 'https://video.example']: true });
   assert.deepEqual(registered.matches, ['https://video.example/*']);
   assert.deepEqual(registered.js, ['media-tools-autopip.js']);
-  assert.ok(log.some(entry => entry.join() === 'inject,7,media-tools-autopip.js'));
+  assert.deepEqual(log.find(entry => entry[0] === 'inject'), ['inject', 7, 'media-tools-autopip.js', ['original']]);
   assert.deepEqual(log.filter(([kind]) => kind === 'menu').at(-1), ['menu', true]);
 
   // A stored approval without a grant is dropped, and a later grant does not revive it.

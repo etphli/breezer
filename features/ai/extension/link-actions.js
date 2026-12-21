@@ -54,7 +54,7 @@ export function registerLinkActions(api) {
     if (!/^https?:\/\//i.test(info.linkUrl)) return;
     if (info.menuItemId === openId) {
       return openCompact(api, info.linkUrl, {
-        windowId: tab.windowId, index: tab.index + 1,
+        windowId: tab.windowId, index: tab.index + 1, sourceId: tab.id,
       }).catch(() => {});
     } else if (info.menuItemId === copyId) {
       void api.scripting.executeScript({

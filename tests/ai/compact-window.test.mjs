@@ -114,3 +114,14 @@ test('an origin that closes during the move falls back only while the tab stays 
   assert.equal(await promoteCompact(api, tab), null);
   assert.deepEqual(calls, []);
 });
+
+test('a routed popup follows the source tab after reordering and falls back after closure', async () => {
+  for (const present of [true, false]) {
+    const { api, windows, tab } = fixture();
+    await api.storage.session.set({ [ORIGINS_KEY]: [
+      { tabId: 9, popupId: 70, windowId: 42, sourceId: 24, index: 1 },
+    ] });
+    if (present) windows[42].tabs[3].id = 24;
+    assert.deepEqual(await promoteCompact(api, tab), { windowId: 42, index: present ? 4 : 1 });
+  }
+});

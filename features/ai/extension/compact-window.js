@@ -26,7 +26,13 @@ export async function compactHome(api, tab) {
   const origin = (await readOrigins(api)).find(entry => entry.tabId === tab.id && entry.popupId === tab.windowId);
   if (!origin) return null;
   const home = await api.windows.get(origin.windowId, { populate: true }).catch(() => null);
-  return regular(home) ? { window: home, index: origin.index } : null;
+  if (!regular(home)) return null;
+  return { window: home, index: returnIndex(home.tabs || [], origin), sourceId: origin.sourceId };
+}
+
+function returnIndex(tabs, origin) {
+  const current = Number.isInteger(origin.sourceId) ? tabs.findIndex(tab => tab.id === origin.sourceId) : -1;
+  return current < 0 ? origin.index : current + 1;
 }
 
 // Open a web link in a compact window. `returnTo` names the regular window
@@ -41,7 +47,9 @@ export function openCompact(api, url, returnTo) {
       && await api.windows.get(returnTo.windowId).catch(() => null);
     if (!Number.isInteger(popup?.id) || !Number.isInteger(tabId) || !regular(home) || !api.storage?.session) return popup;
     const origins = (await readOrigins(api)).filter(entry => entry.tabId !== tabId);
-    origins.push({ tabId, popupId: popup.id, windowId: home.id, index: Math.max(0, returnTo.index) });
+    const origin = { tabId, popupId: popup.id, windowId: home.id, index: Math.max(0, returnTo.index) };
+    if (Number.isInteger(returnTo.sourceId)) origin.sourceId = returnTo.sourceId;
+    origins.push(origin);
     await api.storage.session.set({ [ORIGINS_KEY]: origins.slice(-MAX_ORIGINS) });
     return popup;
   });
@@ -81,7 +89,7 @@ function transfer(api, tab, allowCompact) {
     let result = null;
     if (regular(home)) {
       const tabs = home.tabs || [];
-      let index = Math.min(Math.max(0, origin.index), tabs.length);
+      let index = Math.min(Math.max(0, returnIndex(tabs, origin)), tabs.length);
       // Never split a tab group that now spans the recorded position.
       while (tabs[index]?.groupId >= 0 && tabs[index - 1]?.groupId === tabs[index].groupId) index++;
       try {
