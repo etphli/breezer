@@ -265,3 +265,31 @@ test('a queued sibling follows the live opener after a leading tab closes', asyn
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(order, [2, 5, 6, 3, 4]);
 });
+
+test('three overlapping siblings keep the oldest ahead of a younger queued child', async () => {
+  const { state, today, tabs, placement } = fixture({ newTabPosition: 'below' });
+  today[1].groupId = 8;
+  let release;
+  const order = [1, 2, 5];
+  tabs.move = async (id, { index }) => {
+    order.splice(order.indexOf(id), 1);
+    order.splice(index, 0, id);
+    if (id === 5) await new Promise(resolve => { release = resolve; });
+  };
+  tabs.query = async () => order.map((id, index) => ({ ...state.tabs.get(id), index }));
+  const child = { id: 5, index: 4, windowId: 7, openerTabId: 2, groupId: 8 };
+  state.tabs.set(5, child);
+  placement.created(child);
+  for (const id of [6, 7]) {
+    order.splice(2, 0, id);
+    const next = { ...child, id, index: 2 };
+    state.tabs.set(id, next);
+    placement.created(next);
+  }
+  order.shift();
+  state.tabs = new Map((await tabs.query()).map(tab => [tab.id, tab]));
+  placement.refreshed(placement.snapshot());
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(order, [2, 5, 6, 7]);
+});

@@ -48,11 +48,14 @@ export function createTabPlacement({ state, tabs, createTab, activeTab, activate
       index = others.findIndex(tab => tab.id === source.id) + 1;
       if (!index) return after(source);
     }
+    // Younger queued siblings may already be in front of older ones.
+    // Look past them, but only use a settled sibling as a live anchor.
+    let target = index;
     while (index < others.length && origins.get(others[index].id) === source.id) {
-      if (live && planned.get(others[index].id)?.settled === Infinity) break;
-      index++;
+      const sibling = others[index++];
+      if (!live || planned.get(sibling.id)?.settled !== Infinity) target = index;
     }
-    return index;
+    return target;
   }
 
   async function place(tab, source) {
