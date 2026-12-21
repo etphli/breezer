@@ -295,3 +295,35 @@ test('split markers follow both panes, multiple splits, favorites and exit', { s
   await mark.first().waitFor({ state: 'detached' });
   assert.doesNotMatch(await favorite.getAttribute('title'), /Split View/);
 });
+
+test('a split keeps center clicks separate from mute and disambiguates matching icons', { skip }, async t => {
+  const page = await sidebar(t, false);
+  await page.setViewportSize({ width: 200, height: 720 });
+  await page.evaluate(() => {
+    const left = fx.tabs.find(tab => tab.id === 3);
+    for (const id of [3, 4]) {
+      const tab = fx.tabs.find(item => item.id === id);
+      const change = { splitViewId: 5, favIconUrl: left.favIconUrl,
+        title: id === 3 ? 'GitHub Inbox' : 'GitHub Work', audible: id === 4 };
+      Object.assign(tab, change);
+      fx.fire('tabs.onUpdated', id, change, tab);
+    }
+  });
+  const pane = page.locator('[data-pane="second"]');
+  await pane.click();
+  assert.equal(await page.evaluate(() => fx.tabs.find(tab => tab.active).id), 4);
+  await pane.getByRole('button', { name: 'Mute tab' }).click();
+  await pane.getByRole('button', { name: 'Unmute tab' }).waitFor();
+  for (const width of [118, 42]) {
+    await page.setViewportSize({ width, height: 720 });
+    await page.locator('[data-pane][data-compact-label="WO"]').waitFor();
+    const panes = await page.locator('[data-pane]').evaluateAll(nodes => nodes.map(node => {
+      const style = getComputedStyle(node, '::after');
+      const image = node.querySelector('.favicon').getBoundingClientRect();
+      const bounds = node.getBoundingClientRect();
+      return [node.dataset.compactLabel, style.display !== 'none', !image.width ||
+        (image.left >= bounds.left && image.right <= bounds.right)];
+    }));
+    assert.deepEqual(panes, [['IN', true, true], ['WO', true, true]]);
+  }
+});

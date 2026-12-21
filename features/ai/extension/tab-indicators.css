@@ -78,7 +78,19 @@
 }
 @container sidebar (max-width: 150px) {
   .row[data-pane] { padding: 0; gap: 0; }
-  .row[data-pane]:has(.favicon img)::after { display: none; }
+  .row[data-pane][data-compact-label] { flex-direction: column; gap: 0; }
   .row[data-pane]::after { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .row > .split-marker { position: absolute; right: 3px; bottom: 1px; }
+}
+
+@container sidebar (min-width: 151px) {
+  /* Keep the center of each half a safe activation target. */
+  .row[data-pane]:has(> .row-sound:not([hidden])) > .favicon { display: none; }
+  .row[data-pane] > .row-sound { order: -1; margin-left: -2px; }
+  .row[data-pane][data-badge]::after { display: none; }
+}
+@container sidebar (max-width: 64px) {
+  .space-pane:has(.row[data-pane]) { padding-inline: 2px; }
+  .row[data-pane] > .favicon, .row[data-pane] > .favicon img { width: 12px; height: 12px; }
+  .row[data-pane][data-compact-label]::after { font-size: 9px; }
 }
