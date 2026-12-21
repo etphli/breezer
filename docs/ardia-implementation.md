@@ -32,7 +32,7 @@ The earlier Mac build discarded an unsaved draft during a manual sleep test and 
 
 - **Sidebar → Organize tabs** contains the switcher, saved splits, favorite folders, pin visibility, tab appearance, Peek preferences on supported builds, plugin links, Tidy, sorting, selective cleanup and undo. A saved tab’s context menu has further actions. If the Organize button is hidden, right-click the active space or focus it and press Shift+F10 to reach Organize tabs.
 - **Settings → General** has source browser presets, setup codes, import, folder sharing, local preferences and problem reports. **Appearance** has the gradient editor.
-- **Settings → Browser tools** includes link rules, gestures, reminders, shortcut lookup, workflow recording, sidebar placement when available and the native CPU monitor when supported. **Privacy** contains filtering and the browser control switch.
+- **Settings → Browser tools** includes link rules, gestures, reminders, shortcut lookup, workflow recording and the native CPU monitor when supported. **Layout → Sidebar position** switches between Left and Right on supported builds. **Privacy** contains filtering and the browser control switch.
 - **New Tab → Command bar settings** enables commands. Right-click a supported page for reading, capture, translation or site controls. Use GitHub’s pull request list for PR folders.
 
 With sidebar focus, Alt+Shift+P opens the profile picker. Alt+Shift+1–9 selects an unlocked profile and Alt+Shift+[ or ] cycles through them. Tap Alt+Shift+J or K to switch tabs, or hold to see the switcher. Assigned extension shortcuts take priority. Press F4 on a closed folder to search it.
