@@ -82,6 +82,14 @@ try {
           await click('Save')
           break
         case 'tabs': {
+          await p.goto(f.url + 'extra')
+          const code = (await p.innerText('body')).split(' ')[1]
+          await p.goBack()
+          await fill('Code', code)
+          await click('Save')
+          await p.getByText('Saved', { exact: true }).waitFor()
+          assert.equal(f.check(''), false, 'a same-tab round trip must not pass')
+          await p.goto(f.url)
           const [tab] = await Promise.all([p.waitForEvent('popup'), click('Dispatch note')])
           await fill('Code', (await tab.innerText('body')).split(' ')[1])
           await click('Save')

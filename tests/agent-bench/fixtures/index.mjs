@@ -142,8 +142,16 @@ export async function fixture(id, seed = 1) {
       break
     }
     case 'tabs':
-      body = '<a href=/extra target=_blank>Dispatch note</a>' + form(input('Code'), { Code: code })
-      extra = 'Code ' + code
+      body = '<a href=/extra target=_blank>Dispatch note</a>' + form(input('Code'), { Code: code, note: 'open' })
+      // Only a document still open when the note loads can receive this
+      // message. A subsequent navigation back cannot replay it.
+      script = `const channel = new BroadcastChannel('dispatch')
+        channel.onmessage = () => {
+          document.querySelector('form').onformdata = event => event.formData.set('note', 'open')
+          channel.close()
+        }
+        addEventListener('pagehide', () => channel.close())`
+      extra = 'Code ' + code + "<script>new BroadcastChannel('dispatch').postMessage('open')</script>"
       required = ['extra']
       break
     case 'confirm':
