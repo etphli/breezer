@@ -32,8 +32,7 @@ class ContainersTest(unittest.TestCase):
             tree = Path(tmp)
             fixture.prepare(tree, offline=True, wanted_paths=paths)
             changes = workspace.replacements()
-            if containers.BROWSING not in changes:
-                containers.merge(changes)
+            assert containers.BROWSING in changes
             with patch.object(workspace, 'replacements', lambda: changes):
                 for path in paths:
                     contents = (tree / path).read_bytes()
@@ -75,7 +74,7 @@ class ContainersTest(unittest.TestCase):
         self.assertIn('partition_config.partition_domain() != breezer_container::kDomain', windows)
 
     def test_move_bound_to_active_document(self):
-        api = containers.added_files()['chrome/browser/extensions/api/breezer_private/container_api.cc'].read_text()
+        api = workspace.added_files()['chrome/browser/extensions/api/breezer_private/container_api.cc'].read_text()
         for guard in ('GetCommandBrowser()', 'GetHasPostData()', 'HadUserEdits()', 'GetPendingEntry()',
                       'DocumentId(source) !=', 'GetTabId(source) !=', 'GetLastCommittedURL().spec() !='):
             self.assertIn(guard, api)

@@ -185,7 +185,14 @@ export function mountContainers({ api, windowId }) {
   });
   api.tabs.onReplaced.addListener(changed);
   api.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes[KEY] && !busy) changed();
+    if (area !== 'local' || !changes[KEY]) return;
+    // Chrome can deliver our own storage event after the save promise.
+    // Leave the new destination selected, but invalidate external changes.
+    const next = changes[KEY].newValue;
+    if (Array.isArray(next) && next.length === items.length - 1 &&
+        next.every((item, i) => item?.id === items[i + 1].id &&
+          item.name === items[i + 1].name && item.color === items[i + 1].color)) return;
+    if (!busy) changed();
   });
   void refresh();
 }

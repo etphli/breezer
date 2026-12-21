@@ -1,10 +1,5 @@
 """Fixed per-tab storage partitions for Breezer's pinned desktop Chromium."""
 
-from pathlib import Path
-
-FEATURE = Path(__file__).resolve().parents[1] / 'features/containers'
-NATIVE = FEATURE / 'native'
-EXTENSION = FEATURE / 'extension'
 INCLUDE = '#include "content/public/browser/breezer_container.h"\n'
 SESSION = 'chrome/browser/sessions/session_service_base.cc'
 RESTORE = 'chrome/browser/ui/browser_tabrestore.cc'
@@ -13,10 +8,6 @@ DISCARD = 'chrome/browser/resource_coordinator/tab_lifecycle_unit.cc'
 NAVIGATOR = 'chrome/browser/ui/navigator/browser_navigator.cc'
 BROWSING = 'content/browser/browsing_instance.cc'
 WINDOWS = 'content/browser/web_contents/web_contents_impl.cc'
-
-
-def added_files():
-    return {p.relative_to(NATIVE).as_posix(): p for p in NATIVE.rglob('*') if p.is_file()}
 
 
 def include_before(header):

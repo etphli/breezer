@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium } from './ai/node_modules/playwright/index.mjs';
 
-const source = new URL('../features/containers/extension/', import.meta.url);
+const source = new URL('../features/ai/extension/', import.meta.url);
 const moduleText = await readFile(new URL('containers.js', source), 'utf8');
 const { validateContainers } = await import('data:text/javascript;base64,' + Buffer.from(moduleText).toString('base64'));
 const a = { name: 'Work', color: 'Mint', id: crypto.randomUUID() };

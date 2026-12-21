@@ -15,6 +15,7 @@ from pathlib import Path
 import shutil
 import tempfile
 
+import breezer_containers as containers
 import breezer_platform_cache as platform_cache
 import breezer_sidebar_frame as sidebar_frame
 import breezer_tab_groups as tab_groups
@@ -779,7 +780,7 @@ def _settings_address_replacements():
 
 
 def replacements():
-    return sidebar_frame.merge({
+    return containers.merge(sidebar_frame.merge({
         REGION: _region_replacements(),
         sidebar_frame.REGION_HEADER: [(
             '  gfx::Size GetMinimumSize() const override;\n',
@@ -983,7 +984,7 @@ def replacements():
         **_peek_replacements(),
         **tab_groups.replacements(),
         **platform_cache.replacements(),
-    })
+    }))
 
 
 def added_files():
@@ -1001,7 +1002,8 @@ def fingerprint():
     inputs = [ROOT / "script/apply_breezer_workspace.py",
               ROOT / "script/breezer_sidebar_frame.py",
               ROOT / "script/breezer_tab_groups.py",
-              ROOT / "script/breezer_platform_cache.py"]
+              ROOT / "script/breezer_platform_cache.py",
+              ROOT / "script/breezer_containers.py"]
     inputs.extend(sorted(path for path in NATIVE.rglob("*") if path.is_file()))
     inputs.extend(sorted(path for path in HIDDEN_SCROLLBAR_DATA.rglob("*") if path.is_file()))
     for path in inputs:
