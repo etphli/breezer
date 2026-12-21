@@ -332,7 +332,9 @@ export function organization({ api, state, mutate, restoreClosed, showToast, ref
       const result = await api.tabs.discard(live.id).catch(() => null);
       if (result?.discarded) slept++;
     }
-    showToast(`Put ${count(slept)} to sleep.`);
+    const skipped = eligible.length - slept;
+    const summary = slept ? `Put ${count(slept)} to sleep.` : '';
+    showToast(skipped ? `${summary} Skipped ${count(skipped)} that changed or couldn’t sleep.`.trim() : summary);
   }
 
   let busy = false;

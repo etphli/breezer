@@ -393,3 +393,21 @@ test('selective Clear restores duplicate URLs in order without closing the selec
   assert.deepEqual(await page.evaluate(() => fx.tabs.map(t => t.url)), initial.tabs.map(t => t.url));
   assert.deepEqual(errors, []);
 });
+
+test('a protected document stays open while other eligible tabs sleep', { skip }, async () => {
+  const { page, errors, choose, organize } = await sidebar();
+  page.on('dialog', dialog => dialog.accept());
+  await page.evaluate(() => {
+    const discard = chrome.tabs.discard;
+    chrome.tabs.discard = async id => {
+      if (id === 4) throw new Error('Protected tab cannot be discarded.');
+      return discard(id);
+    };
+  });
+  await organize.click();
+  await choose('Sleep background tabs');
+  await page.getByText(/Put .* to sleep\. Skipped 1 tab/).waitFor();
+  assert.equal(await page.evaluate(() => !!fx.tabs.find(tab => tab.id === 4).discarded), false);
+  assert.ok(await page.evaluate(() => fx.tabs.some(tab => tab.discarded)));
+  assert.deepEqual(errors, []);
+});

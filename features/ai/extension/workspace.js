@@ -441,7 +441,7 @@ async function closeTabs(ids) {
   // With no visible active tab, the first survivor is enough.
   let next;
   for (let i = 0; i < visible.length; i++) {
-    if (isClosing(visible[i].id)) continue;
+    if (isClosing(visible[i].id) || !state.tabs.has(visible[i].id)) continue;
     next = visible[i];
     if (i > at) break;
   }

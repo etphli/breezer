@@ -6,7 +6,8 @@ async function setup(active, ids) {
   const { state, api, context } = await harness();
   const today = ids.map((id, index) => ({ id, index, url: 'https://example.test/' }));
   state.model = { pinned: [], today };
-  state.tabs = new Map([[active, { id: active, active: true }]]);
+  state.tabs = new Map(today.map(tab => [tab.id, tab]));
+  state.tabs.set(active, { id: active, active: true });
   const calls = [];
   context.activate = async id => calls.push(['activate', id]);
   context.createTab = async () => calls.push(['create']);
@@ -21,6 +22,7 @@ test('close chooses the next survivor, then the previous, in sidebar order', asy
   ]) {
     const { state, context, calls } = await setup(active, [3, 4, 5, 6]);
     state.model.pinned = [{ kind: 'folder', children: [{ tab: { id: 1 } }, { tab: { id: 2 } }] }];
+    for (const { tab } of state.model.pinned[0].children) state.tabs.set(tab.id, tab);
     await context.closeTabs(ids);
     assert.deepEqual(calls, [...(expected ? [['activate', expected]] : []), ['remove', ids]]);
   }
@@ -30,6 +32,7 @@ test('closing all Today tabs keeps live pins or creates a replacement', async ()
   for (const pinned of [false, true]) {
     const { state, context, calls } = await setup(4, [4, 3]);
     if (pinned) state.model.pinned = [{ tab: { id: 1 } }, { tab: { id: 2 } }];
+    for (const { tab } of state.model.pinned) state.tabs.set(tab.id, tab);
     await context.closeTabs([4, 3]);
     assert.deepEqual(calls, [pinned ? ['activate', 2] : ['create'], ['remove', [4, 3]]]);
   }
@@ -60,4 +63,11 @@ test('closing other tabs reads the removal list only linearly', async () => {
   }));
   assert.deepEqual(calls, [['activate', 256], ['remove', closing]]);
   assert.ok(reads <= 4 * ids.length, `read ${reads} IDs for ${ids.length} tabs`);
+});
+
+test('close skips neighbors removed before the sidebar redraws', async () => {
+  const { state, context, calls } = await setup(2, [1, 2, 3, 4]);
+  state.tabs.delete(3);
+  await context.closeTabs([2]);
+  assert.deepEqual(calls, [['activate', 4], ['remove', [2]]]);
 });
