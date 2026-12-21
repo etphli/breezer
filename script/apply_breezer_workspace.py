@@ -520,6 +520,48 @@ def _bookmark_bar_replacements():
     )]
 
 
+def _sleep_replacements():
+    """Apply only to explicit discards from the bundled component."""
+    include = '#include "chrome/browser/resource_coordinator/tab_lifecycle_unit_external.h"'
+    discard = '    contents = tab_list->DiscardTab(tab_list->GetTab(tab_index)->GetHandle());'
+    guard = """#if BUILDFLAG(ENABLE_EXTENSIONS)
+    // The tabs API doesn't expose dirty documents or silent calls to the
+    // sidebar. Check on the UI sequence immediately before replacing the tab.
+    if (extension() && extension()->id() == "@COMPONENT@") {
+      auto* target = tab_list->GetTab(tab_index);
+      auto* lifecycle =
+          resource_coordinator::TabLifecycleUnitExternal::FromWebContents(
+              contents);
+      if (!performance_manager::PerformanceManager::IsAvailable() ||
+          !lifecycle || !lifecycle->IsAutoDiscardable() ||
+          target->IsActivated() || target->IsSplit() ||
+          contents->GetVisibility() != content::Visibility::HIDDEN ||
+          contents->GetController().GetPendingEntry() || contents->IsLoading() ||
+          contents->IsCurrentlyAudible() || contents->IsBeingCaptured() ||
+          !contents->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
+        return RespondNow(Error("Protected tab cannot be discarded."));
+      }
+      auto node = performance_manager::PerformanceManager::
+          GetFrameNodeForRenderFrameHost(contents->GetPrimaryMainFrame());
+      const auto* page = node ? node->GetPageNode() : nullptr;
+      if (!page || page->HadUserEdits() || page->UsesWebRTC() ||
+          page->HasPictureInPicture() || page->IsHoldingWebLock() ||
+          page->IsHoldingBlockingIndexedDBLock()) {
+        return RespondNow(Error("Protected tab cannot be discarded."));
+      }
+    }
+#endif
+""".replace("@COMPONENT@", COMPONENT_ID)
+    return [
+        (include, include + """
+#include "components/performance_manager/public/graph/frame_node.h"
+#include "components/performance_manager/public/graph/page_node.h"
+#include "components/performance_manager/public/performance_manager.h"
+""".rstrip()),
+        (discard, guard + discard),
+    ]
+
+
 def _numbered_tab_replacements():
     return [
         (
@@ -974,6 +1016,7 @@ def replacements():
                 ');\n',
             ),
         ],
+        "chrome/browser/extensions/api/tabs/tabs_api.cc": _sleep_replacements(),
         "chrome/browser/ui/browser_command_controller.cc": _numbered_tab_replacements(),
         AVATAR_STATE: _avatar_replacements(),
         HIDDEN_SCROLLBAR: hidden_scrollbar_replacements(),
