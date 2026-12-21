@@ -21,9 +21,10 @@ if (intro) {
   try { seen = sessionStorage.getItem('breezer.intro') === '1'; sessionStorage.setItem('breezer.intro', '1'); } catch {}
   if (seen || calm()) intro.remove();
   else {
-    introDelay = 1150;
-    setTimeout(() => { intro.classList.add('out'); air.gust(1.6); }, 1050);
-    setTimeout(() => intro.remove(), 2200);
+    introDelay = 420;
+    setTimeout(() => intro.classList.add('out'), 420);
+    setTimeout(() => air.gust(1.6), 1050);
+    setTimeout(() => intro.remove(), 950);
   }
 }
 
@@ -77,19 +78,20 @@ document.querySelectorAll('.duo .frame').forEach((el, n) => el.style.setProperty
 
 // The hero's parts arrive one after another, after the opening gust and its headline.
 for (const group of document.querySelectorAll('.hero, .get-copy, .install-steps')) {
-  const base = group.classList.contains('hero') ? introDelay + 700 : 0;
-  [...group.querySelectorAll('.reveal')].forEach((el, n) => el.style.setProperty('--d', `${base + n * 130}ms`));
+  const base = group.classList.contains('hero') ? introDelay + 160 : 0;
+  [...group.querySelectorAll('.reveal')].forEach((el, n) => el.style.setProperty('--d', `${base + n * 65}ms`));
 }
 document.querySelector('.hero .title')?.style.setProperty('--d', `${introDelay}ms`);
 
 const io = new IntersectionObserver((entries) => {
   for (const entry of entries) {
-    if (!entry.isIntersecting) continue;
+    if (entry.target.matches('.wave')) entry.target.classList.toggle('visible', entry.isIntersecting);
+    if (!entry.isIntersecting || entry.target.classList.contains('in')) continue;
     entry.target.classList.add('in');
-    io.unobserve(entry.target);
+    if (!entry.target.matches('.wave')) io.unobserve(entry.target);
     if (entry.target.matches('.specs-row > div') && !calm()) scramble(entry.target.querySelector('dd'));
   }
-}, { rootMargin: '0px 0px -8% 0px' });
+}, { rootMargin: '160px 0px' });
 for (const el of document.querySelectorAll('.split, .reveal, .blow, .rise')) io.observe(el);
 
 // Letters flicker through random characters before settling on the real text.
@@ -111,37 +113,6 @@ function scramble(el) {
 // ---------------------------------------- scroll: landing, drift, progress
 
 const app = document.querySelector('.app');
-const drifts = [...document.querySelectorAll('[data-drift]')];
-let lastY = scrollY;
-let velocity = 0;
-let driftX = 0;
-function frame() {
-  velocity = velocity * 0.88 + (scrollY - lastY) * 0.12;
-  lastY = scrollY;
-  if (!calm()) {
-    if (app) {
-      const top = app.getBoundingClientRect().top;
-      app.style.setProperty('--p', clamp((innerHeight - top) / (innerHeight * 0.75)).toFixed(4));
-    }
-    if (drifts.length) {
-      driftX += 0.5 + Math.abs(velocity) * 0.6;
-      for (const row of drifts) {
-        const half = row.scrollWidth / 2;
-        const dir = Number(row.dataset.drift);
-        const x = dir > 0 ? -(driftX % half) : -half + (driftX % half);
-        row.style.setProperty('--x', `${x.toFixed(1)}px`);
-        row.style.setProperty('--k', `${clamp(velocity * -0.6, -18, 18).toFixed(2)}deg`);
-      }
-    }
-    const max = root.scrollHeight - innerHeight;
-    root.style.setProperty('--sp', max > 0 ? (scrollY / max).toFixed(4) : '0');
-  } else if (app) {
-    app.style.setProperty('--p', '1');
-  }
-  requestAnimationFrame(frame);
-}
-requestAnimationFrame(frame);
-
 // --------------------------------------------------- the window's controls
 
 if (app) {
@@ -249,16 +220,24 @@ const cursor = document.querySelector('.cursor');
 const hotSelector = 'a, button, label, input, [role="radio"]';
 if (cursor) {
   let cx = -100, cy = -100, tx = -100, ty = -100;
-  addEventListener('pointermove', (e) => { tx = e.clientX; ty = e.clientY; cursor.classList.toggle('hot', !!e.target.closest?.(hotSelector)); }, { passive: true });
+  let following = false;
+  addEventListener('pointermove', (e) => {
+    if (calm() || !fine.matches) return;
+    tx = e.clientX;
+    ty = e.clientY;
+    cursor.classList.toggle('hot', !!e.target.closest?.(hotSelector));
+    if (!following) requestAnimationFrame(follow);
+    following = true;
+  }, { passive: true });
   addEventListener('pointerdown', () => cursor.classList.add('press'));
   addEventListener('pointerup', () => cursor.classList.remove('press'));
   const follow = () => {
     cx += (tx - cx) * 0.2; cy += (ty - cy) * 0.2;
     cursor.style.setProperty('--cx', `${cx.toFixed(1)}px`);
     cursor.style.setProperty('--cy', `${cy.toFixed(1)}px`);
-    requestAnimationFrame(follow);
+    following = Math.abs(cx - tx) + Math.abs(cy - ty) > 0.2;
+    if (following) requestAnimationFrame(follow);
   };
-  if (!calm() && fine.matches) requestAnimationFrame(follow);
 }
 
 for (const el of document.querySelectorAll('.magnetic')) {
@@ -283,13 +262,20 @@ const pointer = { x: -1e4, y: -1e4 };
 addEventListener('pointermove', (e) => { pointer.x = e.clientX; pointer.y = e.clientY; }, { passive: true });
 const air = { refresh() {}, burst() {}, gust() {} };
 
-if (canvas && !calm()) {
+if (canvas) {
   const ctx = canvas.getContext('2d');
   const colorSample = document.createElement('canvas');
   colorSample.width = colorSample.height = 1;
   const sample = colorSample.getContext('2d', { willReadFrequently: true });
   let w = 0, h = 0, particles = [], sparks = [], tint = '236, 232, 220', surge = 0;
+  // Reuse the original three-decimal colours across particles and frames.
+  const strokes = [];
+  function strokeColor(alpha) {
+    const index = Math.round(alpha * 1000);
+    return strokes[index] ??= `rgba(${tint}, ${alpha.toFixed(3)})`;
+  }
   air.refresh = () => {
+    strokes.length = 0;
     const probe = document.createElement('i');
     probe.style.color = 'var(--accent)';
     document.body.append(probe);
@@ -302,6 +288,7 @@ if (canvas && !calm()) {
   };
   air.gust = (strength = 1) => { surge = Math.max(surge, strength); };
   air.burst = (x, y, count = 40) => {
+    if (calm()) return;
     for (let n = 0; n < count; n++) {
       const a = Math.random() * Math.PI * 2, v = 2 + Math.random() * 7;
       sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: 35 + Math.random() * 40, width: 0.8 + Math.random() * 1.6 });
@@ -331,11 +318,24 @@ if (canvas && !calm()) {
     Math.cos(y * 0.0034 - t * 0.00017) * 0.7 +
     Math.sin((x + y) * 0.0012 + t * 0.0003) * 0.5;
 
-  let running = true;
-  document.addEventListener('visibilitychange', () => { running = !document.hidden; if (running) requestAnimationFrame(draw); });
+  // Keep the original scroll response in the wind frame, without a
+  // second animation loop measuring layout and writing styles.
+  let lastY = scrollY, velocity = 0;
+  let frameId;
+  function syncWind() {
+    cancelAnimationFrame(frameId);
+    lastY = scrollY;
+    if (calm()) ctx.clearRect(0, 0, w, h);
+    else if (!document.hidden) frameId = requestAnimationFrame(draw);
+  }
+  document.addEventListener('visibilitychange', syncWind);
+  reduce.addEventListener('change', syncWind);
 
   function draw(t) {
-    if (!running) return;
+    frameId = requestAnimationFrame(draw);
+    const y = scrollY;
+    velocity = velocity * 0.88 + (y - lastY) * 0.12;
+    lastY = y;
     surge *= 0.975;
     ctx.globalCompositeOperation = 'destination-out';
     ctx.fillStyle = `rgba(0,0,0,${(0.085 - surge * 0.015).toFixed(3)})`;
@@ -357,7 +357,7 @@ if (canvas && !calm()) {
         vy += (dx / d) * f + (dy / d) * f * 0.35;
       }
       const alpha = Math.sin(Math.PI * (p.life / p.max)) * (p.bright ? 0.26 : 0.09) * (1 + surge * 1.4);
-      ctx.strokeStyle = `rgba(${tint}, ${alpha.toFixed(3)})`;
+      ctx.strokeStyle = strokeColor(alpha);
       ctx.lineWidth = p.width;
       ctx.beginPath();
       ctx.moveTo(p.x, p.y);
@@ -369,7 +369,7 @@ if (canvas && !calm()) {
     for (let n = sparks.length - 1; n >= 0; n--) {
       const s = sparks[n];
       const alpha = (1 - s.life / s.max) * 0.7;
-      ctx.strokeStyle = `rgba(${tint}, ${alpha.toFixed(3)})`;
+      ctx.strokeStyle = strokeColor(alpha);
       ctx.lineWidth = s.width;
       ctx.beginPath();
       ctx.moveTo(s.x, s.y);
@@ -379,9 +379,8 @@ if (canvas && !calm()) {
       ctx.stroke();
       if (++s.life > s.max) sparks.splice(n, 1);
     }
-    requestAnimationFrame(draw);
   }
-  requestAnimationFrame(draw);
+  syncWind();
 }
 
 // ---------------------------------------------------------- download page
@@ -420,7 +419,10 @@ function verifiedDownload(release, name) {
   return { name, sha, url: `${RELEASES_URL}/download/${release.tag_name}/${name}` };
 }
 
-const validRelease = release => /^v\d+\.\d+\.\d+$/.test(release?.tag_name) &&
+// Remove this hold after verifying the published 1.4.1 artifacts and updating the static fallback.
+const pendingTag = 'v1.4.1';
+const validRelease = release => !release?.draft && !release?.prerelease && release?.tag_name !== pendingTag &&
+  /^v\d+\.\d+\.\d+$/.test(release?.tag_name) &&
   Array.isArray(release.assets) && release.assets.every(asset => typeof asset?.name === 'string');
 const releaseSummary = ({ tag_name, assets }) =>
   ({ tag_name, assets: assets.map(({ name, digest, state, size }) => ({ name, digest, state, size })) });
@@ -446,9 +448,19 @@ async function github(path) {
   return response.json();
 }
 
+// All platforms share one fallback request, including during an upload hold.
+let releaseList;
+function eligibleReleases() {
+  return releaseList ??= github('releases?per_page=20').then(releases => {
+    if (!Array.isArray(releases)) throw new Error('Invalid release list');
+    return releases.filter(validRelease).map(releaseSummary);
+  });
+}
+
 function latestRelease() {
   return cachedRelease('breezer.latest-release', async () => {
     const release = await github('releases/latest');
+    if (release?.tag_name === pendingTag) return (await eligibleReleases())[0] ?? null;
     if (!validRelease(release)) throw new Error('GitHub returned invalid release metadata');
     return releaseSummary(release);
   });
@@ -459,20 +471,20 @@ function windowsDownloads(release) {
   return WINDOWS_FILES.map(name => verifiedDownload(release, name)).filter(Boolean);
 }
 
-async function windowsRelease(latest) {
-  if (windowsDownloads(latest).length) return latest;
-  return cachedRelease('breezer.windows-release', async () => {
-    const releases = await github('releases?per_page=20');
-    if (!Array.isArray(releases)) return null;
-    const found = releases.find(release => !release?.draft && !release?.prerelease && validRelease(release) &&
-      windowsDownloads(releaseSummary(release)).length);
-    return found ? releaseSummary(found) : null;
-  });
+function linuxDownload(release) {
+  return verifiedDownload(release, `Breezer-${release.tag_name}-linux-amd64.deb`);
+}
+
+async function platformRelease(latest, platform, supported) {
+  if (supported(latest)) return latest;
+  return cachedRelease(`breezer.${platform}-release`, async () =>
+    (await eligibleReleases()).find(supported) ?? null);
 }
 
 const windowsPanel = document.getElementById('windows');
 const homeDownload = document.getElementById('home-download');
 if (windowsPanel || homeDownload) {
+  const onLinux = /Linux x86_64/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
   const onWindows = navigator.userAgentData?.platform === 'Windows' || /Windows NT/.test(navigator.userAgent);
   // When GitHub can't be reached, don't claim that no Windows build exists.
   const showUnavailable = (known) => {
@@ -481,7 +493,28 @@ if (windowsPanel || homeDownload) {
     note.querySelector('[data-reason]').hidden = !known;
     note.hidden = false;
   };
-  latestRelease().then((release) => {
+  const support = {};
+  function showSupport(platform, available) {
+    support[platform] = available;
+    const { Windows: windows, Linux: linux } = support;
+    if (windowsPanel) {
+      const missing = ['Windows', 'Linux'].filter(name => support[name] === false);
+      const systems = ['Intel Macs', ...missing];
+      document.getElementById('platform-support').textContent =
+        new Intl.ListFormat('en-GB').format(systems) + " aren't supported yet.";
+    }
+    if (!windows && !linux) return;
+    if (homeDownload) {
+      const systems = windows && linux ? 'Apple Silicon Macs, Windows x64 and Linux x86-64'
+        : windows ? 'Apple Silicon Macs and Windows x64' : 'Apple Silicon Macs and Linux x86-64';
+      document.getElementById('home-platforms').textContent = `Free for ${systems}. Built on Chromium 156.`;
+      document.getElementById('home-download-platforms').textContent = `Available for ${systems}.`;
+    }
+  }
+
+  // A slow or failed lookup cannot establish that a platform is unsupported.
+  latestRelease().then(release => {
+    if (!release) { showUnavailable(true); return; }
     const version = release.tag_name.slice(1);
     const notesURL = `${RELEASES_URL}/tag/${release.tag_name}`;
     const macDownload = verifiedDownload(release, `Breezer-${release.tag_name}-arm64.dmg`);
@@ -493,15 +526,43 @@ if (windowsPanel || homeDownload) {
         document.getElementById('sha').textContent = macDownload.sha;
       }
     }
-    return windowsRelease(release);
-  }).then((release) => {
+    platformRelease(release, 'windows', candidate => windowsDownloads(candidate).length)
+      .then(showWindows, () => showUnavailable(false));
+    platformRelease(release, 'linux', linuxDownload).then(showLinux, () => {});
+  }).catch(() => showUnavailable(false));
+
+  function showLinux(linuxRelease) {
+    showSupport('Linux', Boolean(linuxRelease));
+    if (!linuxRelease) return;
+    const linux = linuxDownload(linuxRelease);
+    const linuxVersion = linuxRelease.tag_name.slice(1);
+    if (windowsPanel) {
+      const panel = document.getElementById('linux');
+      document.getElementById('linux-primary').href = linux.url;
+      document.getElementById('linux-version').textContent = `Version ${linuxVersion} for Debian and Ubuntu (x86-64)`;
+      document.getElementById('linux-sha').textContent = linux.sha;
+      if (onLinux) {
+        const mac = document.querySelector('.get-copy .actions');
+        mac.before(panel);
+        mac.querySelector('[data-download]').textContent = 'Download for Mac';
+        document.getElementById('get-platform').textContent = 'for Linux';
+        document.getElementById('get-version').textContent = `Version ${linuxVersion}`;
+      }
+      panel.hidden = false;
+    }
+    if (homeDownload && onLinux) {
+      homeDownload.textContent = 'Download for Linux';
+      document.getElementById('home-version').textContent = `Breezer ${linuxVersion} for Linux`;
+    }
+  }
+
+  function showWindows(release) {
+    showSupport('Windows', Boolean(release));
     if (!release) { showUnavailable(true); return; }
     const version = release.tag_name.slice(1);
     const notesURL = `${RELEASES_URL}/tag/${release.tag_name}`;
     const files = windowsDownloads(release);
     if (homeDownload) {
-      document.getElementById('home-platforms').textContent = 'Free for Apple Silicon Macs and Windows x64. Built on Chromium 156.';
-      document.getElementById('home-download-platforms').textContent = 'Available for Apple Silicon Macs and Windows x64.';
       if (onWindows) {
         homeDownload.textContent = 'Download for Windows';
         document.getElementById('home-version').textContent = `Breezer ${version} for Windows`;
@@ -521,7 +582,6 @@ if (windowsPanel || homeDownload) {
     }
     document.getElementById('windows-version').textContent = `Version ${version}`;
     document.getElementById('windows-release-notes').href = notesURL;
-    document.getElementById('platform-support').textContent = "Intel Macs and Linux aren't supported yet.";
     // Windows visitors see their download first; everyone else sees it below the Mac one.
     if (onWindows) {
       document.getElementById('get-platform').textContent = 'for Windows';
@@ -534,5 +594,5 @@ if (windowsPanel || homeDownload) {
     }
     windowsPanel.classList.toggle('first', onWindows);
     windowsPanel.hidden = false;
-  }).catch(() => showUnavailable(false));
+  }
 }
