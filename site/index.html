@@ -33,6 +33,7 @@
     <nav aria-label="Sections">
       <a href="#tour">Tour</a>
       <a href="#tabs">Tabs</a>
+      <a href="#agent-cli">Agent CLI</a>
       <a href="#benchmarks">Benchmarks</a>
       <a href="#colour">Colour</a>
       <a href="#assistant">Assistant</a>
@@ -172,9 +173,41 @@
       </dl>
     </section>
 
+    <section id="agent-cli" class="chapter" aria-labelledby="agent-title">
+      <div class="charts">
+        <div class="agent-copy">
+          <p class="fine">Breezer CLI &amp; MCP · Developer preview</p>
+          <h2 class="section-title split" id="agent-title">Give your agent a tab.</h2>
+          <p class="body-copy">Share a tab you already have open, or let your agent work in a new one. It can fill out forms, read tables and save screenshots. Take over for sign-in, then hand the tab back.</p>
+          <div class="agent-example">
+            <p>With <kbd>breezer</kbd> on your <kbd>PATH</kbd>, choose a tab and export its first table.</p>
+            <code>breezer claim-tab</code>
+            <code>breezer table 1 --csv</code>
+          </div>
+          <a href="https://github.com/etphli/breezer/blob/8add2d18a4ae2001ab5fbe50d3256edefd5d2205/features/ai/cli/README.md">Read the CLI and MCP setup guide ↗</a>
+        </div>
+        <figure aria-labelledby="agent-metric">
+          <figcaption id="agent-metric">Median tokens per task · Lower is better</figcaption>
+          <b>40% fewer tokens</b>
+          <p class="body-copy">Breezer CLI vs Playwright CLI across the same 15 tasks, with GPT-6.3 Astra driving both.</p>
+          <div class="actual"><span>Breezer CLI</span><strong>51,071</strong><i style="width:39.18%"></i></div>
+          <div><span>Breezer MCP</span><strong>53,499</strong><i style="width:41.04%"></i></div>
+          <div><span>agent-browser</span><strong>66,614</strong><i style="width:51.10%"></i></div>
+          <div><span>Playwright CLI</span><strong>85,105</strong><i style="width:65.29%"></i></div>
+          <div><span>Browser Use</span><strong>130,358</strong><i style="width:100%"></i></div>
+        </figure>
+      </div>
+      <details class="agent-method">
+        <summary>How we measured · One development run on 21 December 2026</summary>
+        <p>GPT-6.3 Astra attempted 19 local tasks once with each of nine tools. The chart shows five tools on the 15 tasks all nine passed after we excluded the two-tab test, which could accept a single tab. The other three tasks involved a changing list, a confirmation and a download. All nine tools passed a separate two-tab rerun. We kept that rerun out of the chart.</p>
+        <p>Counts include cached input and output. Breezer used an unpacked extension with simulated approval. These results describe this run only. <a href="https://github.com/etphli/breezer/blob/8add2d18a4ae2001ab5fbe50d3256edefd5d2205/tests/agent-bench/GPT-RESULTS.md">Full report</a> · <a href="https://github.com/etphli/breezer/blob/8add2d18a4ae2001ab5fbe50d3256edefd5d2205/tests/agent-bench/evidence/gpt-2026-12-21.csv">All 171 measurements</a></p>
+      </details>
+    </section>
+
     <section id="benchmarks" class="chapter" aria-labelledby="timing-title">
       <div class="bench-inner">
         <h2 class="section-title split" id="timing-title">Breezer in numbers.</h2>
+        <p class="agent-link"><a href="#agent-cli">Compare agent token usage ↑</a></p>
         <div class="views bench-choices" role="group" aria-label="Benchmark comparison" hidden>
           <button class="view-btn" aria-pressed="true" aria-controls="workloads">Chrome &amp; Edge</button>
           <button class="view-btn" aria-pressed="false" aria-controls="paired">Breezer vs Chrome</button>

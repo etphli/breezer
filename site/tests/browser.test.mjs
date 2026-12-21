@@ -41,6 +41,7 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
       const stroke = CanvasRenderingContext2D.prototype.stroke;
       CanvasRenderingContext2D.prototype.stroke = function (...args) {
         if (this.canvas.classList.contains('wind')) {
+          window.windPaints = (window.windPaints || 0) + 1;
           window.windChannels = this.strokeStyle.match(/^rgba?\(\s*\d+,\s*\d+,\s*\d+/)?.[0];
         }
         return stroke.apply(this, args);
@@ -70,7 +71,13 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
     const clickDemo = name => demo.getByRole('button', { name, exact: true }).click();
     await demo.locator('#clock').waitFor();
     await page.evaluate(() => document.fonts.ready);
-    await page.waitForFunction(() => !document.querySelector('.intro'));
+    await page.waitForFunction(() => !document.querySelector('.intro') && window.windPaints > 0);
+    const paints = await page.evaluate(() => window.windPaints);
+    await page.waitForFunction(count => window.windPaints > count, paints);
+    await page.locator('.finale-icon img').evaluate(img => {
+      img.loading = 'eager';
+      return img.decode();
+    });
     await page.screenshot({ path: `${evidence}/home-desktop.png` });
     await page.locator('#try-demo').click();
     await clickDemo('Compare two tabs');
@@ -105,6 +112,28 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
     await demo.screenshot({ path: `${evidence}/demo-mobile.png` });
     await clickDemo('Studio');
     assert.equal(await demo.locator('#address').innerText(), 'studio.example');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    for (const height of [667, 722, 864]) {
+      await page.setViewportSize({ width: 390, height });
+      for (const [guide, selector] of [['Summarise a page', '#reply p'], ['Compare two tabs', '#other-page p']]) {
+        await clickDemo(guide);
+        const bounds = await demo.locator(selector).boundingBox();
+        assert.ok(bounds.y >= 96 && bounds.y + bounds.height <= height, `${guide} at 390×${height}`);
+      }
+    }
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.setViewportSize({ width: 1440, height: 1050 });
+    const agent = page.locator('#agent-cli');
+    await page.getByRole('link', { name: 'Agent CLI', exact: true }).click();
+    await agent.locator('#agent-title.in').waitFor();
+    assert.deepEqual(await agent.locator('strong').allTextContents(),
+      ['51,071', '53,499', '66,614', '85,105', '130,358']);
+    await agent.screenshot({ animations: 'disabled', path: `${evidence}/agent-cli.png` });
+    await agent.locator('summary').click();
+    assert.equal(await agent.getByText('All 171 measurements').isVisible(), true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await agent.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+    await agent.locator('summary').click();
     await page.setViewportSize({ width: 1440, height: 1050 });
     const bench = page.locator('#benchmarks');
     const charts = bench.locator('#workloads figure');
