@@ -8,7 +8,7 @@ The [native adapter](../features/webkit/WebKitBrowser.mm) accepts settled HTTP(S
 
 Regular windows use a separate WebKit data store identified by a local UUID bound to the profile path and creation time. Returning to Chromium requires another confirmation and opens a fresh tab. Temporary windows start with empty storage and disable the return command. Handoffs pass only the reviewed URL. Chromium cookies, form bodies, extensions and filter lists do not transfer.
 
-Closing the source window also closes its WebKit windows. The [menu controller](../features/webkit/WebKitMenu.m) cancels pending reviews on profile lock and closes that profile’s windows. Profile removal schedules deletion of the named store, with pending removals retried on the next launch.
+Closing the source window also closes its WebKit windows. The [menu controller](../features/webkit/WebKitMenu.m) cancels pending reviews on profile lock or a change of management status and closes that profile’s windows. Profile removal schedules deletion of the named store, with pending removals retried on the next launch.
 
 ## Site and media behavior
 

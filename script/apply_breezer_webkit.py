@@ -55,6 +55,11 @@ PATCHES = {
          '#if BUILDFLAG(IS_MAC)\n'
          '  BZCloseWebKitWindows(profile_path.value().c_str());\n'
          '#endif\n'),
+        ('    observer.OnProfileIsManagedChanged(profile_path);\n  }\n',
+         '#if BUILDFLAG(IS_MAC)\n'
+         '  // Re-evaluate eligibility on the next explicit WebKit launch.\n'
+         '  BZCloseWebKitWindows(profile_path.value().c_str());\n'
+         '#endif\n'),
     ],
 }
 
