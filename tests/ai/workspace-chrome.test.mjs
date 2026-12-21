@@ -327,6 +327,15 @@ test('the downloads footer follows browser state and keeps actions on eligible d
       ['show', 'folder', 'copy'].includes(name)).slice(-4),
       [['show', 1], ['folder'], ['copy', archive.url], ['copy', archive.filename]]);
     assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
+    for (const [query, expected] of [
+      ['?utm_source=mail&item=1&item=2#photo', '?item=1&item=2#photo'],
+      ['?sig=1&utm_source=mail', '?sig=1&utm_source=mail'],
+    ]) {
+      await show([{ ...archive, url: archive.url + query }]);
+      await photos.getByRole('button', { name: 'Copy source URL' }).click();
+      assert.deepEqual(await page.evaluate(() => fx.calls.filter(([name]) => name === 'copy').at(-1)),
+        ['copy', archive.url + expected]);
+    }
     for (const url of ['file:///test/private', 'chrome://settings/', 'https://user:pass@example.test/', 'invalid']) {
       await show([{ ...archive, url }]);
       assert.equal(await photos.getByRole('button', { name: 'Copy source URL' }).count(), 0);

@@ -14,7 +14,7 @@
   <p>Choose a familiar starting point or adjust your current layout. Presets don’t import data or change your search engine.</p>
   <form autocomplete="off">
     <fieldset disabled>
-      <legend>Tabs and address bar</legend>
+      <legend>1. Tabs and address bar</legend>
       <div class="editor">
         <div id="preview" aria-hidden="true">
           <div class="tabs"><span>Coast</span><span>Maps</span><span>Notes</span></div>
@@ -45,6 +45,29 @@
       </footer>
     </fieldset>
   </form>
+  <section id="app-setup">
+    <h2>2. Favorite apps</h2>
+    <p>Pick shortcuts to add to Favorites. Existing favorites stay in place. Your usual workspace sync settings apply.</p>
+    <div id="app-choices"></div>
+    <footer>
+      <span id="app-status" role="status">Skip this step to leave Favorites unchanged.</span>
+      <button id="add-apps" disabled>Add favorites</button>
+    </footer>
+  </section>
+  <section id="transfer">
+    <h2>3. Reuse this setup</h2>
+    <p>Copy a code for the layout and apps selected above, or paste one to preview. Codes contain no accounts, history or private addresses.</p>
+    <label for="setup-code">Setup code</label>
+    <div class="code-row">
+      <input id="setup-code" autocomplete="off" maxlength="96" spellcheck="false" placeholder="B1-…">
+      <button id="review-code">Preview</button>
+      <button id="copy-code">Copy code</button>
+    </div>
+    <footer>
+      <span id="code-status" role="status"></span>
+      <button id="reset-code">Reset preview</button>
+    </footer>
+  </section>
   <section id="browsing" hidden>
     <h2>Browsing preferences</h2>
     <p>Changes here save immediately.</p>

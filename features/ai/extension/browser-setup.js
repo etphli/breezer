@@ -1,5 +1,5 @@
 import { mountBrowserControls } from './browser-settings.js';
-import { APPEARANCE_REV_KEY, normalizeAppearance, validateAppearancePatch } from './workspace-store.js';
+import { addFavorite, WorkspaceStore, MAX_FAVORITES, APPEARANCE_REV_KEY, normalizeAppearance, validateAppearancePatch } from './workspace-store.js';
 
 const presets = {
   Arc: { layout: 'sidebar', sidebarMode: 'expanded', centeredAddressBar: true, minimalUrl: true },
@@ -115,3 +115,85 @@ async function start() {
 }
 
 void start();
+
+// The positions in version 1 are permanent. Codes cannot supply links, change
+// search or startup, read existing favorites, or apply anything on paste.
+const apps = [
+  ['Gmail', 'https://mail.google.com/'], ['Calendar', 'https://calendar.google.com/'],
+  ['Drive', 'https://drive.google.com/'], ['Outlook', 'https://outlook.live.com/'],
+  ['GitHub', 'https://github.com/'], ['Slack', 'https://app.slack.com/'],
+  ['Notion', 'https://www.notion.so/'], ['Figma', 'https://www.figma.com/'],
+  ['Spotify', 'https://open.spotify.com/'], ['YouTube', 'https://www.youtube.com/'],
+];
+const appChoices = apps.map(([name, url]) => {
+  const label = document.createElement('label');
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  label.title = url;
+  label.append(input, name);
+  $('app-choices').append(label);
+  return input;
+});
+const selectedApps = () => apps.filter((_, index) => appChoices[index].checked);
+function refreshApps() {
+  const count = selectedApps().length;
+  $('add-apps').disabled = !count;
+  $('app-status').textContent = count ? count + ' selected. Existing links will be skipped.' : 'Skip this step to leave Favorites unchanged.';
+}
+$('app-choices').addEventListener('change', refreshApps);
+$('add-apps').addEventListener('click', async () => {
+  const selected = selectedApps();
+  $('add-apps').disabled = true;
+  try {
+    const workspace = new WorkspaceStore({ storage: api.storage });
+    const count = await workspace.update(store => {
+      const additions = selected.filter(([, url]) => !store.favorites.some(entry => entry.url === url));
+      if (store.favorites.length + additions.length > MAX_FAVORITES) return -1;
+      for (const [title, url] of additions) addFavorite(store, { title, url });
+      return additions.length;
+    });
+    $('app-status').textContent = count < 0 ? 'Not enough room. Select fewer apps or remove a favorite first.'
+      : count ? 'Added ' + count + (count === 1 ? ' favorite.' : ' favorites.') : 'These apps are already in Favorites.';
+  } catch { $('app-status').textContent = 'Couldn’t save favorites. Check your sidebar and try again.'; }
+  finally { $('add-apps').disabled = !selectedApps().length; }
+});
+
+const layouts = ['top', 'expanded', 'compact', 'autoHide'];
+const code = $('setup-code');
+const status = $('code-status');
+$('copy-code').addEventListener('click', async () => {
+  if (!current) { status.textContent = 'Your layout is unavailable.'; return; }
+  const choices = [layouts.indexOf($('tabs').value), Number($('position').value === 'center'),
+    Number($('display').value === 'short')];
+  code.value = 'B1-' + choices.join('') + '-' + appChoices.map(input => Number(input.checked)).join('');
+  try {
+    await navigator.clipboard.writeText(code.value);
+    status.textContent = 'Setup code copied.';
+  } catch {
+    code.select();
+    status.textContent = 'Copy the selected code with your keyboard.';
+  }
+});
+$('review-code').addEventListener('click', () => {
+  const match = /^B1-([0-3])([01])([01])-([01]{10})$/.exec(code.value.trim());
+  if (!match) { status.textContent = 'Check the setup code. No choices changed.'; return; }
+  if (!current || fields.disabled) { status.textContent = 'Wait for your layout to load.'; return; }
+  $('source').value = '';
+  $('tabs').value = layouts[Number(match[1])];
+  $('position').value = match[2] === '1' ? 'center' : 'left';
+  $('display').value = match[3] === '1' ? 'short' : 'full';
+  appChoices.forEach((input, index) => { input.checked = match[4][index] === '1'; });
+  refreshApps();
+  render();
+  status.textContent = 'Preview loaded. Review the layout and selected apps above before saving each step.';
+  $('tabs').focus();
+});
+$('reset-code').addEventListener('click', () => {
+  if (!current || fields.disabled) return;
+  $('source').value = '';
+  showLayout(current);
+  code.value = '';
+  appChoices.forEach(input => { input.checked = false; });
+  refreshApps();
+  status.textContent = 'Preview reset. Your saved settings are unchanged.';
+});

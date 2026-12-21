@@ -1,3 +1,4 @@
+import { cleanLink } from './link-actions.js';
 import { HAS_APP_UPDATER, PLATFORM } from './platform.js';
 import { RELEASE_VERSION } from './release-info.js';
 import { parseRoute } from './workspace-store.js';
@@ -232,7 +233,7 @@ function downloadSource(item) {
   try {
     const url = new URL(item.url || item.finalUrl);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return '';
-    return url.href;
+    return cleanLink(url.href);
   } catch {
     return '';
   }

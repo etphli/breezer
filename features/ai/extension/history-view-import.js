@@ -46,7 +46,7 @@ const newest = (a, b) => b.usec - a.usec;
 
 // Check the reviewed revision and mutate the dedicated snapshot in one
 // transaction. A stale review cannot restore cleared visits or erase new ones.
-export function archive(expected, additions) {
+export function archive(expected, change) {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open('breezer-imported-history', 1);
     open.onupgradeneeded = () => open.result.createObjectStore('history');
@@ -65,11 +65,22 @@ export function archive(expected, additions) {
         snapshot = read.result ?? { revision: null, items: [] };
         if (!writing) return;
         if (snapshot.revision !== expected) return tx.abort();
-        if (!additions) {
+        if (change?.clear === true) {
           store.delete('archive');
           return;
         }
-        snapshot = { revision: crypto.randomUUID(), items: snapshot.items.concat(additions).sort(newest) };
+        let items;
+        if (change?.remove?.length) {
+          const key = item => item.usec + ' ' + item.url;
+          const selected = new Set(change.remove.map(key));
+          items = snapshot.items.filter(item => !selected.has(key(item)));
+          if (snapshot.items.length - items.length !== selected.size) return tx.abort();
+        } else if (change?.add?.length) {
+          items = snapshot.items.concat(change.add).sort(newest);
+        } else {
+          return tx.abort();
+        }
+        snapshot = { revision: crypto.randomUUID(), items };
         store.put(snapshot, 'archive');
       };
     };
