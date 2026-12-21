@@ -182,7 +182,7 @@ test('draw retains keyed nodes and switches space after Chromium activation', as
 });
 
 test('workspace loads Settings and Welcome modules and styles only on their routes', () => {
-  assert.deepEqual([...source.matchAll(/import\('([^']+)'\)/g)].map(match => match[1]), ['./tab-switcher.js', './sidebar-plugins.js', './onboarding.js', './settings.js']);
+  assert.deepEqual([...source.matchAll(/import\('([^']+)'\)/g)].map(match => match[1]), ['./tab-switcher.js', './sidebar-plugins.js', './containers.js', './onboarding.js', './settings.js']);
   assert.deepEqual([...read('workspace.html').matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map(match => match[1]), [
     'workspace.css', 'sidebar-appearance.css', 'folder-preview.css', 'favorite-folders.css',
     'active-tab-marker.css', 'workspace-chrome.css',
