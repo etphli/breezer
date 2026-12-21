@@ -277,8 +277,20 @@ test('media tools require a context action and respect the selected document', {
   await page.waitForFunction(() => !document.querySelector('audio').paused);
   await inspect('section > div button:nth-child(2)', 'click');
   assert.equal((await states())[0][0], 20);
+  // A focused control that becomes unusable keeps focus in the panel.
+  await inspect('section > div button:nth-child(3)', 'focus');
+  await page.evaluate(() => {
+    const audio = document.querySelector('audio');
+    audio.removeAttribute('src');
+    audio.load();
+  });
+  await page.waitForFunction(() => !Number.isFinite(document.querySelector('audio').duration));
+  assert.ok((await inspect('section > div button:nth-child(3)')).disabled);
+  assert.ok((await inspect('section > div button:nth-child(2)')).focused, 'disabled skip moves focus to Play');
   await page.evaluate(() => document.querySelector('audio').remove());
   assert.match((await inspect('section')).text, /Player removed/);
+  assert.ok((await inspect(picker)).focused, 'a removed player moves focus to the player picker');
+  await captureScreenshot(page, { path: join(evidenceDir(), 'media-tools-removed-player-focus.png') });
   assert.deepEqual((await states())[0], original);
   await inspect(picker, 0);
   assert.equal((await inspect('header span')).text, '0:10 left');

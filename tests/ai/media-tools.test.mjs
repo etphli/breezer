@@ -153,3 +153,55 @@ test('the page menu requests one site inside the click and registers only approv
   assert.equal(registered, null);
   assert.deepEqual(log.filter(([kind]) => kind === 'menu').at(-1), ['menu', false]);
 });
+
+test('a stale page-menu checkbox after a fast tab switch never requests the newly active site', async () => {
+  const event = () => ({ listeners: [], addListener(fn) { this.listeners.push(fn); this.fire = (...args) => this.listeners.map(fn => fn(...args)); } });
+  const requests = [];
+  let active = { id: 1, url: 'https://first.test/watch', active: true, incognito: false };
+  let delayMenu = null;
+  const api = {
+    runtime: { id: 'extension', onInstalled: event(), onStartup: event(), onMessage: event() },
+    tabs: { onUpdated: event(), onRemoved: event(), onActivated: event(), async get() { return active; }, async query() { return [active]; } },
+    windows: { onFocusChanged: event() },
+    storage: {
+      onChanged: event(), session: { async get() { return {}; }, async set() {}, async remove() {} },
+      local: { onChanged: event(), async getKeys() { return []; }, async get() { return {}; }, async set() {}, async remove() {} },
+    },
+    permissions: { onRemoved: event(), async contains() { return false; }, request({ origins }) { requests.push(...origins); return Promise.resolve(false); } },
+    scripting: { async getRegisteredContentScripts() { return []; }, async registerContentScripts() {} },
+    contextMenus: {
+      onClicked: event(), remove(id, done) { done(); }, create(item, done) { done?.(); },
+      update(id, value, done) { if (delayMenu) delayMenu.push(done); else done(); },
+    },
+  };
+  registerMediaTools(api);
+  const click = (tab, wasChecked = false) => api.contextMenus.onClicked.fire(
+    { menuItemId: 'breezer-media-autopip', checked: !wasChecked, wasChecked, frameId: 0, pageUrl: tab.url }, tab)[0];
+  const settle = () => new Promise(resolve => setTimeout(resolve, 20));
+  api.runtime.onInstalled.fire();
+  await settle();
+
+  // The menu still shows first.test when the user reaches the second tab.
+  active = { id: 2, url: 'https://second.test/watch', active: true, incognito: false };
+  await click(active);
+  assert.deepEqual(requests, [], 'the label named another site');
+
+  // The switch is known but Chrome has not applied the redraw yet.
+  delayMenu = [];
+  api.tabs.onActivated.fire({ tabId: 2 });
+  await settle();
+  await Promise.race([click(active), settle()]);
+  assert.deepEqual(requests, [], 'a pending redraw makes the shown state unknown');
+  const waiting = delayMenu;
+  delayMenu = null;
+  waiting.forEach(done => done());
+  await settle();
+
+  // A checkbox that showed a different state from the stored one is stale too.
+  await click(active, true);
+  assert.deepEqual(requests, []);
+  await settle();
+
+  await click(active);
+  assert.deepEqual(requests, ['https://second.test/*'], 'the redrawn checkbox for this site is honoured');
+});
