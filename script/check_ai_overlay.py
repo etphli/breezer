@@ -20,6 +20,7 @@ import subprocess
 import tempfile
 
 import apply_breezer_ai as ai
+from assistant_component import build_config
 
 # Reviewed Chromium version; prepare() rejects a different upstream checkout.
 VERSION = '156.0.8078.47'
@@ -187,11 +188,15 @@ def check(tree, grit_directory=None, offline=False):
     assert manifest['incognito'] == 'not_allowed'
     for file in (ai.ROOT / 'features/ai/extension').rglob('*'):
         if file.is_file():
-            assert file.read_bytes() == (component / file.relative_to(ai.ROOT / 'features/ai/extension')).read_bytes()
+            expected = build_config(ai.ROOT) if file.name == 'assistant-build.js' else file.read_bytes()
+            assert expected == (component / file.relative_to(ai.ROOT / 'features/ai/extension')).read_bytes()
     launcher = (tree / 'chrome/browser/extensions/api/messaging/launch_context_posix.cc').read_text()
     assert launcher.index(f'host_name == "{ai.HOST}"') < launcher.index('if (allow_user_level_hosts)')
     command = (tree / 'chrome/browser/ui/browser_command_controller.cc').read_text()
-    assert 'granter->GrantIfRequested(extension)' in command
+    assert 'side_panel' not in manifest
+    assert 'service->GetOptions(*extension, std::nullopt)' in command
+    assert '!options.enabled.value_or(false) || options.path != "panel.html"' in command
+    assert command.index('extension && contents && IsCommandEnabled(id)') < command.index('granter->GrantIfRequested(extension)')
     assert 'side_panel->Toggle(' in command
     if grit_directory:
         check_resources(tree, grit_directory, offline)

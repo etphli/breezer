@@ -7,7 +7,7 @@ const PREF = 'commandBar.v1', SITES = 'commandSites.v1';
 const WIKIPEDIA = 'https://en.wikipedia.org/w/api.php?action=opensearch&limit=4&format=json&search={q}';
 const cleanSites = value => Array.isArray(value) ? value.filter(site => site && validSite(site)).slice(0, 24) : [];
 
-export function installCommandBar({ api, root, input, listen, subscribe, say, refresh, active }) {
+export function installCommandBar({ api, root, input, listen, subscribe, say, refresh, active, askable }) {
   const get = id => root.getElementById(id);
   const dialog = get('command-settings');
   if (!dialog?.showModal || !api.storage?.local || !api.tabs?.query || api.extension?.inIncognitoContext) return null;
@@ -390,7 +390,7 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
     }
     if (bridge?.showExtensionsMenu) actions.push(row('popups', 'Open extensions menu', 'Choose a popup',
       () => bridge.showExtensionsMenu().catch(() => navigate('chrome://extensions/')), null, '›', 'extension popups'));
-    if (api.sidePanel?.open && current) actions.push(row('panel', 'Open Breezer side panel', 'Ask Breezer', () => api.sidePanel.open({ windowId: current.windowId }), null, '›', 'assistant'));
+    if (askable?.() && api.sidePanel?.open && current) actions.push(row('panel', 'Open Breezer side panel', 'Ask Breezer', () => api.sidePanel.open({ windowId: current.windowId }), null, '›', 'assistant'));
     if (bridge?.setAppearance) for (const layout of ['sidebar', 'top']) actions.push(row(layout,
       layout === 'top' ? 'Use top tabs' : 'Use sidebar tabs', 'Tab layout', () => bridge.setAppearance({ layout }), null, '›', 'switch layout ' + (layout === 'top' ? 'horizontal' : 'vertical')));
     if (bridge?.toggleSplitView) for (const tab of tabs.filter(item => item.windowId === current?.windowId)) {

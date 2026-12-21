@@ -536,9 +536,11 @@ a.item-title:hover { text-decoration-color: currentColor; }
 
 .composer { width: min(620px, 100%); margin: 0 auto; text-align: left; }
 
-:root:not([data-composer="on"]) .composer-box { display: flex; align-items: center; padding: 8px 9px 8px 16px; }
+:root:not([data-composer="on"]) .composer-box,
+.composer-box:has(.composer-modes[hidden]) { display: flex; align-items: center; padding: 8px 9px 8px 16px; }
 
-:root:not([data-composer="on"]) .composer-input { flex: 1; min-width: 0; }
+:root:not([data-composer="on"]) .composer-input,
+.composer-box:has(.composer-modes[hidden]) .composer-input { flex: 1; min-width: 0; }
 
 .composer-box {
   --mode-accent: var(--ink);

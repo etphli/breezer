@@ -1,4 +1,5 @@
 import { DEFAULT_SLOTS, SLOT_KEY, slotOrder, swapSlot } from './numbered-slots.js';
+import { assistantState } from './assistant-component.js';
 import { PLATFORM } from './platform.js';
 import { keyLabel, matches, shortcuts } from './shortcut-guide.js';
 
@@ -7,7 +8,7 @@ const search = document.querySelector('input');
 const filter = document.querySelector('select');
 const status = document.querySelector('[role=status]');
 const error = document.querySelector('#error');
-let assigned = [];
+let assigned = [], installed = false;
 let rows = [];
 let unavailable = false;
 
@@ -52,7 +53,9 @@ async function refresh() {
   } catch {
     commands = [];
   }
+  const state = await assistantState(chrome);
   if (current !== request) return;
+  installed = Boolean(state);
   unavailable = !commands.length;
   assigned = commands;
   updateSlots();
@@ -75,7 +78,7 @@ function updateSlots() {
   const order = slotOrder();
   numbers.forEach((select, index) => { select.value = order[index]; });
   document.getElementById('reset-slots').disabled = order === DEFAULT_SLOTS;
-  rows = shortcuts(assigned, mac, order);
+  rows = shortcuts(assigned, mac, order, installed);
   render();
 }
 

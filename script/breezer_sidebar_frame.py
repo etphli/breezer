@@ -769,7 +769,11 @@ def _toolbar_replacements():
         (
             '#include "ui/gfx/paint_vector_icon.h"\n',
             '#include "ui/gfx/paint_vector_icon.h"\n'
-            '#include "ui/gfx/vector_icon_types.h"\n',
+            '#include "ui/gfx/vector_icon_types.h"\n'
+            '#include "base/scoped_observation.h"\n'
+            '#include "chrome/browser/extensions/api/side_panel/side_panel_service.h"\n'
+            '#include "chrome/browser/ui/helium/breezer_workspace_prefs.h"\n'
+            '#include "extensions/common/extension.h"\n',
         ),
         (
             "  if (extensions_container) {\n",
@@ -786,8 +790,51 @@ def _toolbar_replacements():
         gfx::H_LINE_TO, 2};
     static constexpr gfx::VectorIconRep kWindReps[] = {{kWindPath}};
     static constexpr gfx::VectorIcon kWindIcon(kWindReps, 1, "BreezerAI");
-    auto* assistant = AddChildView(std::make_unique<ToolbarButton>(
+    // A window can be created before the extension worker has checked the
+    // installed component, or after another window has already installed it.
+    class AssistantButton final : public ToolbarButton,
+                                  public extensions::SidePanelService::Observer {
+     public:
+      using ToolbarButton::ToolbarButton;
+
+      void Observe(Profile* profile) {
+        SetVisible(false);
+        auto* service = extensions::SidePanelService::Get(profile);
+        if (!service) {
+          return;
+        }
+        observation_.Observe(service);
+        const auto* extension = extensions::ExtensionRegistry::Get(profile)
+                                    ->enabled_extensions().GetByID(
+                                        breezer_workspace::kExtensionId);
+        if (extension) {
+          OnPanelOptionsChanged(extension->id(),
+                                service->GetOptions(*extension, std::nullopt));
+        }
+      }
+
+      void OnPanelOptionsChanged(
+          const extensions::ExtensionId& id,
+          const extensions::api::side_panel::PanelOptions& options) override {
+        if (id == breezer_workspace::kExtensionId && !options.tab_id) {
+          SetVisible(options.enabled.value_or(false) &&
+                     options.path == "panel.html");
+        }
+      }
+
+      void OnSidePanelServiceShutdown() override {
+        observation_.Reset();
+        SetVisible(false);
+      }
+
+     private:
+      base::ScopedObservation<extensions::SidePanelService,
+                              extensions::SidePanelService::Observer>
+          observation_{this};
+    };
+    auto* assistant = AddChildView(std::make_unique<AssistantButton>(
         base::BindRepeating(callback, browser_, IDC_TOGGLE_BREEZER_AI)));
+    assistant->Observe(browser_->GetProfile());
     assistant->SetVectorIcon(kWindIcon);
     assistant->SetHorizontalAlignment(gfx::ALIGN_CENTER);
     const auto label = l10n_util::GetStringUTF16(IDS_BREEZER_AI);

@@ -18,20 +18,21 @@ export function keyLabel(key, mac) {
   return arrows[key] || (mac && modifiers[key]) || (key.length > 1 ? key[0] + key.slice(1).toLowerCase() : key);
 }
 
-export function shortcuts(commands, mac, order = '12345678') {
+export function shortcuts(commands, mac, order = '12345678', assistant = true) {
   const main = mac ? 'Cmd' : 'Ctrl';
   const rows = [];
   function add(group, label, binding, action = label) {
     rows.push({ group, label, action, keys: keys(binding), conflicts: [] });
   }
   for (const command of commands) {
+    if (!assistant && ['toggle-breezer-ai', '_execute_action'].includes(command.name)) continue;
     add('extension', command.description || (command.name === '_execute_action' ? 'Ask Breezer' : command.name),
       command.shortcut || '', command.name);
   }
   add('browser', 'New tab', main + '+T');
   add('browser', 'Close tab', main + '+W');
   add('browser', 'Focus the address bar', main + '+L');
-  add('browser', 'Toggle Breezer AI', mac ? 'Cmd+K' : 'Ctrl+Shift+K', 'toggle-breezer-ai');
+  if (assistant) add('browser', 'Toggle Breezer AI', mac ? 'Cmd+K' : 'Ctrl+Shift+K', 'toggle-breezer-ai');
   if (mac) add('browser', 'Open Settings', 'Cmd+,');
   for (let n = 1; n <= 8; n++) add('browser', 'Open saved slot ' + order[n - 1], main + '+' + n);
   add('browser', 'Select the last tab', main + '+9');

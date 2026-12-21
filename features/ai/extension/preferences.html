@@ -327,6 +327,15 @@
           </section>
 
           <section class="settings-page" data-page="assistant" aria-label="Assistant" data-optional hidden>
+            <section class="settings-section" id="assistant-install" data-native-helper hidden>
+              <h2>Optional assistant</h2>
+              <p class="section-note">Ask questions from New Tab or the sidebar using Codex or Claude. Install the local tools for this profile, then connect your own provider.</p>
+              <div class="setting-row">
+                <span class="setting-label">Breezer AI<small data-package-size></small></span>
+                <button class="button primary" type="button">Install Breezer AI</button>
+              </div>
+              <p class="status-line" role="status"></p>
+            </section>
             <section class="settings-section" aria-labelledby="connectors-heading" data-native-helper>
               <h2 id="connectors-heading">Connectors</h2>
               <div class="setting-group">
@@ -568,7 +577,7 @@
 
         <section class="wl-step" data-step="theme" aria-labelledby="wl-h-theme" hidden>
           <h1 id="wl-h-theme" tabindex="-1">Pick a color for Breezer</h1>
-          <p class="wl-lede">Choose a color for the browser, Settings, and the assistant. The preview updates as you go.</p>
+          <p class="wl-lede">Choose a color for the browser and Settings. The preview updates as you go.</p>
           <div class="setting-row wl-row">
             <label class="setting-label" for="wl-custom-color">Custom color<small>Breezer builds a matching light and dark theme.</small></label>
             <span class="wl-custom"><input id="wl-custom-color" type="color" value="#365cc4"><button id="wl-custom-apply" class="button" type="button">Apply color</button></span>
@@ -622,18 +631,27 @@
 
         <section class="wl-step" data-step="assistant" aria-labelledby="wl-h-assistant" hidden>
           <h1 id="wl-h-assistant" tabindex="-1">Get to know Breezer AI</h1>
-          <p class="wl-lede">Connect a Codex or Claude account from the AI sidebar to start chatting.</p>
-          <ul class="wl-overview">
-            <li><strong>Share a page or selected tabs</strong><span>Use the page chip or Sources when you want an answer based on your tabs.</span></li>
-            <li><strong>Search the web</strong><span>Choose Search web, news and images from Tools to look up public information without an API key.</span></li>
-            <li><strong>Choose what stays on this device</strong><span>Local activity memory is optional. Manage it in Assistant settings.</span></li>
-          </ul>
-          <a class="button" href="#/settings/assistant" target="_blank" rel="noopener">Open Assistant settings</a>
+          <div id="wl-install" hidden>
+            <p class="wl-lede">Ask questions from New Tab or the sidebar. Connect your own Codex or Claude account when you’re ready.</p>
+            <p class="field-note" data-package-size></p>
+            <p class="field-note">You can install it later in Settings under Assistant.</p>
+            <button class="button" type="button">Install Breezer AI</button>
+            <p class="status-line" role="status"></p>
+          </div>
+          <div id="wl-installed">
+            <p class="wl-lede">Connect a Codex or Claude account from the AI sidebar to start chatting.</p>
+            <ul class="wl-overview">
+              <li><strong>Share a page or selected tabs</strong><span>Use the page chip or Sources when you want an answer based on your tabs.</span></li>
+              <li><strong>Search the web</strong><span>Choose Search web, news and images from Tools to look up public information without an API key.</span></li>
+              <li><strong>Choose what stays on this device</strong><span>Local activity memory is optional. Manage it in Assistant settings.</span></li>
+            </ul>
+            <a class="button" href="#/settings/assistant" target="_blank" rel="noopener">Open Assistant settings</a>
+          </div>
         </section>
 
         <section class="wl-step" data-step="organato" aria-labelledby="wl-h-organato" hidden>
           <h1 id="wl-h-organato" tabindex="-1">Connect Organato?</h1>
-          <p class="wl-lede">See Organato tasks on new tabs. Breezer AI can update them when you ask.</p>
+          <p class="wl-lede">See Organato tasks on new tabs.</p>
           <div class="key-field wl-key">
             <label for="wl-organato-key">Organato API key</label>
             <div class="key-row">
@@ -650,7 +668,7 @@
             </div>
             <div id="wl-organato-off-choice">
               <button id="wl-organato-off" class="button" type="button" aria-describedby="wl-organato-off-note">Don’t use Organato</button>
-              <p id="wl-organato-off-note" class="field-note">Turn it off on New Tab and in Breezer AI.</p>
+              <p id="wl-organato-off-note" class="field-note">Turn off Organato in Breezer.</p>
             </div>
             <div id="wl-organato-off-status"></div>
           </div>

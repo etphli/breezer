@@ -33,7 +33,7 @@ const suites = {
     'site-controls-browser.test.mjs', 'tab-workflow-browser.test.mjs', 'workspace-tools-integration.test.mjs',
   ]),
   onboarding: under('tests/ai', [
-    'onboarding-browser.test.mjs', 'settings-onboarding-browser.test.mjs', 'browser-import-browser.test.mjs',
+    'optional-ai-browser.test.mjs', 'onboarding-browser.test.mjs', 'settings-onboarding-browser.test.mjs', 'browser-import-browser.test.mjs',
     'browser-setup-browser.test.mjs', 'file-preferences-browser.test.mjs', 'shared-folder-browser.test.mjs',
   ]),
   'settings-core': [

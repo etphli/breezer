@@ -36,7 +36,7 @@ class BundledIdentityTest(unittest.TestCase):
         self.assertEqual(manifest['incognito'], 'not_allowed')
         self.assertIn('connect-src https://breezer-browser.vercel.app', manifest['content_security_policy']['extension_pages'])
         self.assertEqual(manifest['background']['type'], 'module')
-        self.assertEqual(manifest['side_panel']['default_path'], 'panel.html')
+        self.assertNotIn('side_panel', manifest)
         self.assertTrue((ROOT / 'features/ai/extension/panel.html').is_file())
 
 

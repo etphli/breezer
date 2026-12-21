@@ -5,6 +5,7 @@ import { localStorageChanges } from './storage-events.js';
 // breezerProfile (the assistant's profile), and the Organato key through the
 // background helper, which keeps it in Keychain. This page stores only its progress.
 import { APPEARANCE_REV_KEY, TONE_NAMES, normalizeAppearance, validateAppearancePatch } from './workspace-store.js';
+import { assistantState, mountInstaller } from './assistant-component.js';
 import { SETUP_KEY, STEPS, normalizeSetup, saveSetup } from './setup-state.js';
 import { createPasswordActions } from './passwords.js';
 import { HAS_NATIVE_HELPER, PLATFORM } from './platform.js';
@@ -35,16 +36,17 @@ const WINDOWS_TOUR_KEYS = {
   '⌘ K': ['Ctrl+Shift+K', 'Open or close Breezer AI'],
 };
 
-export function tourSlides(layout) {
+export function tourSlides(layout, installed = true) {
+  const tips = installed ? AI_SLIDES : [];
   const slides = layout === 'top' ? TOP_SLIDES : SIDEBAR_SLIDES;
   if (PLATFORM === 'windows') {
-    return [...slides, ...AI_SLIDES].map((slide) => ({
+    return [...slides, ...tips].map((slide) => ({
       ...slide,
       body: slide.body.replace('⌘K', 'Ctrl+Shift+K'),
       keys: slide.keys.map(([keys, action]) => WINDOWS_TOUR_KEYS[keys] || [keys, action]),
     }));
   }
-  return [...slides, ...AI_SLIDES];
+  return [...slides, ...tips];
 }
 
 export function cleanName(value) {
@@ -60,7 +62,11 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
   const root = $('welcome');
   const mini = $('wl-mini');
   const passwords = createPasswordActions({ api });
-  const steps = HAS_NATIVE_HELPER ? STEPS : STEPS.filter(step => !['you', 'assistant', 'organato'].includes(step));
+  let installed = Boolean(await assistantState(api));
+  const steps = STEPS.filter(step => {
+    if (!HAS_NATIVE_HELPER) return !['you', 'assistant', 'organato'].includes(step);
+    return installed || step !== 'you';
+  });
   const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   doc.title = 'Welcome to Breezer';
   doc.body.classList.add('route-welcome');
@@ -89,6 +95,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
   let navigationRevision = 0;
   let advancingRevision = -1;
   let finishing = false;
+  let installing = false;
   let organatoBusy = false;
   let organatoConnected = false;
   // Organato is on unless the helper reports it was turned off.
@@ -334,7 +341,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
   // ------------------------------------------------------------ tour and summary
 
   function renderSlide() {
-    const slides = tourSlides(appearance.layout);
+    const slides = tourSlides(appearance.layout, installed);
     slide = Math.min(slide, slides.length - 1);
     const current = slides[slide];
     $('wl-tour-count').textContent = `Tip ${slide + 1} of ${slides.length}`;
@@ -362,7 +369,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
       ...browserControls.summary(),
     ];
     if (HAS_NATIVE_HELPER) {
-      rows.unshift(['Breezer AI calls you', savedName || 'No name']);
+      if (installed) rows.unshift(['Breezer AI calls you', savedName || 'No name']);
       rows.push(['Organato', !organatoEnabled ? 'Turned off' : organatoConnected ? 'Connected' : 'Not connected']);
     }
     $('wl-summary').replaceChildren(...rows.flatMap(([term, value]) => {
@@ -371,7 +378,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
       const row = doc.createElement('div'); row.append(dt, dd);
       return [row];
     }));
-    $('wl-h-done').textContent = HAS_NATIVE_HELPER && savedName ? `You’re all set, ${savedName}` : 'You’re all set';
+    $('wl-h-done').textContent = installed && savedName ? `You’re all set, ${savedName}` : 'You’re all set';
   }
 
   // ------------------------------------------------------------ steps
@@ -397,17 +404,18 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
 
   function updateNavigation() {
     const step = steps[index];
-    const lastTip = slide === tourSlides(appearance.layout).length - 1;
+    const lastTip = slide === tourSlides(appearance.layout, installed).length - 1;
     const connectLater = step === 'organato' && !organatoConnected && organatoEnabled;
     $('wl-organato-later-choice').hidden = !connectLater;
     $('wl-next').hidden = connectLater;
     $('wl-next').textContent = step === 'tour' ? lastTip ? 'Finish tour' : 'Next tip' : NEXT_LABELS[step] ?? 'Continue';
+    if (step === 'assistant' && !installed) $('wl-next').textContent = 'Continue without AI';
     $('wl-skip').textContent = step === 'tour' ? 'Skip tour' : 'Skip setup';
   }
 
   function updateNavigationDisabled() {
     for (const id of ['wl-start', 'wl-back', 'wl-next', 'wl-skip', 'wl-organato-later']) {
-      $(id).disabled = finishing || organatoBusy;
+      $(id).disabled = finishing || installing || organatoBusy;
     }
   }
 
@@ -449,7 +457,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
   }
 
   async function finish({ skipped = false } = {}) {
-    if (finishing || organatoBusy) return null;
+    if (finishing || installing || organatoBusy) return null;
     finishing = true;
     updateNavigationDisabled();
     try {
@@ -477,7 +485,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
   // One step at a time: a second Enter while the name saves must not skip a step.
   async function next() {
     const revision = navigationRevision;
-    if (finishing || organatoBusy || advancingRevision === revision) return;
+    if (finishing || installing || organatoBusy || advancingRevision === revision) return;
     advancingRevision = revision;
     try { await advance(revision); } finally {
       if (advancingRevision === revision) advancingRevision = -1;
@@ -490,7 +498,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
     if (step === 'browsing') await browserControls.flush();
     if (step === 'theme' || step === 'layout') await writes;
     if (revision !== navigationRevision) return;
-    if (step === 'tour' && slide < tourSlides(appearance.layout).length - 1) {
+    if (step === 'tour' && slide < tourSlides(appearance.layout, installed).length - 1) {
       slide += 1;
       render(0, { focus: true });
       return;
@@ -507,7 +515,7 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
     if (steps[index] === 'tour' && slide > 0) { slide -= 1; render(0); return; }
     if (steps[index] === 'you') void saveName();
     index -= 1;
-    if (steps[index] === 'tour') slide = tourSlides(appearance.layout).length - 1;
+    if (steps[index] === 'tour') slide = tourSlides(appearance.layout, installed).length - 1;
     render(-1);
   }
 
@@ -521,6 +529,23 @@ export async function mountWelcome({ api, callBridge, loadAppearance, applyAppea
     else void finish({ skipped: true });
   });
 
+  const showAssistant = () => {
+    $('wl-install').hidden = installed;
+    $('wl-installed').hidden = !installed;
+    $('wl-h-assistant').textContent = installed ? 'Get to know Breezer AI' : 'Add Breezer AI?';
+    mini.querySelector('.mini-hero').textContent = installed ? 'Search or ask Breezer' : 'Search the web';
+    mini.querySelector('.mini-ai').hidden = !installed;
+  };
+  showAssistant();
+  if (HAS_NATIVE_HELPER && !installed && !api.extension?.inIncognitoContext) {
+    mountInstaller(api, $('wl-install'), () => {
+      installed = true;
+      showAssistant();
+      $('wl-h-assistant').textContent = 'Breezer AI is installed';
+      updateNavigation();
+      $('wl-h-assistant').focus();
+    }, value => { installing = value; updateNavigationDisabled(); });
+  }
   renderAppearance();
   root.hidden = false;
   render(0, { focus: true });

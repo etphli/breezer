@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'script'))
 from check_breezer_memory_package import verify
+import assistant_component as assistant
 import package_breezer_ai as packaging
 
 
@@ -40,6 +41,20 @@ class MemoryPackageTest(unittest.TestCase):
         result = verify(self.app, self.packet)
         self.assertEqual(Path(result['resources']['protocol.mjs']['resource']), self.protocol.resolve())
         self.assertEqual(len(result['resources']), len(list((packaging.FEATURE / 'host').glob('*.mjs'))))
+
+    def test_checks_modules_inside_the_archive(self):
+        assistant.pack(self.host)
+        verify(self.app, self.packet)
+        archive = self.host / assistant.ARCHIVE
+        archive.write_text(json.dumps({**json.loads(archive.read_text()), 'sha256': '0' * 64}))
+        with self.assertRaisesRegex(ValueError, 'checksum'):
+            verify(self.app, self.packet)
+
+    def test_rejects_valid_archive_with_untested_module(self):
+        (self.host / 'claude.mjs').write_text('different parser')
+        assistant.pack(self.host)
+        with self.assertRaisesRegex(ValueError, 'does not match.*claude'):
+            verify(self.app, self.packet)
 
     def test_package_command_enforces_the_memory_receipt(self):
         def unpack(_archive, destination, _distribution):

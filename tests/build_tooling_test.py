@@ -166,6 +166,7 @@ class PackageIdentityTest(Temporary):
 
     def test_untracked_host_files_are_not_shipped_and_dirty_inputs_are_marked(self):
         repo = committed_repo(self.root / 'repo', {
+            **{'features/ai/host/' + name: 'export {};\n' for name in packaging.assistant.MODULES},
             'features/ai/host/launch.sh': '#!/bin/sh\n', 'features/ai/host/main.mjs': 'export {};\n',
             'features/ai/cli/breezer.mjs': 'export {};\n',
             'features/ai/cli/mcp.mjs': 'export {};\n',

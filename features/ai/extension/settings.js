@@ -15,6 +15,7 @@ import { mountOnboarding } from './settings-onboarding.js';
 import { mountTabCost } from './tab-cost.js';
 import { mountSettingsNav } from './settings-nav.js';
 import { mountBrowserControls } from './browser-settings.js';
+import { assistantState, readyAssistant, mountInstaller } from './assistant-component.js';
 import { mountSearchSettings } from './assistant-search.js';
 import { HAS_APP_UPDATER, HAS_NATIVE_HELPER, NATIVE_HOST, PLATFORM } from './platform.js';
 import { MODEL_KEY, rememberModel, connectedModel, modelProviders, preferredModel, providerLabel, selectModel } from './model-catalog.js';
@@ -76,14 +77,14 @@ export function groupSection(container) {
   section.append(group);
 }
 
-async function mountFeatures(api, appearanceReady) {
+async function mountFeatures(api, appearanceReady, assistant) {
   await Promise.all(FEATURE_MOUNTS.map(async ({ container, load }) => {
     const node = $(container);
     if (!node) return;
     const loading = el('p', 'section-note', { role: 'status', text: 'Loading settings…' });
     node.replaceChildren(loading);
     try {
-      const handle = await (await load())({ container: node, api, appearanceReady });
+      const handle = await (await load())({ container: node, api, appearanceReady, assistant: Boolean(assistant) });
       loading.remove();
       if (typeof handle?.dispose === 'function') addEventListener('pagehide', () => handle.dispose(), { once: true });
     } catch (failure) {
@@ -94,7 +95,7 @@ async function mountFeatures(api, appearanceReady) {
   }));
 }
 
-function mountModelSettings(api) {
+function mountModelSettings(api, assistant) {
   const section = $('model-settings');
   const page = section.closest('.settings-page');
   const select = $('default-ai-model');
@@ -143,7 +144,7 @@ function mountModelSettings(api) {
     loading = true;
     render();
     try {
-      const response = await api.runtime.sendNativeMessage(NATIVE_HOST, { type: 'init' });
+      const response = await api.runtime.sendNativeMessage(NATIVE_HOST, { type: 'init', assistant: assistant.payload });
       if (response?.type !== 'status' || !Array.isArray(response.providers)) throw new Error('No model catalog');
       providers = modelProviders(response.providers);
       unavailable = false;
@@ -334,7 +335,9 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
   $('settings').hidden = false;
   document.title = 'Settings';
   const appearanceReady = loadAppearance();
-  const featuresReady = mountFeatures(api, appearanceReady);
+  // Core settings must not wait for a native package repair or migration.
+  const assistant = await assistantState(api) && await readyAssistant(api);
+  const featuresReady = mountFeatures(api, appearanceReady, assistant);
   void mountUsageSettings({ api, container: $('usage-settings') });
   groupSection($('usage-settings'));
   const passwords = mountPasswords({ container: $('password-settings'), api });
@@ -360,15 +363,26 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
     if (HAS_APP_UPDATER) mountUpdates(api);
     else $('update-settings').remove();
     mountOrganato(api);
-    if (PLATFORM === 'mac' && !api.extension?.inIncognitoContext) mountRecallOS(api);
+  }
+  if (!assistant && HAS_NATIVE_HELPER) {
+    const installer = $('assistant-install');
+    for (const section of installer.parentElement.children) section.hidden = section !== installer;
+    $('nav-group-ai').textContent = 'Optional features';
+    $('organato-ai').closest('.setting-row').hidden = true;
+    $('automation-enabled').previousElementSibling.querySelector('small').textContent = 'Allow tab workflows in this profile.';
+    if (!api.extension?.inIncognitoContext) mountInstaller(api, installer, () => location.reload());
+    else installer.hidden = true;
+  }
+  if (assistant && typeof api.runtime?.connect === 'function') {
+    if (PLATFORM === 'mac') mountRecallOS(api, assistant);
     const contextSettings = mountContextSettings({ container: $('context-settings'), api });
     groupSection($('context-settings'));
     window.addEventListener('pagehide', () => contextSettings.dispose(), { once: true });
   }
-  if (HAS_NATIVE_HELPER && typeof api.runtime?.sendNativeMessage === 'function') mountModelSettings(api);
-  if (HAS_NATIVE_HELPER) void mountSearchSettings(api, document);
+  if (assistant && typeof api.runtime?.sendNativeMessage === 'function') mountModelSettings(api, assistant);
+  if (assistant) void mountSearchSettings(api, document);
   mountAutomation(api);
-  if (PLATFORM === 'mac') mountAgentControls(api);
+  if (assistant && PLATFORM === 'mac') mountAgentControls(api);
   else {
     $('agent-enabled').closest('.setting-row').remove();
     $('agent-error').remove();
@@ -746,7 +760,7 @@ async function mountDashboardPreference(api) {
   window.addEventListener('pagehide', () => events?.removeListener(onChanged), { once: true });
 }
 
-function mountRecallOS(api) {
+function mountRecallOS(api, assistant) {
   const details = $('recallos-settings');
   const form = $('recallos-form');
   const status = $('recallos-connection-status');
@@ -764,7 +778,7 @@ function mountRecallOS(api) {
     for (const control of form.elements) control.disabled = true;
     status.textContent = action === 'connect' ? 'Checking client access…' : 'Checking connection…';
     try {
-      const result = await api.runtime.sendNativeMessage(NATIVE_HOST, { type: 'recallos-settings', action, ...fields });
+      const result = await api.runtime.sendNativeMessage(NATIVE_HOST, { type: 'recallos-settings', action, ...fields, assistant: assistant.payload });
       if (result?.type !== 'recallos-settings-result') throw new Error('The native helper does not support RecallOS settings.');
       if (!result.ok) throw new Error(result.error || 'Could not read the connection.');
       const saved = result.connection;
