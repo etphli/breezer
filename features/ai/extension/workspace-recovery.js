@@ -59,6 +59,11 @@ export function createWorkspaceRecovery(key, normalize, now = Date.now) {
     if (intact(raw, store) && JSON.stringify(store) === snapshot.payload) return store;
   }
 
+  function fallback(snapshot, today) {
+    if (snapshot?.version === 1 && Number.isSafeInteger(snapshot.day) &&
+        snapshot.day <= today && snapshot.previous?.day < snapshot.day) return snapshot.previous;
+  }
+
   // A backup is optional. Quota errors must never reject an otherwise
   // successful edit. Recheck the shared slot when another window starts.
   async function backup(local, raw, { firstSave = false, normalized } = {}) {
@@ -69,11 +74,19 @@ export function createWorkspaceRecovery(key, normalize, now = Date.now) {
       if (!normalized && !intact(raw, store)) return;
       // A first save immediately follows a locked check for a missing snapshot.
       const previous = firstSave ? undefined : (await local.get([DAILY_KEY]))[DAILY_KEY];
-      if (previous?.day !== day || !await decode(previous, day)) {
+      const valid = await decode(previous, day);
+      if (previous?.day !== day || !valid) {
         const payload = JSON.stringify(store);
         const bytes = encoder.encode(payload);
         if (bytes.length > MAX_BYTES) return;
-        await local.set({ [DAILY_KEY]: { version: 1, day, payload, sha256: await digest(bytes) } });
+        const snapshot = { version: 1, day, payload, sha256: await digest(bytes) };
+        const older = valid ? previous : fallback(previous, day);
+        if (older && older.day < day && (valid || await decode(older, day))) {
+          // Copy verified fields only. Never chain snapshots or retain extra data.
+          const { version, day, payload, sha256 } = older;
+          snapshot.previous = { version, day, payload, sha256 };
+        }
+        await local.set({ [DAILY_KEY]: snapshot });
       }
       checked.set(local, day);
     } catch { /* Retry on the next access. */ }
@@ -101,7 +114,8 @@ export function createWorkspaceRecovery(key, normalize, now = Date.now) {
       if (rebaseSync(sync, store) && !syncValues) await local.set({ [SYNC_LOCAL_KEY]: sync });
       return store;
     }
-    const recovered = await decode(snapshot, Math.floor(now() / DAY));
+    const today = Math.floor(now() / DAY);
+    const recovered = await decode(snapshot, today) ?? await decode(fallback(snapshot, today), today);
     // An unrecognized record containing private/session data stays in place.
     const original = JSON.stringify(raw, (field, value) => {
       if ((field === 'incognito' && value) || ['members', 'tabs', 'history'].includes(field)) {
