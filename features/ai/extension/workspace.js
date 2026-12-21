@@ -1482,7 +1482,10 @@ function startRename(target) {
           renameNode(store, target.id, value);
         }, { label: 'rename', id: target.id }).catch(() => {});
       }
-      render();
+      // A folder preview opened on focus snapshots state.items immediately.
+      // Publish the saved title before returning focus to the collapsed folder.
+      if (target.returnFocus && save && value !== initial) draw();
+      else render();
       const back = document.querySelector(`[data-key="${CSS.escape(target.key)}"]`);
       (target.returnFocus || back)?.focus();
     };
