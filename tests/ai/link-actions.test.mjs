@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanLink, toggleCompact } from '../../features/ai/extension/link-actions.js';
+import { cleanLink, registerLinkActions, toggleCompact } from '../../features/ai/extension/link-actions.js';
 
 test('clean links preserve raw spelling, repeats, fragments, and functional parameters', () => {
   const original = 'https://example.org/file?ref=A%20B&UTM_SOURCE=test&id=5&gcl%69d=ad&id=4&flag#?fbclid=f';
@@ -13,9 +13,9 @@ test('clean links preserve raw spelling, repeats, fragments, and functional para
 });
 
 test('compact transfer refuses inactive, navigated or private tabs', async () => {
-  const tab = { id: 5, windowId: 42, url: 'https://example.org/', active: true };
+  const tab = { id: 5, windowId: 42, url: 'https://example.org/', active: true, incognito: false };
   const api = { tabs: { get: async () => tab }, windows: {
-    get: async () => ({ id: 42, type: 'normal' }), create: () => assert.fail('unexpected transfer'),
+    get: async () => ({ id: 42, type: 'normal', incognito: false }), create: () => assert.fail('unexpected transfer'),
   } };
   for (const change of [{ incognito: true }, { url: 'chrome://settings/' }, { url: 'https://other.org/' }]) {
     await toggleCompact(api, { ...tab, ...change });
@@ -24,15 +24,15 @@ test('compact transfer refuses inactive, navigated or private tabs', async () =>
 });
 
 test('only the matching compact popup can return a tab, without splitting a group', async () => {
-  const tab = { id: 5, windowId: 42, index: 1, active: true, url: 'https://example.org/private' };
+  const tab = { id: 5, windowId: 42, index: 1, active: true, incognito: false, url: 'https://example.org/private' };
   let saved = {};
   const created = [], moved = [];
   const api = {
     storage: { session: { get: async () => saved, set: async data => { saved = data; } } },
     windows: {
       get: async id => id === 42
-        ? { id, type: 'normal', tabs: [{ groupId: 3 }, { groupId: 3 }, { groupId: -1 }] }
-        : { id, type: 'popup' },
+        ? { id, type: 'normal', incognito: false, tabs: [{ groupId: 3 }, { groupId: 3 }, { groupId: -1 }] }
+        : { id, type: 'popup', incognito: false },
       create: async options => { created.push(options); return { id: 70 }; },
       update: async (id, options) => { assert.equal(id, 42); assert.deepEqual(options, { focused: true }); },
     },
@@ -58,15 +58,34 @@ test('only the matching compact popup can return a tab, without splitting a grou
 test('compact origins stay bounded across concurrent transfers and abandoned popups', async () => {
   let saved = {};
   const tabs = Array.from({ length: 66 }, (_, id) =>
-    ({ id, windowId: 42, index: 0, active: true, url: 'https://example.org/' }));
+    ({ id, windowId: 42, index: 0, active: true, incognito: false, url: 'https://example.org/' }));
   const api = {
     storage: { session: { get: async () => saved, set: async data => { saved = data; } } },
     windows: {
-      get: async id => ({ id, type: 'normal' }),
+      get: async id => ({ id, type: 'normal', incognito: false }),
       create: async ({ tabId }) => ({ id: 100 + tabId }),
     },
     tabs: { get: async id => tabs[id] },
   };
   await Promise.all(tabs.map(tab => toggleCompact(api, tab)));
   assert.deepEqual(saved.compactTabOrigins.map(entry => entry.tabId), tabs.slice(-64).map(tab => tab.id));
+});
+
+test('compact link menu preserves the window and insertion point beside its source', async () => {
+  let clicked;
+  const source = { id: 9, windowId: 4, index: 3, url: 'https://source.test/', active: true, incognito: false };
+  const saved = {};
+  const api = {
+    runtime: { onInstalled: { addListener() {} } },
+    commands: { onCommand: { addListener() {} } },
+    contextMenus: { onClicked: { addListener(fn) { clicked = fn; } } },
+    storage: { session: { get: async () => saved, set: async value => Object.assign(saved, value) } },
+    windows: {
+      get: async id => ({ id, type: 'normal', incognito: false }),
+      create: async () => ({ id: 7, tabs: [{ id: 15 }] }),
+    },
+  };
+  registerLinkActions(api);
+  await clicked({ menuItemId: 'breezer-compact-link', pageUrl: source.url, linkUrl: 'https://target.test/' }, source);
+  assert.deepEqual(saved.compactTabOrigins, [{ tabId: 15, popupId: 7, windowId: 4, index: 4, sourceId: 9 }]);
 });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium, executablePath, extensionRoot, serve } from './browser-test-utils.mjs';
+import { chromium, extensionRoot, serve } from './browser-test-utils.mjs';
 
 test('compact window round trip retains the live document and typed text', { skip: !chromium, timeout: 30000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'breezer-compact-'));
@@ -14,18 +14,16 @@ test('compact window round trip retains the live document and typed text', { ski
   } });
   let context;
   t.after(async () => { await context?.close(); await close(); await rm(dir, { recursive: true, force: true }); });
-  await copyFile(join(extensionRoot, 'link-actions.js'), join(dir, 'link-actions.js'));
+  for (const file of ['link-actions.js', 'compact-window.js']) await copyFile(join(extensionRoot, file), join(dir, file));
   await writeFile(join(dir, 'manifest.json'), JSON.stringify({
     name: 'Breezer windows fixture', manifest_version: 3, version: '1.0', permissions: ['tabs', 'storage'],
     background: { service_worker: 'worker.js', type: 'module' },
   }));
   await writeFile(join(dir, 'worker.js'), "import { toggleCompact } from './link-actions.js'; self.toggleCompact = toggleCompact;");
-  context = await chromium.launchPersistentContext(join(dir, 'profile'), {
-    channel: 'chromium', executablePath, headless: true,
-    ignoreDefaultArgs: ['--disable-extensions'], args: ['--enable-unsafe-extension-debugging'],
+  context = await chromium.launchPersistentContext('', {
+    channel: 'chromium', headless: true,
+    args: ['--disable-extensions-except=' + dir, '--load-extension=' + dir],
   });
-  const cdp = await context.browser().newBrowserCDPSession();
-  await cdp.send('Extensions.loadUnpacked', { path: dir });
   const worker = context.serviceWorkers()[0] || await context.waitForEvent('serviceworker');
   const page = await context.newPage();
   await page.goto(base + '/form');

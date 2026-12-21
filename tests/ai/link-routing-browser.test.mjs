@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium, executablePath, extensionRoot, browserSuite, captureScreenshot, collectErrors, evidenceDir, skip } from './browser-test-utils.mjs';
+import { chromium, executablePath, extensionRoot, browserSuite, captureScreenshot, collectErrors, evidenceDir, serve, skip } from './browser-test-utils.mjs';
 import { seed, installFixture } from './workspace-browser-fixture.mjs';
 
 const suite = browserSuite();
@@ -29,9 +29,9 @@ test('edit, reorder, test and save rules, then route into the live sidebar', { s
     await page.click('#tester button');
     assert.equal(await page.textContent('output'), expected);
   };
-  await check('Rule 1 → Compact popup');
+  await check('Rule 1 → Compact popup. Also matches rule 2, which is skipped.');
   await page.click('li:last-child [aria-label="Move up"]');
-  await check('Rule 1 → Space · Personal');
+  await check('Rule 1 → Space · Personal. Also matches rule 2, which is skipped.');
   await captureScreenshot(page, { path: evidenceDir() + '/link-routing.png', fullPage: true });
   await page.selectOption('.test select', '');
   await check('Rule 2 → Compact popup');
@@ -59,6 +59,8 @@ test('edit, reorder, test and save rules, then route into the live sidebar', { s
     let click;
     registerLinkRouting({
       storage: chrome.storage, tabs: chrome.tabs,
+      // The sidebar fixture models one regular window.
+      windows: { get: async id => ({ id, type: 'normal', incognito: false }) },
       contextMenus: { onClicked: { addListener(fn) { click = fn; } } },
       runtime: { onInstalled: { addListener() {} }, async sendMessage(message) { fx.fire('runtime.onMessage', message); } },
     });
@@ -74,7 +76,7 @@ test('simulate and open a rule in a named Chromium group, blocking duplicates an
   const folder = await mkdtemp(join(tmpdir(), 'breezer-routing-'));
   let context;
   t.after(async () => { await context?.close(); await rm(folder, { recursive: true, force: true }); });
-  for (const file of ['link-routing.html', 'link-routing.js', 'link-routing-page.js', 'link-routing.css',
+  for (const file of ['link-routing.html', 'link-routing.js', 'link-routing-page.js', 'link-routing.css', 'compact-window.js',
     'workspace-store.js', 'workspace-recovery.js', 'workspace-sync-model.js']) {
     await copyFile(join(extensionRoot, file), join(folder, file));
   }
@@ -149,9 +151,166 @@ test('simulate and open a rule in a named Chromium group, blocking duplicates an
   await page.evaluate(id => chrome.tabGroups.update(id, { title: 'Research' }), duplicate);
   await simulate('Tab group · Research');
   await route();
-  await page.waitForFunction(async url => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.url === url, url);
+  // The settings page is now a background tab, so animation-frame polling stalls.
+  await page.waitForFunction(async url => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.url === url, url, { polling: 100 });
   const [opened] = await page.evaluate(url => chrome.tabs.query({ url }), url);
   assert.equal(opened.groupId, duplicate);
   assert.deepEqual(requests, [url]);
+  assert.deepEqual(errors, []);
+});
+
+test('tester agrees with real dispatch for catch-all and overlapping rules, and compact links promote mid-load', { skip, timeout: 45000 }, async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'breezer-routing-compact-'));
+  let context, release;
+  const slow = new Promise(resolve => { release = resolve; });
+  // Popups from windows.create bypass context.route, so serve every page locally.
+  const { base, close } = await serve({ async handle(url, response) {
+    if (url.pathname === '/slow') await slow;
+    response.writeHead(200, { 'content-type': 'text/html' }).end(`<title>${url.pathname}</title><input value="${url.pathname}">`);
+    return true;
+  } });
+  const other = base.replace('127.0.0.1', 'localhost');
+  t.after(async () => { release(); await context?.close(); await close(); await rm(folder, { recursive: true, force: true }); });
+  for (const file of ['link-routing.html', 'link-routing.js', 'link-routing-page.js', 'link-routing.css', 'compact-window.js',
+    'link-actions.js', 'workspace-store.js', 'workspace-recovery.js', 'workspace-sync-model.js']) {
+    await copyFile(join(extensionRoot, file), join(folder, file));
+  }
+  await writeFile(join(folder, 'manifest.json'), JSON.stringify({
+    name: 'Routing fixture', version: '1.0', manifest_version: 3, permissions: ['tabs', 'storage', 'tabGroups'],
+  }));
+  context = await chromium.launchPersistentContext(join(folder, 'profile'), {
+    channel: 'chromium', executablePath, headless: true, ignoreDefaultArgs: ['--disable-extensions'],
+    args: ['--enable-unsafe-extension-debugging'],
+  });
+  context.setDefaultTimeout(8000);
+  const cdp = await context.browser().newBrowserCDPSession();
+  const { id } = await cdp.send('Extensions.loadUnpacked', { path: folder });
+  const page = await context.newPage();
+  const errors = collectErrors(page);
+  await page.goto('chrome-extension://' + id + '/link-routing.html');
+  await page.waitForSelector('#otherwise option', { state: 'attached' });
+  const rules = [
+    [base + '/docs/', 'popup'],
+    ['*', 'window'],
+    ['127.0.0.1', 'tab'],
+  ];
+  for (const [pattern, target] of rules) {
+    await page.click('#add');
+    await page.fill('li:last-child input', pattern);
+    await page.selectOption('li:last-child .target', target);
+  }
+  await page.locator('li:nth-child(3) .note', { hasText: 'Never used: rule 2 always matches first.' }).waitFor();
+  assert.equal(await page.locator('.note:not([hidden])').count(), 1);
+  await captureScreenshot(page, { path: evidenceDir() + '/link-routing-catch-all.png', fullPage: true });
+  await page.selectOption('li:nth-child(2) .source', 'Breezer');
+  // A source-specific catch-all no longer hides a rule for any source.
+  await page.waitForFunction(() => document.querySelector('li:nth-child(3) .note').hidden);
+  await page.click('#save');
+  await page.getByText('Saved on this device').waitFor();
+
+  const simulate = async (url, source = 'Breezer') => {
+    await page.fill('.test input', url);
+    await page.selectOption('.test select', source);
+    await page.click('#tester button');
+    return page.textContent('output');
+  };
+  // Both paths call resolveRoute. Dispatch must open what the tester names.
+  const dispatch = linkUrl => page.evaluate(async ({ linkUrl, source }) => {
+    const { registerLinkRouting } = await import('./link-routing.js');
+    let click;
+    registerLinkRouting({
+      tabs: chrome.tabs, windows: chrome.windows, tabGroups: chrome.tabGroups, storage: chrome.storage,
+      runtime: { onInstalled: { addListener() {} } },
+      contextMenus: { onClicked: { addListener(fn) { click = fn; } } },
+    });
+    const tab = await chrome.tabs.get(source);
+    const before = new Set((await chrome.windows.getAll()).map(win => win.id));
+    await click({ menuItemId: 'breezer-route-link', linkUrl, pageUrl: tab.url }, tab);
+    for (let i = 0; i < 50; i++) {
+      const opened = (await chrome.tabs.query({})).find(item => (item.pendingUrl || item.url) === linkUrl);
+      if (opened) {
+        const win = await chrome.windows.get(opened.windowId);
+        return { tabId: opened.id, windowId: win.id, type: win.type, newWindow: !before.has(win.id), index: opened.index };
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return null;
+  }, { linkUrl, source: sourceTab.id });
+
+  const source = await context.newPage();
+  await source.goto(other + '/source');
+  const sourceTab = await page.evaluate(url => chrome.tabs.query({}).then(tabs => tabs.find(tab => tab.url === url)), other + '/source');
+
+  assert.equal(await simulate(base + '/docs/a'), 'Rule 1 → Compact popup. Also matches rules 2, 3, which are skipped.');
+  const popup = await dispatch(base + '/docs/a');
+  assert.equal(popup.type, 'popup');
+  assert.equal(await simulate(other + '/news'), 'Rule 2 → New window');
+  assert.deepEqual(await dispatch(other + '/news').then(r => [r.type, r.newWindow]), ['normal', true]);
+  assert.equal(await simulate(base + '/x'), 'Rule 2 → New window. Also matches rule 3, which is skipped.');
+  assert.equal(await simulate(base + '/x', ''), 'Rule 3 → New tab');
+  assert.equal(await simulate(other + '/x', ''), 'Fallback → New tab');
+
+  // A link routed from inside the compact window lands in its origin window.
+  const fromPopup = await page.evaluate(async ({ popupTab, linkUrl }) => {
+    const { registerLinkRouting } = await import('./link-routing.js');
+    await chrome.storage.local.set({ 'linkRouting.v1': { rules: [{ pattern: '*', target: 'tab' }], fallback: 'tab' } });
+    let click;
+    registerLinkRouting({
+      tabs: chrome.tabs, windows: chrome.windows, storage: chrome.storage,
+      runtime: { onInstalled: { addListener() {} } },
+      contextMenus: { onClicked: { addListener(fn) { click = fn; } } },
+    });
+    const tab = await chrome.tabs.get(popupTab);
+    await click({ menuItemId: 'breezer-route-link', linkUrl, pageUrl: tab.url }, tab);
+    for (let i = 0; i < 50; i++) {
+      const opened = (await chrome.tabs.query({})).find(item => (item.pendingUrl || item.url) === linkUrl);
+      if (opened) return opened.windowId;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }, { popupTab: popup.tabId, linkUrl: other + '/child' });
+  assert.equal(fromPopup, sourceTab.windowId);
+
+  // Build history in the compact window, then promote while a load is pending.
+  const compact = context.pages().find(p => p.url() === base + '/docs/a');
+  await compact.fill('input', 'typed draft');
+  await compact.goto(base + '/docs/b');
+  const loading = compact.goto(base + '/slow').catch(() => {});
+  await page.waitForFunction(async ({ tabId, url }) => (await chrome.tabs.get(tabId)).pendingUrl === url, { tabId: popup.tabId, url: base + '/slow' }, { polling: 100 });
+  const promoted = await page.evaluate(async tabId => {
+    const { promoteCompact } = await import('./compact-window.js');
+    const result = await promoteCompact(chrome, await chrome.tabs.get(tabId));
+    const tab = await chrome.tabs.get(tabId);
+    return { result, windowId: tab.windowId, index: tab.index, pendingUrl: tab.pendingUrl };
+  }, popup.tabId);
+  assert.equal(promoted.windowId, sourceTab.windowId);
+  assert.equal(promoted.index, sourceTab.index + 1);
+  assert.equal(promoted.pendingUrl, base + '/slow');
+  release();
+  await loading;
+  await compact.waitForURL(base + '/slow');
+  await compact.goBack();
+  assert.equal(compact.url(), base + '/docs/b');
+  await compact.goBack();
+  assert.equal(compact.url(), base + '/docs/a');
+  assert.equal(await compact.inputValue('input'), 'typed draft');
+  assert.equal(await page.evaluate(id => chrome.windows.get(id).then(() => true, () => false), popup.windowId), false);
+  assert.deepEqual((await page.evaluate(() => chrome.storage.session.get('compactTabOrigins'))).compactTabOrigins, []);
+
+  // The existing compact toggle reads the same return record once loading ends.
+  await page.evaluate(async id => {
+    await chrome.storage.local.set({ 'linkRouting.v1': { rules: [{ pattern: '*', target: 'popup' }] } });
+    await chrome.tabs.update(id, { active: true });
+  }, sourceTab.id);
+  const second = await dispatch(base + '/docs/c');
+  assert.equal(second.type, 'popup');
+  await page.waitForFunction(async tabId => (await chrome.tabs.get(tabId)).status === 'complete', second.tabId, { polling: 100 });
+  const toggled = await page.evaluate(async tabId => {
+    const { toggleCompact } = await import('./link-actions.js');
+    await toggleCompact(chrome, await chrome.tabs.get(tabId));
+    return chrome.tabs.get(tabId);
+  }, second.tabId);
+  const sourceNow = await page.evaluate(id => chrome.tabs.get(id), sourceTab.id);
+  assert.equal(toggled.windowId, sourceTab.windowId);
+  assert.equal(toggled.index, sourceNow.index + 1);
   assert.deepEqual(errors, []);
 });
