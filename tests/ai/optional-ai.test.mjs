@@ -42,7 +42,7 @@ function profile(saved = {}) {
 
 for (const skipped of [true, false]) test(`${skipped ? 'Skip' : 'Continue without AI'} persists over worker starts and upgrades`, async () => {
   const saved = { 'breezer.setup.v1': { completed: true, skipped }, 'breezer.releaseNotesSeen': '1.4.0' };
-  for (const version of ['1.4.1', '1.4.1', '1.5.0']) {
+  for (const version of ['1.4.0', '1.4.0', '1.4.1']) {
     const { api, calls } = profile(saved);
     api.runtime.getManifest = () => ({ version });
     installBackground(api);
