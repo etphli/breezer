@@ -409,16 +409,17 @@ test('clearing an error banner outside main resumes live updates without another
   await list.add(1);
   await list.click('live');
   await until(() => folder()?.children.length === 1);
-  for (const action of ['remove', 'hide']) {
+  for (const action of ['remove', 'hide', 'wrapper']) {
     const before = scans();
     await list.page.evaluate(() => document.body.insertAdjacentHTML('afterbegin',
-      '<div data-testid="error-banner">Please try again</div>'));
+      '<section><div data-testid="error-banner">Please try again</div></section>'));
     const count = folder().children.length;
     await list.add(count + 1);
     await until(() => scans() > before);
     assert.equal(folder().children.length, count);
-    await list.page.locator('[data-testid="error-banner"]').evaluate((element, action) => {
+    await list.page.locator('[data-testid="error-banner"]').first().evaluate((element, action) => {
       if (action === 'remove') element.remove();
+      else if (action === 'wrapper') element.parentElement.hidden = true;
       else element.hidden = true;
     }, action);
     await until(() => folder().children.length === count + 1);

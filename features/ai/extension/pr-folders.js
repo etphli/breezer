@@ -213,15 +213,19 @@ function watchList(expected, token, login) {
   const options = { signal: events.signal };
   let timer;
   const sameLogin = () => (document.head.querySelector('meta[name="user-login"]')?.content.trim().toLowerCase() ?? '') === login;
-  const watched = 'main, .flash-error, [data-testid="error-state"], [data-testid="error-banner"]';
+  const banners = '.flash-error, [data-testid="error-state"], [data-testid="error-banner"]';
+  const watched = 'main, ' + banners;
+  const visibilityAttributes = new Set(['hidden', 'aria-hidden', 'class', 'style']);
   const hasListOrError = node => node.matches?.(watched) || node.querySelector?.(watched);
   const observer = new MutationObserver(records => {
     if (!sameLogin()) return stop();
     // Banners can sit outside the list. Removing one may be the only DOM
     // change when GitHub recovers. Ignore unrelated chrome and our status.
     if (records.some(record => record.target.parentElement?.closest(watched) ||
-        record.target.matches?.(watched) || Array.from(record.addedNodes).some(hasListOrError) ||
-        Array.from(record.removedNodes).some(hasListOrError))) changed();
+        record.target.matches?.(watched) ||
+        (visibilityAttributes.has(record.attributeName) && record.target.querySelector(banners)) ||
+        Array.prototype.some.call(record.addedNodes, hasListOrError) ||
+        Array.prototype.some.call(record.removedNodes, hasListOrError))) changed();
   });
   function stop() {
     if (events.signal.aborted) return;
