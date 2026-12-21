@@ -164,7 +164,9 @@ function demonstrate(action) {
   control.focus({preventScroll: true});
   const desk = find('.desk');
   const result = {split: other, ask: reply, block: find('#sponsor')}[action];
-  const target = desk.offsetHeight > innerHeight ? result : desk;
+  const viewport = document.documentElement;
+  const topInset = parseFloat(getComputedStyle(viewport).scrollPaddingTop) || 0;
+  const target = desk.offsetHeight > viewport.clientHeight - topInset ? result : desk;
   target.scrollIntoView({block: 'center'});
 }
 for (const guide of demo.querySelectorAll('[data-try]')) {
