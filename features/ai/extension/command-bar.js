@@ -7,13 +7,17 @@ const PREF = 'commandBar.v1', SITES = 'commandSites.v1';
 const WIKIPEDIA = 'https://en.wikipedia.org/w/api.php?action=opensearch&limit=4&format=json&search={q}';
 const cleanSites = value => Array.isArray(value) ? value.filter(site => site && validSite(site)).slice(0, 24) : [];
 
-export function installCommandBar({ api, root, input, listen, subscribe, say, refresh, active, askable }) {
+export function installCommandBar({ api, root, input, listen, subscribe, say, refresh, active, askable, popup = false }) {
   const get = id => root.getElementById(id);
   const dialog = get('command-settings');
   if (!dialog?.showModal || !api.storage?.local || !api.tabs?.query || api.extension?.inIncognitoContext) return null;
   const local = api.storage.local, sync = api.storage.sync || local;
   const workspace = new WorkspaceStore({ storage: api.storage });
   const bridge = api.breezerPrivate;
+  // A popup is outside the tab strip. Its host supplies the current window.
+  const currentTab = () => popup
+    ? api.tabs.query({ active: true, currentWindow: true }).then(([tab]) => tab)
+    : api.tabs.getCurrent?.();
   const enabled = get('command-enabled'), pins = get('command-pins'), first = get('command-first');
   const remote = get('command-remote'), form = get('command-site'), error = get('command-error');
   const keyword = get('command-keyword'), template = get('command-template');
@@ -65,7 +69,7 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
     session.tabsDirty = session.storeDirty = false;
     try {
       const [snapshot, state] = await Promise.all([
-        tabsDirty ? Promise.all([api.tabs.query({}), api.tabs.getCurrent?.()]) : session.snapshot,
+        tabsDirty ? Promise.all([api.tabs.query({}), currentTab()]) : session.snapshot,
         storeDirty ? workspace.read().catch(() => null) : session.state,
       ]);
       if (session !== index || root.hidden) return;
@@ -329,7 +333,8 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
     });
   }
 
-  const navigate = url => current ? api.tabs.update(current.id, { url }) : api.tabs.update({ url });
+  const navigate = url => popup ? api.tabs.create({ url, windowId: current?.windowId })
+    : current ? api.tabs.update(current.id, { url }) : api.tabs.update({ url });
   async function switchTo(tab) {
     await api.tabs.update(tab.id, { active: true });
     if (tab.windowId !== current?.windowId) await api.windows.update(tab.windowId, { focused: true });
@@ -406,7 +411,7 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
       if (closing ? !api.tabs.remove : !api.tabs.move || tab.windowId === current.windowId ||
           tab.groupId >= 0 || tab.splitViewId >= 0 || tab.pinned) continue;
       const run = async () => {
-        const here = await api.tabs.getCurrent();
+        const here = await currentTab();
         const live = await api.tabs.get(tab.id).catch(() => null);
         if (!live || live.incognito || live.pendingUrl || live.url !== tab.url ||
             live.windowId !== tab.windowId || !here || here.windowId !== destination ||

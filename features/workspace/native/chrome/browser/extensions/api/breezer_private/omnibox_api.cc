@@ -310,7 +310,8 @@ OmniboxSession* GetSession(ExtensionFunction& function,
                            BrowserWindowInterface* browser) {
   content::RenderFrameHost* const frame = function.render_frame_host();
   if (!frame || !frame->IsInPrimaryMainFrame() ||
-      (source.GetPath() != kNewTabPath && !IsSidebarFrame(browser, frame))) {
+      (source.GetPath() != kNewTabPath && !IsSidebarFrame(browser, frame) &&
+       !BreezerPrivateFunction::IsFloatingBar(browser, frame))) {
     return nullptr;
   }
   return OmniboxSession::GetOrCreateForCurrentDocument(frame);
@@ -380,7 +381,8 @@ BreezerPrivateOpenOmniboxFunction::RunFunction() {
   const bool sidebar = IsSidebarFrame(browser, render_frame_host());
   content::WebContents* const contents =
       browser->GetTabStripModel()->GetActiveWebContents();
-  if (!contents || (!sidebar && contents != GetSenderWebContents())) {
+  const bool floating = IsFloatingBar(browser, render_frame_host());
+  if (!floating && (!contents || (!sidebar && contents != GetSenderWebContents()))) {
     return RespondNow(Error("The calling tab is unavailable."));
   }
   if (args().size() != 1 || !args()[0].is_dict()) {
@@ -405,15 +407,15 @@ BreezerPrivateOpenOmniboxFunction::RunFunction() {
     return RespondNow(Error("That address is no longer available."));
   }
 
-  // The same navigation the address bar starts for this match, pinned to the
-  // calling tab.
+  // Only a confirmed match in the window-owned popup creates a tab.
   const AutocompleteMatch& match = selection->match;
   NavigateParams params(
       browser, match.destination_url,
       ui::PageTransitionFromInt(match.transition |
                                 ui::PAGE_TRANSITION_FROM_ADDRESS_BAR));
   params.source_contents = contents;
-  params.disposition = WindowOpenDisposition::CURRENT_TAB;
+  params.disposition = floating ? WindowOpenDisposition::NEW_FOREGROUND_TAB
+                                : WindowOpenDisposition::CURRENT_TAB;
   params.is_using_https_as_default_scheme = selection->typed_without_scheme;
   params.url_typed_with_http_scheme = selection->typed_with_http_scheme;
   for (const auto& header : match.extra_headers) {

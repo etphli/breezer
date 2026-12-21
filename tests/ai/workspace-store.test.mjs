@@ -93,7 +93,7 @@ test('routes parse the explicit native window id', () => {
 });
 
 test('appearance defaults and validation match the native contract', () => {
-  assert.deepEqual(DEFAULT_APPEARANCE, { layout: 'sidebar', sidebarMode: 'expanded', theme: 'mint', colorMode: 'system', showBookmarks: true, bookmarkBarMode: 'newTab', sidebarWidth: 240, sidebarFontSize: 15, centeredAddressBar: true, minimalUrl: true, showLoadProgress: true, frameless: true, alwaysShowSidebar: false, alwaysShowTopBar: true });
+  assert.deepEqual(DEFAULT_APPEARANCE, { layout: 'sidebar', sidebarMode: 'expanded', theme: 'mint', colorMode: 'system', showBookmarks: true, bookmarkBarMode: 'newTab', sidebarWidth: 240, sidebarFontSize: 15, floatingBar: false, centeredAddressBar: true, minimalUrl: true, showLoadProgress: true, frameless: true, alwaysShowSidebar: false, alwaysShowTopBar: true });
   assert.deepEqual(normalizeAppearance(undefined), DEFAULT_APPEARANCE);
   assert.deepEqual(normalizeAppearance({ layout: 'top', theme: 'dusk', colorMode: 'dark', showBookmarks: false, sidebarWidth: 999 }),
     { ...DEFAULT_APPEARANCE, layout: 'top', theme: 'dusk', colorMode: 'dark', showBookmarks: false, sidebarWidth: 360 });
@@ -114,7 +114,7 @@ test('appearance font bounds and native booleans reject an entire invalid patch'
     assert.throws(() => validateAppearancePatch({ theme: 'rose', sidebarFontSize }), /sidebarFontSize/);
     assert.equal(normalizeAppearance({ sidebarFontSize }).sidebarFontSize, 15);
   }
-  for (const field of ['centeredAddressBar', 'minimalUrl', 'showLoadProgress', 'frameless', 'alwaysShowSidebar', 'alwaysShowTopBar']) {
+  for (const field of ['floatingBar', 'centeredAddressBar', 'minimalUrl', 'showLoadProgress', 'frameless', 'alwaysShowSidebar', 'alwaysShowTopBar']) {
     for (const value of [true, false]) assert.deepEqual(validateAppearancePatch({ [field]: value }), { [field]: value });
     assert.throws(() => validateAppearancePatch({ sidebarFontSize: 16, [field]: 1 }), new RegExp(field));
   }

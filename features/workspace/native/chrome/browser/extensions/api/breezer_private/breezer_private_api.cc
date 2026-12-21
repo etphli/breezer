@@ -46,6 +46,8 @@
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents.h"
 #include "extensions/browser/extension_function_dispatcher.h"
+#include "extensions/browser/extension_host.h"
+#include "extensions/browser/extension_host_registry.h"
 #include "extensions/browser/permissions/active_tab_permission_granter.h"
 #include "extensions/common/extension.h"
 #include "extensions/common/mojom/api_permission_id.mojom-shared.h"
@@ -106,6 +108,7 @@ struct Appearance {
   bool always_show_sidebar = false;
   bool always_show_top_bar = true;
   bool sidebar_address_search = false;
+  bool floating_bar = false;
   bool new_tab_composer = false;
 };
 
@@ -128,6 +131,8 @@ constexpr BooleanAppearancePref kBooleanAppearancePrefs[] = {
      &Appearance::always_show_top_bar},
     {"sidebarAddressSearch", breezer_workspace::prefs::kSidebarAddressSearch,
      &Appearance::sidebar_address_search},
+    {"floatingBar", breezer_workspace::prefs::kFloatingBar,
+     &Appearance::floating_bar},
     {"newTabComposer", breezer_workspace::prefs::kNewTabComposer,
      &Appearance::new_tab_composer},
 };
@@ -694,6 +699,23 @@ BrowserWindowInterface* BreezerPrivateFunction::GetCallerBrowser() const {
   return browser;
 }
 
+bool BreezerPrivateFunction::IsFloatingBar(BrowserWindowInterface* browser,
+                                           content::RenderFrameHost* frame) {
+  if (!browser || browser->IsDeleteScheduled() || !frame ||
+      !frame->IsInPrimaryMainFrame() ||
+      frame->GetLastCommittedURL().GetPath() != "/floating-bar.html" ||
+      !browser->GetProfile()->GetPrefs()->GetBoolean(
+          breezer_workspace::prefs::kFloatingBar)) {
+    return false;
+  }
+  // Opening the component URL in a regular tab must grant no popup powers.
+  auto* registry = ExtensionHostRegistry::Get(browser->GetProfile());
+  auto* host = registry ? registry->GetExtensionHostForPrimaryMainFrame(frame)
+                        : nullptr;
+  return host && host->extension_host_type() == mojom::ViewType::kExtensionPopup &&
+         host->initial_url() == frame->GetLastCommittedURL();
+}
+
 BrowserWindowInterface* BreezerPrivateFunction::GetCommandBrowser() {
   if (!user_gesture()) {
     return nullptr;
@@ -710,6 +732,9 @@ BrowserWindowInterface* BreezerPrivateFunction::GetCommandBrowser() {
   if (source_url().GetPath() != url.GetPath()) {
     return nullptr;
   }
+  if (IsFloatingBar(browser, frame)) {
+    return browser;
+  }
   if (url.GetPath() == kWorkspacePath && url.ref().starts_with("/sidebar?w=") &&
       strip->GetIndexOfWebContents(GetSenderWebContents()) == TabStripModel::kNoTab) {
     return browser;
@@ -719,6 +744,35 @@ BrowserWindowInterface* BreezerPrivateFunction::GetCommandBrowser() {
                  active->GetPrimaryMainFrame() == frame
              ? browser
              : nullptr;
+}
+
+ExtensionFunction::ResponseAction
+BreezerPrivateShowFloatingBarFunction::RunFunction() {
+  EXTENSION_FUNCTION_VALIDATE(args().size() == 1 && args()[0].is_int());
+  if (!GetProfile()->GetPrefs()->GetBoolean(breezer_workspace::prefs::kFloatingBar)) {
+    return RespondNow(WithArguments(false));
+  }
+  BrowserWindowInterface* browser = nullptr;
+  const int id = args()[0].GetInt();
+  if (id == -1 && source_url().GetPath() == kWorkspacePath) {
+    browser = GetCommandBrowser();
+  } else if (id >= 0 && !render_frame_host()) {
+    // Mouse gestures are delivered to the component's service worker.
+    WindowController* window = nullptr;
+    content::WebContents* contents = nullptr;
+    if (ExtensionTabUtil::GetTabById(id, GetProfile(), false, &window,
+                                     &contents, nullptr) && window && contents) {
+      browser = window->GetBrowserWindowInterface();
+      if (browser && (browser->GetProfile() != GetProfile() ||
+                      browser->GetTabStripModel()->GetActiveWebContents() != contents)) {
+        browser = nullptr;
+      }
+    }
+  }
+  if (!browser) {
+    return RespondNow(Error("The calling window is unavailable."));
+  }
+  return RespondNow(WithArguments(chrome::MaybeShowFloatingBar(browser)));
 }
 
 ExtensionFunction::ResponseAction

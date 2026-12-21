@@ -52,6 +52,7 @@ namespace breezerPrivate {
     boolean alwaysShowSidebar;
     boolean alwaysShowTopBar;
     boolean sidebarAddressSearch;
+    boolean floatingBar;
     boolean newTabComposer;
   };
 
@@ -79,6 +80,7 @@ namespace breezerPrivate {
     boolean? alwaysShowSidebar;
     boolean? alwaysShowTopBar;
     boolean? sidebarAddressSearch;
+    boolean? floatingBar;
     boolean? newTabComposer;
     NativeDefaultTheme? nativeDefaultTheme;
     ThemeState? expectedThemeState;
@@ -273,6 +275,8 @@ namespace breezerPrivate {
     static void readWorkspaceSync(WorkspaceSyncCallback callback);
     static void exchangeWorkspaceSync(WorkspaceSyncExchange request,
                                       WorkspaceSyncCallback callback);
+    // The embedded sidebar passes -1. A gesture from the worker names its active tab.
+    static void showFloatingBar(long sourceTabId, BooleanCallback callback);
     static void getAppearance(AppearanceCallback callback);
     static void setAppearance(
         AppearancePatch patch,

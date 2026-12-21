@@ -48,7 +48,7 @@ const suites = {
     'tests/passkeys/component.mjs',
     'tests/passkeys/virtual.mjs',
   ],
-  'new-tab': under('tests/ai', ['newtab-browser.test.mjs', 'command-bar-actions-browser.test.mjs', 'command-bar-sites-browser.test.mjs']),
+  'new-tab': under('tests/ai', ['floating-bar-browser.test.mjs', 'newtab-browser.test.mjs', 'command-bar-actions-browser.test.mjs', 'command-bar-sites-browser.test.mjs']),
   'page-layout': under('tests/ai', [
     'experiments-browser.test.mjs', 'newtab-address-browser.test.mjs',
     'visual-polish-browser.test.mjs',

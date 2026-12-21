@@ -398,7 +398,15 @@ async function createTab({ url, spaceId = state.activeSpaceId, entryId = '', pin
   }
 }
 
-function newTab() {
+async function newTab() {
+  if (api.breezerPrivate?.showFloatingBar) {
+    try {
+      if (await callBridge('showFloatingBar', -1)) return;
+    } catch (error) {
+      showToast(errorText(error));
+      return;
+    }
+  }
   return placement.newTab();
 }
 

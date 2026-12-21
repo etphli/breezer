@@ -20,7 +20,7 @@ export const DEFAULT_PREFS = Object.freeze({ newTabPosition: 'bottom', closeButt
 export const DEFAULT_APPEARANCE = Object.freeze({
   layout: 'sidebar', sidebarMode: 'expanded', theme: 'mint', colorMode: 'system',
   showBookmarks: true, bookmarkBarMode: 'newTab', sidebarWidth: 240, sidebarFontSize: 15,
-  centeredAddressBar: true, minimalUrl: true, showLoadProgress: true,
+  floatingBar: false, centeredAddressBar: true, minimalUrl: true, showLoadProgress: true,
   frameless: true, alwaysShowSidebar: false, alwaysShowTopBar: true,
 });
 export const SIDEBAR_WIDTH = Object.freeze({ min: 200, max: 360 });
@@ -36,6 +36,7 @@ const APPEARANCE_FIELDS = {
   showBookmarks: (value) => typeof value === 'boolean',
   bookmarkBarMode: (value) => ['newTab', 'always', 'hidden'].includes(value),
   sidebarFontSize: (value) => Number.isInteger(value) && value >= SIDEBAR_FONT_SIZE.min && value <= SIDEBAR_FONT_SIZE.max,
+  floatingBar: (value) => typeof value === 'boolean',
   centeredAddressBar: (value) => typeof value === 'boolean',
   minimalUrl: (value) => typeof value === 'boolean',
   showLoadProgress: (value) => typeof value === 'boolean',

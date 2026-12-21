@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" data-scheme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
+  <title>New Tab</title>
+  <link rel="stylesheet" href="command-settings.css">
+  <link rel="stylesheet" href="floating-bar.css">
+  <script type="module" src="floating-bar.js"></script>
+</head>
+<body>
+  <main aria-label="New Tab">
+    <div class="field">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+      <input id="address" type="text" role="combobox" aria-label="Search or type an address"
+        aria-autocomplete="both" aria-controls="results" aria-expanded="false" aria-describedby="guide status"
+        placeholder="Search or type an address" spellcheck="false" autocomplete="off" autofocus>
+      <button id="command-options" type="button" aria-haspopup="dialog" aria-label="Command bar settings" title="Command bar settings" hidden>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 6 4 4-4 4m6 0h6"/></svg>
+      </button>
+      <button id="cancel" type="button" aria-label="Cancel">esc</button>
+    </div>
+    <ul id="results" role="listbox" aria-label="Suggestions" hidden></ul>
+    <p id="guide" hidden></p>
+    <p id="status" role="status"></p>
+  </main>
+  <dialog id="command-settings" aria-labelledby="command-title">
+    <h2 id="command-title">Command bar</h2>
+    <label><input id="command-enabled" type="checkbox"> Use the command bar on new tabs</label>
+    <p>Type @ to find a tab or &gt; for actions and folders. Use the arrow keys to choose a result. Press Ctrl+C or ⌘C with no text selected to copy its link.</p>
+    <label><input id="command-pins" type="checkbox"> Include pinned tabs before typing</label>
+    <label><input id="command-first" type="checkbox"> Show matching tabs before web search</label>
+    <h3>Site keywords</h3>
+    <p>Type maps and press Tab or Space to search Maps. Try !w for Wikipedia, !g for Google or !yt for YouTube. Bangs work at either end.</p>
+    <label hidden id="command-extensions-label"><input id="command-extensions" type="checkbox"> Search installed extension settings on this device. Requires access to manage extensions.</label>
+    <label><input id="command-remote" type="checkbox"> Send keyword searches to Wikipedia or a suggestion address you add here as I type</label>
+    <p>Save a fixed HTTPS address or include {q} where the search goes. Leave the keyword empty to show the row by name in typed results. Keywords use browser sync when available.</p>
+    <form id="command-site">
+      <label>Keyword<input id="command-keyword" maxlength="32" autocomplete="off" placeholder="docs"></label>
+      <label>Name<input id="command-name" maxlength="48" autocomplete="off" placeholder="Team docs"></label>
+      <label class="command-wide">Address<input id="command-template" required maxlength="1024" autocomplete="off" placeholder="Site URL with {q}"></label>
+      <label class="command-wide">Suggestion address<input id="command-endpoint" maxlength="1024" autocomplete="off" placeholder="Brave Search or Wikipedia URL with {q}"></label>
+      <label id="command-source"><input id="command-wiki" type="checkbox"> Use Wikipedia suggestions for this keyword</label>
+      <button type="submit">Save</button>
+    </form>
+    <ul id="command-sites"></ul>
+    <p id="command-error" role="alert"></p>
+    <button id="command-done" type="button">Done</button>
+  </dialog>
+</body>
+</html>

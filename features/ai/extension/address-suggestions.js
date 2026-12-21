@@ -166,6 +166,7 @@ export function installAddressSuggestions({ api, root, input, list, favicon = ()
     available,
     close,
     update,
+    explicitlySelected: () => moved,
     selected: () => !list.hidden && answered === typed ? matches[active] : null,
     // True when the key belonged to the suggestions.
     key(key) {

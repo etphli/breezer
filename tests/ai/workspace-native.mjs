@@ -305,7 +305,7 @@ try {
     'getTabMedia', 'getTabMediaArtwork', 'isCurrentPdf', 'nextOmniboxResult', 'openNetworkPanel', 'openOmnibox', 'openTabContainer',
     'queryOmnibox', 'readResearchTab', 'readWorkspaceSync', 'seekTabMedia',
     'setAppearance', 'setPeekSources', 'setSearchEngine', 'setSidebarCollapsed',
-    'showExtensionsMenu', 'showProfileChooser', 'switchProfile', 'toggleSplitView',
+    'showExtensionsMenu', 'showFloatingBar', 'showProfileChooser', 'switchProfile', 'toggleSplitView',
   ]);
   pass('privateApiSurface', 'the IDL methods are exposed to the component extension');
 
@@ -432,6 +432,42 @@ try {
   await webPage.goBack();
   await webPage.waitForURL(fixture('alpha'));
   pass('nativeSidebarAddress', 'the sidebar edits the real active tab, hides and restores the toolbar, and leaves the other window alone');
+
+  // A real popup is a separate target that must never appear in chrome.tabs.
+  assert.equal(beforeAddressMode.floatingBar, false);
+  const popupUrl = `${origin}/floating-bar.html?w=${windowA}`;
+  const popupTarget = async () => (await targets()).find(item => item.url === popupUrl);
+  async function openBar() {
+    const target = await waitFor('floating bar target', popupTarget);
+    const bar = await attach(target.targetId);
+    await waitFor('focused floating bar', () => bar.evaluate("document.hasFocus() && document.activeElement.id === 'address'"));
+    return bar;
+  }
+  async function cancelBar(bar) {
+    await bar.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await waitFor('floating bar dismissed', async () => !await popupTarget());
+  }
+  await patchAppearance({ floatingBar: true });
+  const originalIds = (await windowTabs(windowA)).map(tab => tab.id);
+  await hostA.click("document.getElementById('new-tab')");
+  const cancelled = await openBar();
+  await cancelled.send('Input.insertText', { text: 'uncommitted draft' });
+  assert.deepEqual((await windowTabs(windowA)).map(tab => tab.id), originalIds);
+  await cancelBar(cancelled);
+  assert.deepEqual((await windowTabs(windowA)).map(tab => tab.id), originalIds);
+  await waitFor('focus returns to the browser', async () =>
+    await hostA.evaluate('document.hasFocus()') || await webPage.evaluate(() => document.hasFocus()));
+  await hostA.click("document.getElementById('new-tab')");
+  const committed = await openBar();
+  await committed.send('Input.insertText', { text: fixture('gamma') });
+  await committed.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  const destination = await waitFor('new tab at the committed address', async () =>
+    (await windowTabs(windowA)).find(tab => tab.active && tab.url === fixture('gamma')));
+  assert.equal((await windowTabs(windowA)).length, originalIds.length + 1);
+  assert.equal((await worker.evaluate(id => chrome.tabs.get(id), alphaA)).url, fixture('alpha'));
+  await worker.evaluate(id => chrome.tabs.remove(id), destination.id);
+  await patchAppearance({ floatingBar: false });
+  pass('floatingBar', 'Escape restores focus without creating a tab and Enter opens one destination');
 
   // ---------------------------------------------------------------- create / switch / pin / close via shipped UI
   const countB = (await windowTabs(windowB)).length;
@@ -783,6 +819,13 @@ try {
   });
   await webPage.screenshot({ path: join(evidence, 'page-top-layout.png') });
   report.screenshots.push(join(evidence, 'page-top-layout.png'));
+  await patchAppearance({ floatingBar: true });
+  const topIds = (await windowTabs(windowA)).map(tab => tab.id);
+  const opened = await workerCall('showFloatingBar', alphaA);
+  assert.ok(opened.ok && opened.value, opened.error);
+  await cancelBar(await openBar());
+  assert.deepEqual((await windowTabs(windowA)).map(tab => tab.id), topIds);
+  await patchAppearance({ floatingBar: false });
   pass('layoutTop', `top layout kept both windows, ≤1 host per window ${JSON.stringify(perWindowTop)}, page width ${sidebarPageWidth}→${topPageWidth}px`);
 
   await settings.bringToFront();

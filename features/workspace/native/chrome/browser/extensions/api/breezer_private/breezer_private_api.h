@@ -34,6 +34,10 @@ struct MediaImage;
 namespace extensions {
 
 class BreezerPrivateFunction : public ExtensionFunction {
+ public:
+  static bool IsFloatingBar(BrowserWindowInterface* browser,
+                            content::RenderFrameHost* frame);
+
  protected:
   BreezerPrivateFunction();
   ~BreezerPrivateFunction() override;
@@ -43,7 +47,8 @@ class BreezerPrivateFunction : public ExtensionFunction {
 
   Profile* GetProfile() const;
   BrowserWindowInterface* GetCallerBrowser() const;
-  // Only for UI commands shared by the sidebar and the active New Tab page.
+
+  // Only for UI commands shared by the sidebar, floating bar and active New Tab.
   BrowserWindowInterface* GetCommandBrowser();
 };
 
@@ -64,6 +69,16 @@ class BreezerPrivateClearRecentlyClosedFunction final
 
  private:
   ~BreezerPrivateClearRecentlyClosedFunction() override = default;
+  ResponseAction RunFunction() override;
+};
+
+class BreezerPrivateShowFloatingBarFunction final
+    : public BreezerPrivateFunction {
+ public:
+  DECLARE_EXTENSION_FUNCTION("breezerPrivate.showFloatingBar", UNKNOWN)
+
+ private:
+  ~BreezerPrivateShowFloatingBarFunction() override = default;
   ResponseAction RunFunction() override;
 };
 
