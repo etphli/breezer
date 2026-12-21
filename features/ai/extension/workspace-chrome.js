@@ -389,7 +389,8 @@ function mountDownloads(api, sidebar) {
         const [active, completed, ...paused] = await Promise.all([
           downloads.search({ state: 'in_progress' }),
           downloads.search({ state: 'complete', endedAfter: new Date(cutoff).toISOString() }),
-          ...Array.from(interruptions.keys(), id => downloads.search({ id, state: 'interrupted' })),
+          // Chromium can omit resumable items from a state-filtered query.
+          ...Array.from(interruptions.keys(), id => downloads.search({ id })),
         ]);
         if (queued || stopped || document.hidden) continue;
         const items = new Map();

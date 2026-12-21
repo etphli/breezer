@@ -255,7 +255,7 @@ test('the downloads footer follows browser state and keeps actions on eligible d
       chrome.downloads = {
         showDefaultFolder: () => fx.calls.push(['folder']),
         search: async ({ id, state, endedAfter }) => items.filter(item =>
-          (id == null || id === item.id) && item.state === state && (!endedAfter || item.endTime > endedAfter)),
+          state !== 'interrupted' && (id == null || id === item.id) && (!state || item.state === state) && (!endedAfter || item.endTime > endedAfter)),
         onCreated: event('created'), onChanged: event('changed'), onErased: event('erased'),
         pause: id => fx.calls.push(['pause', id]),
         resume: id => fx.calls.push(['resume', id]),
