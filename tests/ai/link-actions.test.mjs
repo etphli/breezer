@@ -81,11 +81,15 @@ test('compact link menu preserves the window and insertion point beside its sour
     contextMenus: { onClicked: { addListener(fn) { clicked = fn; } } },
     storage: { session: { get: async () => saved, set: async value => Object.assign(saved, value) } },
     windows: {
-      get: async id => ({ id, type: 'normal', incognito: false }),
-      create: async () => ({ id: 7, tabs: [{ id: 15 }] }),
+      get: async id => ({ id, type: id === 4 ? 'normal' : 'popup', incognito: false, tabs: [source] }),
+      create: async () => saved.compactTabOrigins ? { id: 8, tabs: [{ id: 16 }] } : { id: 7, tabs: [{ id: 15 }] },
     },
   };
+  api.tabs = { get: async () => source };
   registerLinkActions(api);
   await clicked({ menuItemId: 'breezer-compact-link', pageUrl: source.url, linkUrl: 'https://target.test/' }, source);
   assert.deepEqual(saved.compactTabOrigins, [{ tabId: 15, popupId: 7, windowId: 4, index: 4, sourceId: 9 }]);
+  const popup = { ...source, id: 15, windowId: 7, index: 0, url: 'https://target.test/' };
+  await clicked({ menuItemId: 'breezer-compact-link', pageUrl: popup.url, linkUrl: 'https://child.test/' }, popup);
+  assert.deepEqual(saved.compactTabOrigins[1], { tabId: 16, popupId: 8, windowId: 4, index: 1, sourceId: 9 });
 });

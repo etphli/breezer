@@ -64,11 +64,46 @@ test('edit, reorder, test and save rules, then route into the live sidebar', { s
       contextMenus: { onClicked: { addListener(fn) { click = fn; } } },
       runtime: { onInstalled: { addListener() {} }, async sendMessage(message) { fx.fire('runtime.onMessage', message); } },
     });
-    const tab = fx.tabs.find(tab => tab.active);
-    await click({ menuItemId: 'breezer-route-link', linkUrl: 'https://example.org/docs/start', pageUrl: tab.url }, tab);
+    fx.routeLink = async linkUrl => {
+      const tab = fx.tabs.find(tab => tab.active);
+      await click({ menuItemId: 'breezer-route-link', linkUrl, pageUrl: tab.url }, tab);
+    };
+    await fx.routeLink('https://example.org/docs/start');
   });
   await page.waitForFunction(() => fx.local['workspace.members.v1'].tabs[9]?.s === 'space-personal');
   await page.locator('#today [data-key="t:9"]').waitFor();
+  // A second request must move the new tab out of the now-active space.
+  await page.waitForFunction(() => !fx.session['workspace.open-space.7']);
+  await page.evaluate(async () => {
+    await chrome.storage.local.set({ 'linkRouting.v1': { fallback: 'space:space-work' } });
+    await fx.routeLink('https://research.example.org/notes');
+  });
+  await page.waitForFunction(() => fx.local['workspace.members.v1'].tabs[10]?.s === 'space-work'
+    && !fx.session['workspace.open-space.7']);
+  await page.locator('#today [data-key="t:10"]').waitFor();
+  assert.equal(await page.locator('#today [data-key="t:9"]').count(), 0);
+  await captureScreenshot(page, { path: evidenceDir() + '/link-routing-repeat-space.png', settle: 300 });
+  // Both messages arrive after the second write to the window's startup key.
+  await page.evaluate(async () => {
+    await chrome.storage.local.set({ 'linkRouting.v1': {
+      rules: [{ pattern: 'travel.example.org', target: 'space:space-personal' }],
+      fallback: 'space:space-work',
+    } });
+    await fx.routeLink('https://travel.example.org/');
+    await fx.routeLink('https://research.example.org/next');
+  });
+  await page.waitForFunction(() => fx.local['workspace.members.v1'].tabs[11]?.s === 'space-personal'
+    && fx.local['workspace.members.v1'].tabs[12]?.s === 'space-work' && !fx.session['workspace.open-space.7']);
+  await page.locator('#today [data-key="t:12"]').waitFor();
+  // A queued request for a tab that has already closed must not focus a
+  // different tab in the destination space.
+  await page.evaluate(async () => {
+    const request = { spaceId: 'space-personal', tabId: 999 };
+    await chrome.storage.session.set({ 'workspace.open-space.7': request });
+    fx.fire('runtime.onMessage', { type: 'breezer.workspace.open-space', windowId: 7, request });
+  });
+  await page.waitForFunction(() => !fx.session['workspace.open-space.7']);
+  assert.equal(await page.evaluate(() => fx.tabs.find(tab => tab.active).id), 12);
   assert.deepEqual(errors, []);
 });
 
@@ -304,6 +339,22 @@ test('tester agrees with real dispatch for catch-all and overlapping rules, and 
   const second = await dispatch(base + '/docs/c');
   assert.equal(second.type, 'popup');
   await page.waitForFunction(async tabId => (await chrome.tabs.get(tabId)).status === 'complete', second.tabId, { polling: 100 });
+  // The direct compact menu inherits the routed parent's original home.
+  const child = await page.evaluate(async ({ parentId, linkUrl }) => {
+    const { registerLinkActions, toggleCompact } = await import('./link-actions.js');
+    let click;
+    registerLinkActions({
+      tabs: chrome.tabs, windows: chrome.windows, storage: chrome.storage,
+      runtime: { onInstalled: { addListener() {} } },
+      commands: { onCommand: { addListener() {} } },
+      contextMenus: { onClicked: { addListener(fn) { click = fn; } } },
+    });
+    const parent = await chrome.tabs.get(parentId);
+    const popup = await click({ menuItemId: 'breezer-compact-link', linkUrl, pageUrl: parent.url }, parent);
+    const tab = await chrome.tabs.get(popup.tabs[0].id);
+    return toggleCompact(chrome, tab);
+  }, { parentId: second.tabId, linkUrl: base + '/docs/child' });
+  assert.deepEqual(child, { windowId: sourceTab.windowId, index: sourceTab.index + 1 });
   const toggled = await page.evaluate(async tabId => {
     const { toggleCompact } = await import('./link-actions.js');
     await toggleCompact(chrome, await chrome.tabs.get(tabId));

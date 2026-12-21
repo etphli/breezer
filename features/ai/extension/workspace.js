@@ -3058,21 +3058,28 @@ async function initSidebar(route) {
   if (orphanPinned.length) void adoptPinned(orphanPinned);
 }
 
-async function readSpaceOpenRequest() {
-  const key = windowOpenSpaceKey(state.windowId);
-  const stored = await api.storage.session.get(key).catch(() => ({}));
-  return receiveSpaceInNewWindow(stored[key]);
-}
-
-let receivingSpace = null;
-function receiveSpaceInNewWindow(request) {
-  if (!request || receivingSpace) return receivingSpace;
-  const key = windowOpenSpaceKey(state.windowId);
-  const space = state.store.spaces.find((item) => item.id === request.spaceId);
-  if (space && state.tabs.has(request.tabId)) setRecord(request.tabId, { s: space.id, e: '' });
-  const activation = space && switchSpace(space.id, { focusTab: request.tabId });
-  receivingSpace = Promise.resolve(activation).then(saveWindowState).then(() => flushRecords()).then(() => api.storage.session.remove(key))
-    .catch((error) => showToast(`Couldn’t finish opening the space. ${errorText(error)}`));
+// Serialize live routes with startup recovery. A completed (or failed)
+// handoff must never prevent the next link from opening in its own space.
+let receivingSpace = Promise.resolve();
+function readSpaceOpenRequest(request) {
+  receivingSpace = receivingSpace.then(async () => {
+    const key = windowOpenSpaceKey(state.windowId);
+    const session = api.storage.session;
+    const opening = request ?? (await session.get(key))[key];
+    if (!opening) return;
+    const { spaceId, tabId } = opening;
+    const space = state.store.spaces.find(item => item.id === spaceId);
+    if (space && tabId != null && !state.tabs.has(tabId)) await refreshTabs();
+    if (space && (tabId == null || state.tabs.has(tabId))) {
+      if (tabId != null) setRecord(tabId, { s: spaceId, e: '' });
+      await switchSpace(spaceId, { focusTab: tabId });
+      await saveWindowState();
+      await flushRecords();
+    }
+    // Another route may have replaced the startup record during activation.
+    const latest = (await session.get(key))[key];
+    if (latest && latest.tabId === tabId && latest.spaceId === spaceId) await session.remove(key);
+  }).catch(error => showToast(`Couldn’t finish opening the space. ${errorText(error)}`));
   return receivingSpace;
 }
 
@@ -3142,7 +3149,7 @@ function bindSidebar() {
       void switchTabs(message.reverse ? -1 : 1, true);
       return;
     }
-    if (message.type === OPEN_SPACE_MESSAGE) { void readSpaceOpenRequest(); return; }
+    if (message.type === OPEN_SPACE_MESSAGE) { void readSpaceOpenRequest(message.request); return; }
     if (message.type === REVEAL_AUDIO_TAB_MESSAGE) {
       void readAudioJump().catch(() => {});
       return;

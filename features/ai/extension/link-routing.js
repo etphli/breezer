@@ -1,4 +1,4 @@
-import { compactHome, openCompact } from './compact-window.js';
+import { linkHome, openCompact } from './compact-window.js';
 
 export const ROUTING_KEY = 'linkRouting.v1';
 export const CATCH_ALL = '*';
@@ -119,27 +119,12 @@ export function resolveRoute(value, config, spaces, source = '') {
   return index < 0 ? { index, target, overlaps } : { index: -1, target, overlaps, unavailable: index };
 }
 
-const regular = win => win?.type === 'normal' && win.incognito === false;
-
-// Rules open tabs, spaces and groups in the window where the link was
-// clicked. From a compact window that is the window it came from. Never let
-// Chromium pick another window, which may show a different space or account.
-async function sourceHome(api, tab) {
-  const win = await api.windows.get(tab.windowId).catch(() => null);
-  if (!win || win.id !== tab.windowId || win.incognito !== false) return null;
-  if (regular(win)) return { window: win, index: tab.index, sourceId: tab.id };
-  if (win.type !== 'popup') return null;
-  const home = await compactHome(api, tab);
-  return home && { ...home, index: home.index - 1 };
-}
-
 async function openSpace(api, windowId, tabId, target) {
-  // The sidebar owns live membership. It also consumes this session
-  // request during startup if the message arrived before it was ready.
-  await api.storage.session.set({
-    [`workspace.open-space.${windowId}`]: { spaceId: target.slice(6), tabId },
-  });
-  await api.runtime.sendMessage({ type: 'breezer.workspace.open-space', windowId }).catch(() => {});
+  // Persist for sidebar startup, but also deliver each live request directly.
+  // Two quick clicks can replace the stored request before the first read.
+  const request = { spaceId: target.slice(6), tabId };
+  await api.storage.session.set({ [`workspace.open-space.${windowId}`]: request });
+  await api.runtime.sendMessage({ type: 'breezer.workspace.open-space', windowId, request }).catch(() => {});
 }
 
 async function openLink(api, info, tab) {
@@ -154,14 +139,11 @@ async function openLink(api, info, tab) {
   if (!route) return;
   const { target } = route;
   if (target === 'window') return api.windows.create({ url, type: 'normal', focused: true });
-  const home = await sourceHome(api, tab);
-  if (target === 'popup') {
-    const returnTo = home && { windowId: home.window.id, index: home.index + 1, sourceId: home.sourceId };
-    return openCompact(api, url, returnTo);
-  }
+  const home = await linkHome(api, tab);
+  if (target === 'popup') return openCompact(api, url, home);
   if (isGroupTarget(target)) {
-    if (home && await openInGroup(api, home.window.id, target, url) && home.window.id !== tab.windowId) {
-      await api.windows.update(home.window.id, { focused: true }).catch(() => {});
+    if (home && await openInGroup(api, home.windowId, target, url) && home.windowId !== tab.windowId) {
+      await api.windows.update(home.windowId, { focused: true }).catch(() => {});
     }
     return;
   }
@@ -172,9 +154,9 @@ async function openLink(api, info, tab) {
     if (target !== 'tab' && Number.isInteger(opened?.id)) await openSpace(api, opened.id, tabId, target);
     return;
   }
-  const windowId = home.window.id;
+  const windowId = home.windowId;
   const opened = await api.tabs.create({ url, windowId, active: true });
-  if (home.window.id !== tab.windowId) await api.windows.update(windowId, { focused: true }).catch(() => {});
+  if (home.windowId !== tab.windowId) await api.windows.update(windowId, { focused: true }).catch(() => {});
   if (target !== 'tab') await openSpace(api, windowId, opened.id, target);
 }
 
