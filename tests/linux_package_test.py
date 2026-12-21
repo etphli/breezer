@@ -251,7 +251,8 @@ class LinuxPackageTest(unittest.TestCase):
         script = (linux.LINUX / 'breezer').read_text()
         self.assertNotIn('sandbox', script)
         self.assertIn('exec /opt/breezer/helium ', script)
-        stub = 'printf "%s\\n" "$CHROME_USER_DATA_DIR" "$HELIUM_DESKTOP" "$CHROME_WRAPPER"'
+        # Check what the browser inherits, including which variables are exported.
+        stub = """exec sh -c 'printf "%s\\n" "$CHROME_USER_DATA_DIR" "$HELIUM_DESKTOP" "$CHROME_WRAPPER" "$@"' helium"""
         launcher = script.replace('exec /opt/breezer/helium', stub)
         for config, expected in [('/tmp/test home', '/tmp/test home'), ('relative', '/fake/.config')]:
             result = subprocess.check_output(['sh', '-c', launcher, 'breezer', '--', 'https://example.test/a b'],
