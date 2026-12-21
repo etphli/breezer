@@ -171,6 +171,8 @@ store.subscribe((state, prev, meta) => {
   }
   if (state.phase !== prev.phase) {
     if (meta.setupAgain) pushEntry('#/setup/look');
+    if (state.phase === 'restarting') restartPos = pos;
+    if (prev.phase === 'restarting') restartPos = null;
     const nav = state.phase === 'setup' ? 'close'
       : state.phase === 'restarting' ? 'power-off'
       : prev.phase === 'restarting' ? 'power-on' : 'none';
@@ -197,37 +199,48 @@ function fromHash() {
 }
 
 // Each entry the demo writes carries its position, so a history step knows
-// whether it went back or forward.
+// whether it went back or forward. The newest position is kept for the tab's
+// session, so it survives a reload.
+const LAST_KEY = 'breezer-setup-demo.last-entry';
 let pos = Number.isInteger(history.state?.pos) ? history.state.pos : 0;
-let lastPos = pos; // the newest entry known to exist after this one
+let lastPos = Math.max(pos, Number(sessionStorage.getItem(LAST_KEY)) || 0);
+let restartPos = null; // where a restart began; history returns there
 let ignorePop = false;
-function pushEntry(url) { pos += 1; lastPos = pos; history.pushState({ pos }, '', url); }
+function setLast(value) { lastPos = value; try { sessionStorage.setItem(LAST_KEY, String(value)); } catch { /* ignore */ } }
+function pushEntry(url) { pos += 1; setLast(pos); history.pushState({ pos }, '', url); }
 function replaceEntry(url) { history.replaceState({ pos }, '', url); }
 
 addEventListener('popstate', (event) => {
   const to = Number.isInteger(event.state?.pos) ? event.state.pos : 0;
   const dir = to < pos ? -1 : 1;
   pos = to;
+  if (pos > lastPos) setLast(pos);
   if (ignorePop) { ignorePop = false; return; }
   const target = fromHash();
   const state = store.get();
   if (!target) return;
-  // A restart can't be navigated away from; step back to where it started.
-  if (state.phase === 'restarting') { ignorePop = true; history.go(-dir); return; }
+  // A restart can't be navigated away from; return to the entry it began on.
+  if (state.phase === 'restarting') {
+    if (restartPos !== null && restartPos !== pos) { ignorePop = true; history.go(restartPos - pos); }
+    return;
+  }
   if (target.phase === 'browser') {
-    if (state.phase === 'setup') transition(() => store.set({ phase: 'browser', ai: state.ai.choice ? state.ai : { ...state.ai, choice: 'skip' } }), 'open');
+    if (state.phase === 'setup') {
+      setup?.cancelImport();
+      transition(() => store.set({ phase: 'browser', ai: state.ai.choice ? state.ai : { ...state.ai, choice: 'skip' } }), 'open');
+    }
     return;
   }
   const steps = stepsFor(state);
   // An entry for a step that no longer applies (Side after choosing top tabs)
   // is passed over in the direction of travel. At either end of the demo's
-  // history the address shows the step on screen instead.
-  if (state.phase === 'setup' && !steps.includes(target.step)) {
-    if (dir < 0 ? pos > 0 : pos < lastPos) history.go(dir);
-    else replaceEntry(`#/setup/${state.step}`);
-    return;
+  // history the address shows a step that applies instead.
+  let step = target.step;
+  if (!steps.includes(step)) {
+    if (dir < 0 ? pos > 0 : pos < lastPos) { history.go(dir); return; }
+    step = steps.includes(state.step) ? state.step : steps[0];
+    replaceEntry(`#/setup/${step}`);
   }
-  const step = steps.includes(target.step) ? target.step : steps[Math.max(0, steps.indexOf(state.step))];
   if (state.phase === 'browser') {
     transition(() => store.set({ phase: 'setup', step }), 'close');
     return;

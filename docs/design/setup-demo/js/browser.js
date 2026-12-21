@@ -96,7 +96,6 @@ export function createWindow(container, { interactive = true } = {}) {
       <div class="bz-strip" data-region="strip"></div>
       <nav class="bz-side" data-region="side" aria-label="Tabs and spaces"></nav>
       <section class="bz-main" aria-label="Page">
-        <div class="bz-edge" aria-hidden="true"></div>
         <div class="bz-toolbar" data-region="toolbar"></div>
         <div class="bz-marks" data-region="marks"></div>
         <div class="bz-view" data-region="view"></div>
@@ -105,6 +104,7 @@ export function createWindow(container, { interactive = true } = {}) {
       <aside class="bz-ai" data-region="ai" aria-label="Breezer AI"></aside>
     </div>
     <span class="bz-lights lights" aria-hidden="true"><i></i><i></i><i></i></span>
+    <div class="bz-edge" aria-hidden="true"></div>
     <div class="bz-toast" role="status" aria-live="polite" hidden></div>`;
   container.append(root);
   const region = name => root.querySelector(`[data-region="${name}"]`);
