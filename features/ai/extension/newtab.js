@@ -112,7 +112,7 @@ export function normalizeView(raw) {
     if (topSites.length === MAX_SITES) break;
   }
   const source = raw?.organato && typeof raw.organato === 'object' ? raw.organato : {};
-  // Organato is on unless the background explicitly says it was turned off. Off
+  // Only an explicit off hides Organato here; the saved switch decides first. Off
   // never carries account state or items, even if an older answer included them.
   if (source.enabled === false) return { topSites, organato: { enabled: false, connected: false, error: null, todos: [], upcoming: [] } };
   // The background still sends exams and assignments separately, and an item
@@ -424,7 +424,8 @@ function renderLoading(root) {
   status.textContent = 'Loading your exams, assignments and to-dos…';
 }
 
-const switchedOff = (value) => value?.enabled === false;
+// A profile with no saved switch has never turned Organato on.
+const switchedOff = (value) => value?.enabled !== true;
 const OFF = normalizeView({ organato: { enabled: false } }).organato;
 
 function renderToday(root, now) {

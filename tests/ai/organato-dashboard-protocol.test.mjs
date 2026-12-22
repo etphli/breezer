@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { encodeMessage, NativeDecoder } from '../../features/ai/host/protocol.mjs';
+import { turnOnOrganato } from './organato-test-directory.mjs';
 test('native protocol dispatches old and bound calls and forwards known errors', async () => {
-  const dir=await mkdtemp(join(tmpdir(),'host-protocol-'));
+  const dir=turnOnOrganato(await mkdtemp(join(tmpdir(),'host-protocol-')));
   let child;
   try {
     for (const file of ['main.mjs','protocol.mjs','attachments.mjs', 'unslop.mjs','utility-tools.mjs']) await copyFile(new URL('../../features/ai/host/'+file,import.meta.url),join(dir,file));

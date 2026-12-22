@@ -3,7 +3,7 @@
 // themselves live in their usual places (native appearance, breezerProfile, Keychain).
 export const SETUP_KEY = 'breezer.setup.v1';
 export const SETUP_PATH = 'first-run.html';
-export const STEPS = Object.freeze(['welcome', 'look', 'tabs', 'privacy', 'import', 'ai', 'ready']);
+export const STEPS = Object.freeze(['welcome', 'look', 'tabs', 'privacy', 'import', 'ai', 'account', 'ready']);
 
 // A step saved by an earlier version's guide starts the new one from the top.
 export function normalizeSetup(raw) {

@@ -1,8 +1,10 @@
 # Breezer AI sidebar
 
-On macOS and Windows, choose **Install Breezer AI** during setup or later in **Settings → Assistant**. **Continue without AI** and **Skip setup** leave a new profile with regular web search, shortcuts and the Organato dashboard. You can install offline. Breezer does not fetch models, provider tools or credentials.
+On macOS and Windows, choose **Install Breezer AI** during setup or later in **Settings → Assistant**. **Continue without AI** and **Skip setup** leave a new profile with regular web search, and shortcuts. You can install offline. Breezer does not fetch models, provider tools or credentials.
 
-[Setup choice](evidence/optional-ai/optional-ai.png) · [Settings](evidence/optional-ai/optional-ai-settings.png) · [Search without AI](evidence/optional-ai/optional-ai-search.png)
+After an install, setup shows **Connect your account** and **Settings → Assistant** shows **Your account**. Both say that requests count towards your own plan's limits, then look for Codex and Claude Code. The check asks each tool for its version, account and models and sends no prompt. A missing tool gets its official install command and a sign-in command to paste into Terminal or PowerShell; a signed-out one gets the sign-in command. **Check again** repeats the check.
+
+[Setup choice](evidence/optional-ai/optional-ai.png) · [Account step](evidence/desktop-1.4.1/setup-account.jpg) · [Settings](evidence/optional-ai/optional-ai-settings.png) · [Search without AI](evidence/optional-ai/optional-ai-search.png)
 
 Once installed, press **Command K** on macOS or **Ctrl+Shift+K** on Windows to open or close the native side panel on a web page. The page chip above the composer shows the current tab. With that chip enabled, sending a message includes the page's text, visible interactive elements, and a screenshot.
 

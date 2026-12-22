@@ -60,6 +60,9 @@ test('setup offers an offline installation, cancellation, integrity failure and 
   assert.equal(await page.evaluate(key => fx.local[key].payload, key), component().payload);
   await page.locator('#setup-name').waitFor();
   await next.click();
+  await page.locator('.step[data-step="account"]:not([hidden]) .accounts[data-state="ready"]').waitFor();
+  assert.equal(await page.evaluate(() => fx.calls.find(call => call[2]?.type === 'init')[2].assistant), component().payload);
+  await next.click();
   await page.locator('.step[data-step="ready"]:not([hidden])').waitFor();
   assert.match(await page.locator('[data-summary]').innerText(), /Breezer AI/);
   assert.deepEqual(errors, []);
@@ -70,6 +73,7 @@ test('continuing without AI finishes setup without installing or saving a name',
   assert.ok(await page.locator('#setup-name').isHidden());
   await page.locator('[data-act="next"]').click();
   await page.locator('.step[data-step="ready"]:not([hidden])').waitFor();
+  assert.ok(await page.locator('.rail li[data-step="account"]').isHidden());
   await page.getByRole('button', { name: 'Open Breezer' }).click();
   await page.waitForFunction(() => fx.local['breezer.setup.v1']?.completed);
   assert.deepEqual(await page.evaluate(key => [fx.packages, fx.local[key], fx.local.breezerProfile], key),
@@ -91,6 +95,9 @@ test('skip leaves no assistant, Settings installs later and restores model contr
   await page.locator('#assistant-install button').click();
   await page.locator('#default-ai-model').waitFor();
   await page.waitForFunction(() => fx.calls.some(call => call[2]?.type === 'init'));
+  await page.locator('#assistant-accounts .accounts[data-state="ready"]').waitFor();
+  assert.equal(await page.evaluate(() => fx.calls.filter(call => call[2]?.type === 'init').length), 1, 'models and accounts share one check');
+  await captureScreenshot(page, { path: join(evidenceDir(), 'optional-ai-account.png') });
   assert.equal(await page.evaluate(key => fx.local[key].payload, key), component().payload);
   assert.deepEqual(errors, []);
 });

@@ -6,7 +6,8 @@ export const tick = () => new Promise(resolve => setImmediate(resolve));
 export function fakeChrome() {
   let tab = { id: 7, windowId: 3, url: 'https://example.test/page' };
   const calls = [];
-  const local = {};
+  // A profile where Organato was turned on; it is off by default.
+  const local = { 'organato.switches.v1': { enabled: true, dashboardEnabled: true } };
   const api = {
     storage: { local: {
       async get(key) { return { [key]: structuredClone(local[key]) }; },

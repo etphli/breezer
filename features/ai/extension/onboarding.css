@@ -892,6 +892,36 @@ html[data-phase="setup"] body { overflow: hidden; background: var(--look-air, #1
 
 /* Preview: nothing inside it reacts to the pointer. */
 
+/* ---------------------------------------------------------------- accounts */
+.accounts { display: grid; gap: 14px; }
+.accounts-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.accounts-check { flex: none; }
+.accounts-status { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 14px; line-height: 1.45; text-wrap: pretty; }
+.accounts[data-state="checking"] .accounts-status::before {
+  content: ""; flex: none; width: 16px; height: 16px; border-radius: 50%;
+  border: 2.5px solid color-mix(in srgb, var(--accent) 25%, transparent); border-top-color: var(--accent); animation: spin 800ms linear infinite;
+}
+.accounts-list:empty { display: none; }
+.accounts[data-state="checking"] .accounts-list { opacity: .55; }
+.account { border-top: 1px solid var(--hair); }
+.account:last-child { border-bottom: 1px solid var(--hair); }
+div.account, .account summary { display: flex; align-items: center; gap: 4px 12px; min-height: 52px; padding: 8px 0; }
+.account summary { cursor: pointer; list-style: none; border-radius: 8px; }
+.account summary::-webkit-details-marker { display: none; }
+.account strong { font-weight: 600; }
+.account-state { flex: 1; color: var(--text-muted); font-size: 13px; }
+.account[data-state="ready"] .account-state::before { content: "✓ "; color: var(--accent); font-weight: 700; }
+.account-action { color: var(--accent); font-size: 14px; font-weight: 600; }
+.account summary:hover .account-action { text-decoration: underline; text-underline-offset: 3px; }
+.account[open] .account-action { visibility: hidden; }
+.account p, .account li { margin: 0; color: var(--text-muted); font-size: 13px; line-height: 1.45; text-wrap: pretty; }
+.account ol { display: grid; gap: 10px; margin: 12px 0; padding-left: 18px; }
+.account li { color: var(--text); }
+.account > a { display: inline-block; margin-bottom: 16px; color: var(--accent); font-size: 13px; text-underline-offset: 3px; }
+.account-command { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 6px 6px 6px 12px; border-radius: 10px; background: color-mix(in srgb, var(--text) 6%, transparent); }
+.account-command code { flex: 1; min-width: 0; overflow-wrap: anywhere; font: 12px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace; user-select: all; }
+.account-command button { flex: none; min-height: 28px; padding: 3px 10px; font-size: 12.5px; }
+
 /* ---------------------------------------------------------------- first-run page */
 
 /* Without WebGL the sky is this gradient. */

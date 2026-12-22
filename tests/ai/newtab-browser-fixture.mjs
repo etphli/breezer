@@ -40,7 +40,7 @@ export const CONNECTED = {
   },
 };
 
-export function installFixture({ view, appearance, delay = 0, hang = false, switches, cachedView, siteCases, experiments }) {
+export function installFixture({ view, appearance, delay = 0, hang = false, switches = { enabled: true, dashboardEnabled: true }, cachedView, siteCases, experiments }) {
   // fx.view and fx.delay can be changed mid-test to script later answers.
   const topSites = siteCases?.[new URLSearchParams(location.search).get('sites')];
   if (topSites) view = { ...view, topSites };

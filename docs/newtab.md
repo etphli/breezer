@@ -103,6 +103,11 @@ Every Settings link is `workspace.html#/settings`.
 
 ### Organato off
 
+Organato is off until someone turns it on or connects an API key in **Settings →
+New tab and Organato**. The helper's file is shared by every profile on the
+computer, so each profile also keeps its own switch: one that never turned
+Organato on doesn't show it, even when another profile uses it.
+
 Off removes the whole sheet (`<main class="sheet">` gets `hidden`, and
 `<html data-organato="off">`): no heading, Refresh, rows, placeholders, card or
 reserved space, so nothing in it is read out or reachable with Tab. The date
@@ -114,15 +119,15 @@ Off always wins:
 - An answer with `enabled: false` renders as off even if it also carries
   items, `connected` or `error`; `normalizeView` drops them.
 - The page reads `organato.switches.v1` from `chrome.storage.local` at start,
-  so a saved "off" hides the sheet before the first answer arrives.
+  so a saved "off", or no saved switch at all, hides the sheet before the first answer arrives.
 - It listens for changes to that key. Turning Organato off in Settings or setup
   hides the sheet in every open new tab at once, including over an answer still
   on its way. Turning it back on shows the loading sheet and asks again.
 
 The background keeps `organato.switches.v1` (`{ enabled, dashboardEnabled }`)
 as a copy of the helper's file: Settings and setup refresh it on every read and
-change, and a new tab fills it in once for profiles that predate it. When it
-says off, the new-tab port answers `organato: { enabled: false }` with the
+change. A new tab updates it only when the helper says Organato was turned off.
+When it says off, or there is no copy, the new-tab port answers `organato: { enabled: false }` with the
 sites and never starts the native helper or calls Organato. Re-enabling does
 not touch the Keychain key.
 

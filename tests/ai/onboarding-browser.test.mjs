@@ -163,6 +163,8 @@ test('the launch plays into setup, and every choice lands where the browser read
   await next(page);
   await reach(page, 'ai');
   await next(page);
+  await reach(page, 'account');
+  await next(page);
 
   await reach(page, 'ready');
   const summary = await page.locator('[data-summary]').innerText();
@@ -253,7 +255,7 @@ test('the name is saved in order, keeps its context, and Enter moves one step', 
   const name = page.locator('#setup-name');
   await name.fill('  Sam   Lee ');
   await name.press('Enter');
-  await reach(page, 'ready');
+  await reach(page, 'account');
   await page.waitForFunction(() => fx.local.breezerProfile.name === 'Sam Lee');
   assert.equal(await page.evaluate(() => fx.local.breezerProfile.context), 'Keep this context');
   // A name is shown as typed, never read as markup.
@@ -261,9 +263,47 @@ test('the name is saved in order, keeps its context, and Enter moves one step', 
   await reach(page, 'ai');
   await name.fill('<img id=x>');
   await next(page);
+  await reach(page, 'account');
+  await next(page);
   await reach(page, 'ready');
   assert.match(await page.locator('[data-summary]').innerText(), /calls you <img id=x>/);
   assert.equal(await page.locator('#x').count(), 0);
+});
+
+test('the account step finds each tool, explains the plan limits and guides an install', { skip }, async (t) => {
+  const { setup } = await harness(t);
+  const missing = (id, name) => ({ id, available: false, authenticated: false, models: [], error: `${name} CLI was not found. Install it and sign in from Terminal.` });
+  const page = await setup({ step: 'account' });
+  // The first check has no helper to ask, so it says so and can be tried again.
+  await page.locator('.accounts[data-state="failed"]').waitFor();
+  const answer = async (providers) => {
+    await page.evaluate((value) => { fx.asked = []; chrome.runtime.sendNativeMessage = async (host, message) => { fx.asked.push(message.type); return { type: 'status', providers: value }; }; }, providers);
+    await page.getByRole('button', { name: 'Check again' }).click();
+  };
+  await answer([missing('codex', 'Codex'), missing('claude', 'Claude Code')]);
+  await page.locator('.accounts[data-state="needed"]').waitFor();
+  assert.deepEqual(await page.evaluate(() => fx.asked), ['init'], 'checking sends no prompt');
+  assert.match(await page.locator('.step[data-step="account"] .lede').innerText(), /counts towards that plan’s usage limits/);
+  assert.equal(await page.locator('[data-act="next"]').innerText(), 'Do this later');
+  await page.locator('[data-tool="claude"] summary').press('Enter');
+  await page.getByText('curl -fsSL https://claude.ai/install.sh | bash', { exact: true }).waitFor();
+  await page.getByText('~/.local/bin/claude auth login', { exact: true }).waitFor();
+  await shot(page, 'account-install');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+
+  await answer([missing('codex', 'Codex'), { id: 'claude', available: true, authenticated: false, models: [] }]);
+  await page.locator('[data-tool="claude"][data-state="signed-out"][open]').waitFor();
+  await page.getByText('claude auth login', { exact: true }).waitFor();
+
+  await answer([{ id: 'codex', available: false, authenticated: false, models: [], error: 'This Codex CLI cannot enforce browser-only tools. Update Codex.' }, { id: 'claude', available: true, authenticated: true, models: [] }]);
+  await page.getByText('Breezer AI is ready to use Claude Code.').waitFor();
+  await page.locator('[data-tool="codex"][data-state="problem"] summary').click();
+  await page.getByText(/Update Codex\./).waitFor();
+  await shot(page, 'account-ready');
+  assert.equal(await page.locator('[data-act="next"]').innerText(), 'Continue');
+  await next(page);
+  await reach(page, 'ready');
+  assert.match(await page.locator('[data-summary]').innerText(), /AI account\s+Claude Code/);
 });
 
 test('setup without the native bridge says so and still finishes', { skip }, async (t) => {
@@ -278,7 +318,7 @@ test('small windows keep every step reachable', { skip }, async (t) => {
   const { setup } = await harness(t);
   for (const [width, height] of [[1000, 660], [390, 844]]) {
     const page = await setup({ width, height, platform: 'windows' });
-    for (const name of ['look', 'tabs', 'privacy', 'import']) {
+    for (const name of ['look', 'tabs', 'privacy', 'import', 'ai', 'account']) {
       await reach(page, name);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, `${name} at ${width}px`);
       const box = await page.locator('[data-act="next"]').boundingBox();

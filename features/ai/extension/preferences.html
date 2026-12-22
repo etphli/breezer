@@ -333,12 +333,17 @@
           <section class="settings-page" data-page="assistant" aria-label="Assistant" data-optional hidden>
             <section class="settings-section" id="assistant-install" data-native-helper hidden>
               <h2>Optional assistant</h2>
-              <p class="section-note">Ask questions from New Tab or the sidebar using Codex or Claude. Install the local tools for this profile, then connect your own provider.</p>
+              <p class="section-note">Ask questions from New Tab or the sidebar using Codex or Claude. It runs on your own plan and uses that plan’s limits. After installing, Breezer checks for Codex and Claude Code and helps you set one up.</p>
               <div class="setting-row">
                 <span class="setting-label">Breezer AI<small data-package-size></small></span>
                 <button class="button primary" type="button">Install Breezer AI</button>
               </div>
               <p class="status-line" role="status"></p>
+            </section>
+            <section id="assistant-accounts" class="settings-section" aria-labelledby="assistant-accounts-heading" data-native-helper data-search-terms="codex claude code cli install sign in account usage limits plan" hidden>
+              <h2 id="assistant-accounts-heading">Your account</h2>
+              <p id="assistant-accounts-note" class="section-note"></p>
+              <div id="assistant-accounts-list"></div>
             </section>
             <section class="settings-section" aria-labelledby="connectors-heading" data-native-helper>
               <h2 id="connectors-heading">Connectors</h2>
@@ -413,11 +418,11 @@
                 </div>
                 <div class="setting-row" data-native-helper data-search-terms="exams assignments to-dos deadlines">
                   <label class="setting-label" for="organato-enabled">Organato on the dashboard<small>Show upcoming exams, assignments, and <span class="keep-word">to-dos</span>.</small></label>
-                  <input id="organato-enabled" class="toggle" type="checkbox" checked>
+                  <input id="organato-enabled" class="toggle" type="checkbox">
                 </div>
                 <div class="setting-row" data-native-helper data-search-terms="ai assistant organato tools">
                   <label class="setting-label" for="organato-ai">Organato in the AI sidebar<small>Let Breezer AI read and update Organato when you ask it to.</small></label>
-                  <input id="organato-ai" class="toggle" type="checkbox" checked>
+                  <input id="organato-ai" class="toggle" type="checkbox">
                 </div>
                 <div class="key-field" data-native-helper data-search-terms="api key connect disconnect token">
                   <label for="organato-key">Organato API key</label>

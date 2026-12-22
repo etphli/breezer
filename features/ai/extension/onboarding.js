@@ -3,7 +3,7 @@
 // choice. Choices are saved where the rest of Breezer already reads them: looks and
 // layout through chrome.breezerPrivate, the sidebar's side and address search in
 // their own settings, the name in breezerProfile. This page stores only its progress.
-import { assistantState, installAssistant } from './assistant-component.js';
+import { assistantState, findAccounts, installAssistant, mountAccounts, USAGE_NOTICE } from './assistant-component.js';
 import { applyThemeLook, readThemeLook } from './browser-theme.js';
 import { readExperiments, writeExperiments } from './experiment-preferences.js';
 import { BEATS, createMusic, createWind, mountIntro, mountOverlay, skyFor } from './launch.js';
@@ -24,7 +24,7 @@ const IMPORT_CARD_KEY = 'settings.onboarding.v1';
 const SIDE_PREF = 'helium.browser.vertical_right_aligned';
 // Extension downloads, !bangs and blocklist updates wait for these two.
 const SERVICES_PREF = 'helium.services.enabled', CONSENT_PREF = 'helium.services.user_consented';
-const LABELS = { look: 'Look', tabs: 'Tabs', privacy: 'Privacy', import: 'Import', ai: 'Breezer AI', ready: 'Ready' };
+const LABELS = { look: 'Look', tabs: 'Tabs', privacy: 'Privacy', import: 'Import', ai: 'Breezer AI', account: 'Your account', ready: 'Ready' };
 const LOOK_ORDER = ['coast', 'night', 'mist', 'amber', 'dusk-sea', 'fjord', 'charcoal', 'plum', 'sage', 'umber'];
 const COMPUTER = PLATFORM === 'mac' ? 'Mac' : 'computer';
 const motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -165,7 +165,7 @@ function stepMarkup(steps) {
       <p class="status" role="status" data-import-status></p>
       <p class="status danger" role="alert" data-import-error></p>
       <p class="field-note">Each one opens in its own tab. Come back to this one when you’re done, or do it later in Settings.</p>`,
-    ai: `${title('ai', 'An assistant, if you want one', 'Ask about the page you’re reading or hand over a chore. It runs on your own Codex or Claude account, and Breezer is complete without it.')}
+    ai: `${title('ai', 'An assistant, if you want one', 'Ask about the page you’re reading or hand over a chore. It runs on your own Codex or Claude plan and uses that plan’s limits. Breezer is complete without it.')}
       <div data-ai="none"><button type="button" class="btn primary large" data-act="ai-install">Install Breezer AI</button>
         <p class="field-note">A small pack that’s already inside this copy of Breezer. You can also add it later in Settings under Assistant.</p></div>
       <div class="ai-box ai-line" data-ai="installing" hidden><strong><span class="spinner"></span>Verifying the package…</strong><button type="button" class="btn subtle" data-act="ai-cancel">Cancel</button></div>
@@ -174,6 +174,8 @@ function stepMarkup(steps) {
         <input id="setup-name" class="text-input" type="text" maxlength="${NAME_MAX}" autocomplete="off" spellcheck="false" placeholder="First name, or leave it empty" aria-describedby="setup-name-note">
         <small id="setup-name-note" class="field-note">Saved in this browser profile and sent with your AI requests.</small></label>
       <p class="status" role="status" data-ai-status></p>`,
+    account: `${title('account', 'Connect your account', USAGE_NOTICE)}
+      <div data-accounts></div>`,
     ready: `${title('ready', 'You’re all set', 'Here’s your Breezer. Change anything later in Settings.')}
       <dl class="summary" data-summary></dl>`,
   };
@@ -191,7 +193,7 @@ const markup = (steps) => `<div class="setup">
       <div class="setup-copy">${stepMarkup(steps)}</div>
       <footer class="setup-nav">
         <button type="button" class="btn subtle large nav-back" data-act="back" aria-label="Back">${icon('back', { size: 18 })}</button>
-        <ol class="rail" aria-label="Setup steps">${steps.map((id, i) => `<li data-step="${id}"><button type="button" class="rail-btn" data-go="${id}" title="${LABELS[id]}" aria-label="${LABELS[id]}, step ${i + 1} of ${steps.length}"><span class="rail-dash"></span></button></li>`).join('')}</ol>
+        <ol class="rail" aria-label="Setup steps">${steps.map((id) => `<li data-step="${id}"><button type="button" class="rail-btn" data-go="${id}" title="${LABELS[id]}"><span class="rail-dash"></span></button></li>`).join('')}</ol>
         <button type="button" class="btn primary large nav-next" data-act="next">Continue</button>
       </footer>
       <p class="status danger setup-error" role="alert" data-error></p>
@@ -209,14 +211,14 @@ function shot({ step, tabs, side, floatingBar }) {
   }
   if (step === 'privacy') return { size: .74, fx: .5, fy: .5, ax: .515, ay: .5, whole: .93 };
   if (step === 'import') return right ? { size: .92, fx: 1, fy: 0, ax: .92, ay: .11 } : { size: .92, fx: 0, fy: 0, ax: .09, ay: .11 };
-  if (step === 'ai') return right ? { size: .78, fx: 0, fy: .5, ax: .09, ay: .5 } : { size: .78, fx: 1, fy: .5, ax: .93, ay: .5 };
+  if (step === 'ai' || step === 'account') return right ? { size: .78, fx: 0, fy: .5, ax: .09, ay: .5 } : { size: .78, fx: 1, fy: .5, ax: .93, ay: .5 };
   if (step === 'ready') return { size: .6, fx: .5, fy: .5, ax: .5, ay: .5, whole: .84 };
   return { size: .7, fx: 0, fy: .5, ax: .09, ay: .5 };
 }
 
 // ------------------------------------------------------------------ setup
 
-function mountSetup(container, { api, wind, steps, choices, set, flush, installed, savedName, startAt, onStep, onFinish }) {
+function mountSetup(container, { api, wind, steps, choices, set, flush, assistant, savedName, startAt, onStep, onFinish }) {
   container.innerHTML = markup(steps);
   const root = container.firstElementChild;
   const $ = (selector) => root.querySelector(selector);
@@ -229,8 +231,17 @@ function mountSetup(container, { api, wind, steps, choices, set, flush, installe
   let index = Math.max(0, steps.indexOf(startAt)), furthest = index;
   let install = null, finishing = false, entering = 0, aiNote = '';
   // The launch opens on Coast, so setup starts there until another look is chosen.
-  const view = { look: choices.look ?? 'coast', ai: { status: installed ? 'installed' : 'none', name: savedName } };
+  const view = { look: choices.look ?? 'coast', ai: { status: assistant ? 'installed' : 'none', name: savedName, accounts: null } };
   if (nameInput) nameInput.value = savedName;
+  // The account step only makes sense once Breezer AI is installed.
+  const included = (step) => step !== 'account' || view.ai.status === 'installed';
+  let checked = false;
+  const accounts = $('[data-accounts]') && mountAccounts($('[data-accounts]'), { check: checkAccounts, changed: (ready) => { view.ai.accounts = ready; if (checked) sync(); } });
+  async function checkAccounts() {
+    checked = true;
+    accounts.busy();
+    accounts.show(await findAccounts(api, assistant).catch(() => null));
+  }
 
   const scheme = () => (choices.mode === 'system' ? (dark.matches ? 'dark' : 'light') : choices.mode);
   const state = () => ({ step: steps[index], look: view.look, scheme: scheme(), tabs: choices.tabs, side: choices.side, address: choices.address, floatingBar: choices.floatingBar, ai: view.ai });
@@ -275,6 +286,7 @@ function mountSetup(container, { api, wind, steps, choices, set, flush, installe
       ['privacy', 'Privacy', choices.usage ? 'Blocking on, usage statistics shared' : 'Blocking on, nothing shared'],
     ];
     if (steps.includes('ai')) rows.push(['ai', 'Breezer AI', view.ai.status !== 'installed' ? 'Not installed' : view.ai.name ? `Installed, calls you ${view.ai.name}` : 'Installed']);
+    if (view.ai.accounts) rows.push(['account', 'AI account', view.ai.accounts.join(' and ') || 'Not connected yet']);
     const row = (act, term, value, button) => `<div><dt>${term}</dt><dd><span>${esc(value)}</span><button type="button" class="change" ${act}>${button}<span class="visually-hidden"> ${term}</span></button></dd></div>`;
     $('[data-summary]').innerHTML = rows.map(([id, term, value]) => row(`data-go="${id}"`, term, value, 'Change')).join('')
       + row('data-act="default"', 'Default browser', 'Open links from other apps here', 'Choose');
@@ -302,16 +314,19 @@ function mountSetup(container, { api, wind, steps, choices, set, flush, installe
     for (const el of $$('[data-ai]')) el.hidden = el.dataset.ai !== view.ai.status;
     if (nameInput) $('[data-ai-status]').textContent = view.ai.status === 'none' ? aiNote : '';
     if (step === 'ready') summary();
+    const shown = steps.filter(included);
     for (const [i, item] of $$('.rail li').entries()) {
       const button = item.firstElementChild;
+      item.hidden = !included(steps[i]);
+      button.setAttribute('aria-label', `${LABELS[steps[i]]}, step ${shown.indexOf(steps[i]) + 1} of ${shown.length}`);
       item.toggleAttribute('data-done', i < index);
       button.disabled = i > furthest || Boolean(install);
       if (i === index) button.setAttribute('aria-current', 'step'); else button.removeAttribute('aria-current');
     }
     const next = $('.nav-next');
     // Quiet means "move on without this", so it never looks like the main action.
-    const quiet = step === 'ai' && view.ai.status !== 'installed';
-    next.textContent = step === 'ready' ? 'Open Breezer' : quiet ? 'Continue without AI' : 'Continue';
+    const quiet = (step === 'ai' && view.ai.status !== 'installed') || (step === 'account' && !view.ai.accounts?.length);
+    next.textContent = step === 'ready' ? 'Open Breezer' : !quiet ? 'Continue' : step === 'ai' ? 'Continue without AI' : 'Do this later';
     next.classList.toggle('primary', !quiet);
     for (const button of $$('[data-act="next"], [data-act="back"], [data-act="skip"]')) button.disabled = finishing || Boolean(install);
     $('.nav-back').style.visibility = index ? 'visible' : 'hidden';
@@ -329,6 +344,7 @@ function mountSetup(container, { api, wind, steps, choices, set, flush, installe
     $('.setup-copy').scrollTop = 0;
     sample.stopAds(air);
     sync();
+    if (step === 'account' && !checked) void checkAccounts();
     if (step === 'privacy') sample.blowAds(air, { wait: reduced() ? 0 : 1500, onGust: gustAds });
   }
   const gustAds = () => { fill(-.5); wind.gust(1); };
@@ -337,7 +353,8 @@ function mountSetup(container, { api, wind, steps, choices, set, flush, installe
 
   // ---------------------------------------------------------------- moving
   function go(target) {
-    const to = typeof target === 'number' ? index + target : steps.indexOf(target);
+    let to = typeof target === 'number' ? index + target : steps.indexOf(target);
+    if (typeof target === 'number' && steps[to] && !included(steps[to])) to += target;
     if (to < 0 || to >= steps.length || to === index || finishing || install) return;
     const from = steps[index], forward = to > index;
     // Moving on from the first step keeps the look on show, even if it was never pressed.
@@ -351,7 +368,8 @@ function mountSetup(container, { api, wind, steps, choices, set, flush, installe
     fill(forward ? 1 : -.6);
     onStep(steps[to]);
     const announce = document.getElementById('announce');
-    if (announce) announce.textContent = `${LABELS[steps[to]]}, step ${to + 1} of ${steps.length}`;
+    const shown = steps.filter(included);
+    if (announce) announce.textContent = `${LABELS[steps[to]]}, step ${shown.indexOf(steps[to]) + 1} of ${shown.length}`;
   }
   const keepLook = () => { if (choices.look !== view.look) { choices.look = view.look; void set({ look: view.look }); } };
   function next() {
@@ -430,7 +448,7 @@ function mountSetup(container, { api, wind, steps, choices, set, flush, installe
     cancel.disabled = false;
     cancel.focus();
     let failure = '';
-    try { await installAssistant(api, operation.signal, () => { cancel.disabled = true; }); }
+    try { assistant = await installAssistant(api, operation.signal, () => { cancel.disabled = true; }); }
     catch (error) {
       failure = operation.signal.aborted ? 'Installation cancelled.'
         : error?.name === 'TimeoutError' ? 'The local helper didn’t respond. Try again.'
@@ -479,7 +497,7 @@ function mountSetup(container, { api, wind, steps, choices, set, flush, installe
   root.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter' || event.defaultPrevented || event.repeat) return;
     const made = event.target.closest('[role="radio"][aria-checked="true"]');
-    if (!made && event.target !== nameInput && event.target.closest('button, a')) return;
+    if (!made && event.target !== nameInput && event.target.closest('button, a, summary')) return;
     event.preventDefault();
     next();
   });
@@ -529,7 +547,7 @@ export async function mountFirstRun({ api = globalThis.chrome, container = docum
   const profile = saved[PROFILE_KEY] && typeof saved[PROFILE_KEY] === 'object' ? saved[PROFILE_KEY] : {};
   const progress = normalizeSetup(saved[SETUP_KEY]);
   const assistant = await assistantState(api);
-  const steps = STEPS.filter(step => step !== 'welcome' && (step !== 'ai' || HAS_NATIVE_HELPER));
+  const steps = STEPS.filter(step => step !== 'welcome' && (!['ai', 'account'].includes(step) || HAS_NATIVE_HELPER));
   let setup = null;
   const store = createChoices(api, { onError: (field, error) => setup?.refused(field, error) });
   await store.read();
@@ -565,7 +583,7 @@ export async function mountFirstRun({ api = globalThis.chrome, container = docum
     const mount = () => {
       setup = mountSetup(container, {
         api, wind, steps, choices: store.choices, set, flush: () => Promise.all([store.flush(), names]),
-        installed: Boolean(assistant), savedName: typeof profile.name === 'string' ? profile.name : '',
+        assistant, savedName: typeof profile.name === 'string' ? profile.name : '',
         startAt, onStep: remember, onFinish: finish,
       });
     };
@@ -577,7 +595,8 @@ export async function mountFirstRun({ api = globalThis.chrome, container = docum
     return setup;
   }
 
-  const resume = progress.completed ? null : steps.includes(progress.step) ? progress.step : null;
+  const reached = progress.step === 'account' && !assistant ? 'ai' : progress.step;
+  const resume = progress.completed ? null : steps.includes(reached) ? reached : null;
   wind.still = reduced();
   motion?.addEventListener('change', () => { wind.still = reduced(); });
   if (resume) return begin(resume);

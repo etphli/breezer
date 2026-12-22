@@ -429,7 +429,7 @@ test('a failed save keeps a look picked meanwhile and repaints the page', { skip
   const after = await card.evaluate(() => ({ appearance: window.themeFixture.appearance, last: window.bridgeCalls.at(-1), stored: JSON.parse(localStorage.getItem('shortcut-fixture') || '{}') }));
   assert.deepEqual(after.appearance, { theme: 'rose', colorMode: 'dark', themeCanRestore: true });
   assert.deepEqual(after.last, { theme: 'tide', colorMode: 'light', expectedThemeState: { theme: '#c2410c', colorMode: 'dark' } }, 'the rollback named the look it wrote');
-  assert.deepEqual(Object.keys(after.stored), ['appearance.rev'], 'only the revision was written');
+  assert.deepEqual(Object.keys(after.stored).filter(key => key !== 'organato.switches.v1'), ['appearance.rev'], 'only the revision was written');
   await card.waitForFunction(() => document.documentElement.dataset.tone === 'rose' && document.documentElement.dataset.scheme === 'dark');
   assert.equal(await first.getByRole('button', { name: 'Apply theme' }).isEnabled(), true);
   assert.equal(await card.locator('.theme-restore-button').isHidden(), true);

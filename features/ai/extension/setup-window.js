@@ -228,7 +228,7 @@ export function createWindow(container, { reduced = () => false } = {}) {
   function update(state) {
     const tones = LOOK_TONES[state.look] ?? LOOK_TONES.coast;
     const sidebar = state.tabs === 'sidebar';
-    const aiStep = state.step === 'ai';
+    const aiStep = state.step === 'ai' || state.step === 'account';
     const floating = state.step === 'tabs' && state.floatingBar;
     const active = state.step === 'privacy' ? 'news' : aiStep || floating ? 'tram' : 'new';
     const d = {

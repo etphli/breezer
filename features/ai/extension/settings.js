@@ -15,7 +15,7 @@ import { mountOnboarding } from './settings-onboarding.js';
 import { mountTabCost } from './tab-cost.js';
 import { mountSettingsNav } from './settings-nav.js';
 import { mountBrowserControls } from './browser-settings.js';
-import { assistantState, readyAssistant, mountInstaller } from './assistant-component.js';
+import { assistantState, findAccounts, mountAccounts, mountInstaller, readyAssistant, USAGE_NOTICE } from './assistant-component.js';
 import { mountSearchSettings } from './assistant-search.js';
 import { HAS_APP_UPDATER, HAS_NATIVE_HELPER, NATIVE_HOST, PLATFORM } from './platform.js';
 import { MODEL_KEY, rememberModel, connectedModel, modelProviders, preferredModel, providerLabel, selectModel } from './model-catalog.js';
@@ -104,6 +104,9 @@ function mountModelSettings(api, assistant) {
   const refresh = $('refresh-ai-models');
   const status = $('model-settings-status');
   const error = $('model-settings-error');
+  const accounts = mountAccounts($('assistant-accounts-list'), { check: () => discover() });
+  $('assistant-accounts-note').textContent = USAGE_NOTICE;
+  $('assistant-accounts').hidden = false;
   const changes = localStorageChanges(api);
   const key = value => value ? `${value.provider}:${value.model}` : '';
   let saved, providers = [], choices = new Map(), loading = false, saving = false, unavailable = false, disposed = false;
@@ -136,7 +139,7 @@ function mountModelSettings(api, assistant) {
     const label = automatic?.model.label || automatic?.model.id;
     status.textContent = loading ? 'Checking connected accounts…'
       : unavailable ? 'Couldn’t load models. Try refreshing.'
-      : !choices.size ? 'Connect a provider in the AI sidebar, then refresh.'
+      : !choices.size ? 'Connect an account above, then check again.'
       : missing ? `Using ${label} until your saved model is available.`
       : !saved ? `Automatic uses ${label}.` : '';
   }
@@ -145,13 +148,15 @@ function mountModelSettings(api, assistant) {
     if (loading || disposed) return;
     loading = true;
     render();
+    accounts.busy();
     try {
-      const response = await api.runtime.sendNativeMessage(NATIVE_HOST, { type: 'init', assistant: assistant.payload });
-      if (response?.type !== 'status' || !Array.isArray(response.providers)) throw new Error('No model catalog');
-      providers = modelProviders(response.providers);
+      const found = await findAccounts(api, assistant);
+      providers = modelProviders(found);
       unavailable = false;
+      if (!disposed) accounts.show(found);
     } catch {
       unavailable = true;
+      if (!disposed) accounts.show(null);
     } finally {
       loading = false;
       if (!disposed) render();
