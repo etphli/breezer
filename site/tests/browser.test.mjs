@@ -132,8 +132,12 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
     await blocked.click();
     await demo.locator('.news[data-blocked="true"]').waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
+    const inDrawer = () => page.evaluate(() => Boolean(document.activeElement.closest('.bz-side')));
     await clickDemo('Tabs');
-    assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('.bz-side'))), true);
+    assert.equal(await inDrawer(), true);
+    await clickDemo('Mail');
+    await clickDemo('Tabs');
+    assert.equal(await inDrawer(), true);
     await demo.screenshot({ path: `${evidence}/demo-mobile.png` });
     await clickDemo('New tab');
     await demo.locator('.nt-clock').waitFor();

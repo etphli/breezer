@@ -419,7 +419,13 @@ export function createDemoWindow(host) {
     folder: () => { space().folder.open = !space().folder.open; draw(); },
     space: id => { state.space = id; state.split = null; draw(); announce(`${space().name} space`); },
     ai: () => { state.ai = !state.ai; focusNext = state.ai ? 'ask' : root.clientWidth > 700 ? 'ai-side' : 'ai-top'; draw(); },
-    drawer: () => { state.drawer = !state.drawer; focusNext = state.drawer ? `tab-${space().active}` : 'drawer'; draw(); },
+    drawer: () => {
+      state.drawer = !state.drawer;
+      if (!state.drawer) focusNext = 'drawer';
+      draw();
+      // The open page may be a favourite, or inside a closed folder.
+      if (state.drawer) (region.side.querySelector('[aria-current="page"]') ?? region.side.querySelector('.bz-new')).focus({ preventScroll: true });
+    },
     look: id => { state.look = id; draw(); },
     scheme: id => { state.scheme = id; draw(); },
     shield: () => {
