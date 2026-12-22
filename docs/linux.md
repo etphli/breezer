@@ -4,7 +4,7 @@ Breezer ships as a `.deb` for Debian and Ubuntu on x86-64. The first package, 1.
 
 ## Build from source
 
-`script/linux/build_breezer.py` fetches the pinned Chromium source, applies the Helium patches and the Breezer overlays, and compiles. Use an x86-64 Debian or Ubuntu host with about 120 GB free and 16 GB of memory.
+`script/linux/build_breezer.py` fetches the pinned Chromium source, applies the Helium patches and the Breezer overlays, and compiles. Use an x86-64 Debian or Ubuntu host with at least 16 GB of memory.
 
 ```sh
 python3 script/linux/build_breezer.py prepare --build-dir "$DIR"
@@ -12,7 +12,7 @@ python3 script/linux/build_breezer.py build --build-dir "$DIR" -j 8
 python3 script/package_breezer_linux.py package "$DIR/src/out/Release" build/linux-candidate
 ```
 
-[`upstream.linux.lock.json`](../script/linux/upstream.linux.lock.json) pins every input by hash. Link-time optimization, profile-guided optimization and control-flow integrity are off, because linking with them needs more memory than the 16 GB build PC has. The sandbox is unaffected. Turn them on once a larger build host is available. The blocker runs without the [compiled filter lists](../features/performance/README.md), a Mac startup optimization, and uses the same lists.
+[`upstream.linux.lock.json`](../upstream.linux.lock.json) pins every input by hash. Link-time optimization, profile-guided optimization and control-flow integrity are off, because linking with them needs more memory than the 16 GB build PC has. The sandbox is unaffected. Turn them on once a larger build host is available. The blocker runs without the [compiled filter lists](../features/performance/README.md), a Mac startup optimization, and uses the same lists.
 
 ## Package another tree
 
