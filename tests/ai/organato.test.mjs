@@ -12,11 +12,17 @@ async function fixture(fn) {
   const service = new Organato({ configDirectory: directory, secrets, fetcher: async (url, options) => { calls.push({ url, options }); return new Response(JSON.stringify(options.method === 'GET' ? { items: [{ id: 'id1', version: 2, displayName: 'Exam', classification: 'checkpoint', kind: 'work', workingStatus: 'not_started' }], nextCursor: null } : { item: { id: 'created' } })); } });
   try { await fn(service, calls, directory); } finally { await rm(directory, { recursive: true, force: true }); }
 }
-test('default dashboard is enabled without sending requests or persisting a key in config', () => fixture(async (service, calls, directory) => {
-  assert.deepEqual(await service.view(), { enabled: true, dashboardEnabled: true, allowAI: true, connected: false }); assert.equal(calls.length, 0);
-  await service.configure({ key }); assert.equal((await service.view()).connected, true);
+test('Organato is off until connected, sends nothing before then and never writes the key to config', () => fixture(async (service, calls, directory) => {
+  assert.deepEqual(await service.view(), { enabled: false, dashboardEnabled: true, allowAI: false, connected: false }); assert.equal(calls.length, 0);
+  await assert.rejects(service.list(), /switched off/); assert.equal(calls.length, 0);
+  await service.configure({ key }); assert.deepEqual(await service.view(), { enabled: true, dashboardEnabled: true, allowAI: true, connected: true });
   assert.ok(! (await readFile(join(directory, 'organato.json'), 'utf8')).includes(key));
   assert.equal(calls[0].options.redirect, 'error');
+}));
+test('connecting again shows Organato but keeps a saved AI choice', () => fixture(async service => {
+  await service.configure({ key }); await service.configure({ enabled: false, allowAI: false });
+  const view = await service.configure({ key });
+  assert.equal(view.enabled, true); assert.equal(view.allowAI, false);
 }));
 test('fixed API contract supports reading, creation and versioned updates with explicit permissions', () => fixture(async (service, calls) => {
   await service.configure({ key });

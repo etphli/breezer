@@ -4,11 +4,12 @@ import { mkdtemp, rm, readFile, writeFile, stat, readdir } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Organato } from '../../features/ai/host/organato.mjs';
+import { turnOnOrganato } from './organato-test-directory.mjs';
 
 const key = 'org_' + 'x'.repeat(43);
 const item = { id: 'exam', displayName: 'Geography exam', version: 1, kind: 'work', classification: 'checkpoint' };
 async function fixture(fn) {
-  const directory = await mkdtemp(join(tmpdir(), 'organato-cache-'));
+  const directory = turnOnOrganato(await mkdtemp(join(tmpdir(), 'organato-cache-')));
   let savedKey = key;
   const secrets = { get: async () => savedKey, set: async value => { savedKey = value; }, remove: async () => { savedKey = null; } };
   const service = new Organato({ configDirectory: directory, secrets, fetcher: async () => Response.json({ items: [item] }) });
@@ -16,7 +17,7 @@ async function fixture(fn) {
 }
 
 test('saved tasks survive a helper restart and load before a failed school connection', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'organato-cache-'));
+  const directory = turnOnOrganato(await mkdtemp(join(tmpdir(), 'organato-cache-')));
   const secrets = { get: async () => 'org_' + 'x'.repeat(43) };
   const options = { configDirectory: directory, secrets };
   try {
@@ -49,7 +50,7 @@ test('cache saves only dashboard fields, uses private permissions and replaces a
   service.fetcher = async () => { throw new TypeError('fetch failed'); };
   await assert.rejects(service.list(undefined, { onCached: value => { cached = value; } }), /fetch failed/);
   assert.deepEqual(cached.items, []);
-  assert.deepEqual((await readdir(directory)).sort(), ['organato-cache.json', 'organato-cache.lock']);
+  assert.deepEqual((await readdir(directory)).sort(), ['organato-cache.json', 'organato-cache.lock', 'organato.json']);
 }));
 
 test('a delayed helper cannot replace a newer successful empty sync', { timeout: 6000 }, () => fixture(async (old, directory) => {
@@ -159,9 +160,10 @@ test('disconnect removes the key even when cache invalidation fails', () => fixt
 }));
 
 test('a cache write failure does not discard a successful live response', () => fixture(async (service, directory) => {
-  const file = join(directory, 'not-a-directory');
+  const file = join(directory, 'not-a-directory'), config = await service.config();
   await writeFile(file, 'fixture');
   service.directory = file;
+  service.config = async () => config;
   assert.equal((await service.list()).items[0].title, 'Geography exam');
 }));
 

@@ -15,6 +15,7 @@ source_set("breezer_private") {
     "container_api.cc",
     "omnibox_api.cc",
     "extensions_menu_api.cc",
+    "launch_api.cc",
     "network_panel_api.cc",
     "pdf_context_api.cc",
     "profile_chooser_api.cc",

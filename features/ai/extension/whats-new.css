@@ -351,6 +351,7 @@ body {
   gap: clamp(28px, 4vw, 48px);
   margin-top: clamp(36px, 5vw, 52px);
 }
+.patch-pair + .patch-lead { margin-top: clamp(36px, 5vw, 52px); }
 .patch-group { display: grid; align-content: start; gap: 20px; }
 
 .patch-plate, .plate-art { aspect-ratio: auto; padding: clamp(14px, 2.6vw, 26px); }

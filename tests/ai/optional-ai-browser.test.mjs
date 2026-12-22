@@ -13,7 +13,7 @@ after(staged.dispose);
 const { component } = await import(pathToFileURL(join(staged.directory, 'host/assistant.mjs')));
 const key = 'breezer.assistant.component.v1';
 
-async function open(route, local = {}) {
+async function open(path, local = {}) {
   const context = await (await suite.browser()).newContext({ reducedMotion: 'reduce', viewport: { width: 1140, height: 760 } });
   await context.addInitScript(installFixture, { initialLocal: local, theme: 'mint', colorMode: 'light' });
   await context.addInitScript(({ key, bundle }) => {
@@ -32,22 +32,24 @@ async function open(route, local = {}) {
   const page = await context.newPage();
   page.setDefaultTimeout(6000);
   const errors = collectErrors(page);
-  await page.goto((await suite.base()) + '/workspace.html#/' + route);
+  await page.goto(`${await suite.base()}/${path}`);
   return { page, errors };
 }
 
+const aiStep = { 'breezer.setup.v1': { step: 'ai' } };
+
 test('setup offers an offline installation, cancellation, integrity failure and retry', { skip }, async () => {
-  const { page, errors } = await open('welcome', { 'breezer.setup.v1': { step: 'assistant' } });
-  const install = page.locator('#wl-install button');
+  const { page, errors } = await open('first-run.html', aiStep);
+  const install = page.getByRole('button', { name: 'Install Breezer AI' });
+  const next = page.locator('[data-act="next"]');
   await install.waitFor();
-  assert.equal(await page.locator('#wl-next').innerText(), 'Continue without AI');
   await captureScreenshot(page, { path: join(evidenceDir(), 'optional-ai.png') });
   await page.context().setOffline(true);
   await page.evaluate(() => { fx.hold = true; });
   await install.click();
   await page.waitForFunction(() => fx.release);
-  assert.ok(await page.locator('#wl-next').isDisabled());
-  await install.click();
+  assert.ok(await next.isDisabled());
+  await page.getByRole('button', { name: 'Cancel' }).click();
   await page.evaluate(() => { fx.release(); fx.hold = false; fx.corrupt = true; });
   await install.click();
   await page.getByText(/Couldn’t verify/).waitFor();
@@ -56,26 +58,23 @@ test('setup offers an offline installation, cancellation, integrity failure and 
   await install.click();
   await page.getByText('Breezer AI is installed', { exact: true }).first().waitFor();
   assert.equal(await page.evaluate(key => fx.local[key].payload, key), component().payload);
-  await page.locator('#wl-next').click();
-  await page.locator('#wl-organato-later').click();
-  for (let i = 0; i < 3; i++) await page.locator('#wl-next').click();
-  assert.match(await page.locator('#wl-h-tour').innerText(), /Breezer AI/);
+  await page.locator('#setup-name').waitFor();
+  await next.click();
+  await page.locator('.step[data-step="account"]:not([hidden]) .accounts[data-state="ready"]').waitFor();
+  assert.equal(await page.evaluate(() => fx.calls.find(call => call[2]?.type === 'init')[2].assistant), component().payload);
+  await next.click();
+  await page.locator('.step[data-step="ready"]:not([hidden])').waitFor();
+  assert.match(await page.locator('[data-summary]').innerText(), /Breezer AI/);
   assert.deepEqual(errors, []);
 });
 
-test('Continue without AI finishes the regular tour without installing or saving a name', { skip }, async () => {
-  const { page, errors } = await open('welcome', {
-    'breezer.setup.v1': { step: 'assistant' }, 'breezer.releaseNotesSeen': '1.4.0',
-  });
-  await page.getByRole('button', { name: 'Continue without AI' }).click();
-  await page.locator('#wl-organato-later').click();
-  for (let i = 0; i < 3; i++) {
-    assert.doesNotMatch(await page.locator('#wl-h-tour').innerText(), /AI|assistant/i);
-    await page.locator('#wl-next').click();
-  }
-  await page.locator('#wl-h-done').waitFor();
-  assert.doesNotMatch(await page.locator('#wl-summary').innerText(), /Breezer AI/);
-  await page.locator('#wl-next').click();
+test('continuing without AI finishes setup without installing or saving a name', { skip }, async () => {
+  const { page, errors } = await open('first-run.html', { ...aiStep, 'breezer.releaseNotesSeen': '1.4.0' });
+  assert.ok(await page.locator('#setup-name').isHidden());
+  await page.locator('[data-act="next"]').click();
+  await page.locator('.step[data-step="ready"]:not([hidden])').waitFor();
+  assert.ok(await page.locator('.rail li[data-step="account"]').isHidden());
+  await page.getByRole('button', { name: 'Open Breezer' }).click();
   await page.waitForFunction(() => fx.local['breezer.setup.v1']?.completed);
   assert.deepEqual(await page.evaluate(key => [fx.packages, fx.local[key], fx.local.breezerProfile], key),
     [undefined, undefined, undefined]);
@@ -83,8 +82,9 @@ test('Continue without AI finishes the regular tour without installing or saving
 });
 
 test('skip leaves no assistant, Settings installs later and restores model controls', { skip }, async () => {
-  const { page, errors } = await open('welcome');
-  await page.locator('#wl-start').click();
+  const { page, errors } = await open('first-run.html');
+  await page.getByRole('button', { name: 'Set up Breezer' }).click();
+  await page.getByRole('button', { name: 'Skip setup' }).click();
   await page.waitForFunction(() => fx.local['breezer.setup.v1']?.skipped);
   assert.equal(await page.evaluate(() => fx.packages), undefined);
   await page.goto((await suite.base()) + '/workspace.html#/settings/assistant');
@@ -95,12 +95,15 @@ test('skip leaves no assistant, Settings installs later and restores model contr
   await page.locator('#assistant-install button').click();
   await page.locator('#default-ai-model').waitFor();
   await page.waitForFunction(() => fx.calls.some(call => call[2]?.type === 'init'));
+  await page.locator('#assistant-accounts .accounts[data-state="ready"]').waitFor();
+  assert.equal(await page.evaluate(() => fx.calls.filter(call => call[2]?.type === 'init').length), 1, 'models and accounts share one check');
+  await captureScreenshot(page, { path: join(evidenceDir(), 'optional-ai-account.png') });
   assert.equal(await page.evaluate(key => fx.local[key].payload, key), component().payload);
   assert.deepEqual(errors, []);
 });
 
 test('Assistant settings can clear chats without a working component', { skip }, async () => {
-  const { page, errors } = await open('settings/assistant', {
+  const { page, errors } = await open('workspace.html#/settings/assistant', {
     [key]: { sha256: 'old' }, breezerChats: { version: 1, chats: [{ title: 'previous' }] },
   });
   await page.locator('#assistant-install button.primary').waitFor();

@@ -57,7 +57,7 @@ try {
     const dom = await client.send('Memory.getDOMCounters');
     const heap = await client.send('Runtime.getHeapUsage');
     const metrics = Object.fromEntries((await client.send('Performance.getMetrics')).metrics.map(item => [item.name, item.value]));
-    const document = await page.evaluate(() => ({ elements: window.document.querySelectorAll('*').length, folderRows: window.document.querySelectorAll('.folder-children [data-key]').length, unusedRouteElements: [...window.document.querySelectorAll('#settings, #welcome')].reduce((n, el) => n + el.querySelectorAll('*').length + 1, 0) }));
+    const document = await page.evaluate(() => ({ elements: window.document.querySelectorAll('*').length, folderRows: window.document.querySelectorAll('.folder-children [data-key]').length, unusedRouteElements: [...window.document.querySelectorAll('#settings')].reduce((n, el) => n + el.querySelectorAll('*').length + 1, 0) }));
     return { ...dom, ...document, usedHeapBytes: heap.usedSize, scriptDurationSeconds: metrics.ScriptDuration, taskDurationSeconds: metrics.TaskDuration, faviconRequests };
   };
   await page.evaluate(() => document.addEventListener('keydown', event => {

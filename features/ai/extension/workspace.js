@@ -3427,7 +3427,7 @@ function bindSidebar() {
 
 let routeReloading = false;
 
-// The sidebar never downloads or constructs the settings and welcome trees.
+// The sidebar never downloads or constructs the settings tree.
 function preferences(view) {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
@@ -3471,20 +3471,19 @@ function showRouteError() {
 
 async function boot() {
   try {
+    // Earlier versions kept setup here; a restored tab goes on to its own page.
+    if (location.hash.startsWith('#/welcome')) return location.replace('first-run.html');
     const route = parseRoute(location.hash);
-    const welcome = location.hash.startsWith('#/welcome');
-    if (!welcome && route.view !== 'settings') return await initSidebar(route);
-    const view = welcome ? 'welcome' : 'settings';
+    if (route.view !== 'settings') return await initSidebar(route);
     const [page, module] = await Promise.all([
-      preferences(view),
-      welcome ? import('./onboarding.js') : import('./settings.js'),
+      preferences('settings'),
+      import('./settings.js'),
       stylesheet('settings.css'),
     ]);
     if (routeReloading) return;
     document.body.append(page);
-    if (!welcome) document.body.classList.add('route-settings');
-    const mount = welcome ? module.mountWelcome : module.mountSettings;
-    await mount({ api, workspace, callBridge, loadAppearance, applyAppearance, BridgeUnavailable, darkQuery });
+    document.body.classList.add('route-settings');
+    await module.mountSettings({ api, workspace, callBridge, loadAppearance, applyAppearance, BridgeUnavailable, darkQuery });
   } catch {
     showRouteError();
   }

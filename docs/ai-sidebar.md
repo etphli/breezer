@@ -1,8 +1,10 @@
 # Breezer AI sidebar
 
-On macOS and Windows, choose **Install Breezer AI** during setup or later in **Settings → Assistant**. **Continue without AI** and **Skip setup** leave a new profile with regular web search, shortcuts and the Organato dashboard. You can install offline. Breezer does not fetch models, provider tools or credentials.
+On macOS and Windows, choose **Install Breezer AI** during setup or later in **Settings → Assistant**. **Continue without AI** and **Skip setup** leave a new profile with regular web search, and shortcuts. You can install offline. Breezer does not fetch models, provider tools or credentials.
 
-[Setup choice](evidence/optional-ai/optional-ai.png) · [Settings](evidence/optional-ai/optional-ai-settings.png) · [Search without AI](evidence/optional-ai/optional-ai-search.png)
+After an install, setup shows **Connect your account** and **Settings → Assistant** shows **Your account**. Both say that requests count towards your own plan's limits, then look for Codex and Claude Code. The check asks each tool for its version, account and models and sends no prompt. A missing tool gets its official install command and a sign-in command to paste into Terminal or PowerShell; a signed-out one gets the sign-in command. **Check again** repeats the check.
+
+[Setup choice](evidence/optional-ai/optional-ai.png) · [Account step](evidence/desktop-1.4.1/setup-account.jpg) · [Settings](evidence/optional-ai/optional-ai-settings.png) · [Search without AI](evidence/optional-ai/optional-ai-search.png)
 
 Once installed, press **Command K** on macOS or **Ctrl+Shift+K** on Windows to open or close the native side panel on a web page. The page chip above the composer shows the current tab. With that chip enabled, sending a message includes the page's text, visible interactive elements, and a screenshot.
 
@@ -22,7 +24,7 @@ Enter sends and Shift+Enter adds a line. The hint beside the page chip says what
 
 ## Installation and setup integration
 
-Keep the existing `assistant` step in `workspace.html#/welcome`. A future setup layout can reuse `mountInstaller` from `assistant-component.js` with a size label marked `data-package-size`, an install button and a live status element. Disable navigation during a pending install, offer cancellation until the storage write starts and wait for the success callback before showing assistant tips. Skipping needs no helper call. Read `assistantState` for visibility and use `readyAssistant` before opening a panel connection. Link to `workspace.html#/settings/assistant` for later installation or repair.
+Setup's `ai` step in `first-run.html` calls `installAssistant` from `assistant-component.js` with its own progress. Settings uses `mountInstaller` with a size label marked `data-package-size`, an install button and a live status element. Disable navigation during a pending install, offer cancellation until the storage write starts and wait for the success callback before showing assistant tips. Skipping needs no helper call. Read `assistantState` for visibility and use `readyAssistant` before opening a panel connection. Link to `workspace.html#/settings/assistant` for later installation or repair.
 
 The worker stores the verified package in one profile-local write under `breezer.assistant.component.v1`. A null record keeps the profile off even when an old preference remains. Only profiles without a record can migrate from assistant-specific history or preferences. Setup completion and release notes never qualify. Upgrades replace an installed payload from the matching application bundle. Failed verification leaves the old record intact for rollback. Chat expiry and clearing remain available during repair.
 

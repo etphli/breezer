@@ -1070,12 +1070,15 @@ def replacements():
                 '    deps += [\n',
                 '  if (enable_extensions) {\n'
                 '    sources += [\n'
+                '      "views/frame/breezer_launch.cc",\n'
+                '      "views/frame/breezer_launch.h",\n'
                 '      "views/frame/breezer_workspace_view.cc",\n'
                 '      "views/frame/breezer_workspace_view.h",\n'
                 '    ]\n'
                 '    public_deps +=\n'
                 '        [ "//chrome/browser/ui/views/extensions:extension_view_views" ]\n'
                 '    deps += [\n'
+                '      "//chrome/browser/first_run",\n'
                 '      "//chrome/browser/ui/color:color_headers",\n'
                 '      "//ui/color",\n'
                 '      "//ui/gfx:color_utils",\n',

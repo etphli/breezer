@@ -5,6 +5,7 @@ import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NativeDecoder, encodeMessage, MAX_OUTPUT_BYTES } from '../../features/ai/host/protocol.mjs';
+import { turnOnOrganato } from './organato-test-directory.mjs';
 
 const ORIGIN = 'chrome-extension://namgcidocfgliiedlkdafcmifpdfiakj/';
 // A large account: 2,000 items whose combined list exceeds one native message.
@@ -23,7 +24,7 @@ export class Organato extends Actual {
 `;
 
 async function host(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'organato-size-'));
+  const directory = turnOnOrganato(await mkdtemp(join(tmpdir(), 'organato-size-')));
   for (const [from, to] of [['main.mjs', 'main.mjs'], ['protocol.mjs', 'protocol.mjs'], ['attachments.mjs', 'attachments.mjs'], ['unslop.mjs', 'unslop.mjs'], ['utility-tools.mjs', 'utility-tools.mjs'], ['updater.mjs', 'updater.mjs'], ['organato.mjs', 'actual-organato.mjs'], ['integration-lock.mjs', 'integration-lock.mjs'], ['organato-windows.mjs', 'organato-windows.mjs']]) {
     await copyFile(new URL(`../../features/ai/host/${from}`, import.meta.url), join(directory, to));
   }

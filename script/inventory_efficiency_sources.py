@@ -22,7 +22,7 @@ def owner(path):
     name = Path(path).name
     if 'sync' in name:
         return 'native-and-sync'
-    if name.startswith(('workspace', 'settings', 'onboarding', 'newtab', 'setup-state')):
+    if name.startswith(('workspace', 'settings', 'onboarding', 'newtab', 'setup-state', 'setup-window', 'first-run', 'launch')):
         return 'workspace'
     if name.startswith(('translation', 'research', 'page-context', 'browser-tools')):
         return 'page-content'

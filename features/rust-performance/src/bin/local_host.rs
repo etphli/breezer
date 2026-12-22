@@ -226,7 +226,7 @@ fn view_reply(
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(_) => return None,
     };
-    let mut result = json!({"enabled": true, "dashboardEnabled": true, "allowAI": true});
+    let mut result = json!({"enabled": false, "dashboardEnabled": true, "allowAI": false});
     if let Some(config) = config {
         for (key, value) in config.as_object()? {
             if !TOGGLES.contains(&key.as_str()) || !value.is_boolean() {
@@ -359,7 +359,7 @@ mod tests {
         assert_eq!(value["cacheCapability"], 1);
         assert_eq!(
             value["fingerprint"],
-            "0bb446125144713acc3f2757a4fb2617aa520e701dbb29ccda6d5707d6ec0f2b"
+            "0cd2f610b29a76b17d8dcd1c846104d57d115ccc4f6c6a635bd2bbb43e8007b7"
         );
         assert!(value.get("key").is_none());
     }

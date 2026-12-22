@@ -125,7 +125,9 @@ import { readDashboardPreference } from './dashboard-preference.js';
 export { NATIVE_HOST };
 // Extension-local copy of the helper's Organato switches. The helper's file stays
 // the source of truth; this copy lets new tabs honour "off" without starting it
-// and lets open new tabs follow a change made in Settings or setup.
+// and lets open new tabs follow a change made in Settings. That file is shared by
+// every profile, so this copy also decides whether Organato shows in this one:
+// it stays off until someone turns it on or connects a key here.
 export const ORGANATO_SWITCHES_KEY = 'organato.switches.v1';
 
 export async function loadOrganatoSwitches(api) {
@@ -448,7 +450,12 @@ export function installBackground(api) {
           const release = message.type === 'configure' ? dashboardCache.hold() : null;
           // Storage calls run in order, so a New Tab opened after this cannot read the old panel.
           if (message.type === 'configure') { newTabViewGeneration++; void forgetNewTabView(api); }
-          try { value = remember(await ask(message.type === 'view' ? 'organato-view' : 'organato-configure', { settings: message.settings }, stage => { if (!closed) port.postMessage({ type: 'progress', id: message.id, stage }); })); } finally { release?.(); }
+          const turnedOn = message.type === 'configure' && (message.settings?.enabled === true || message.settings?.key !== undefined);
+          try {
+            value = await ask(message.type === 'view' ? 'organato-view' : 'organato-configure', { settings: message.settings }, stage => { if (!closed) port.postMessage({ type: 'progress', id: message.id, stage }); });
+            if (value?.enabled && !turnedOn && !(await loadOrganatoSwitches(api))?.enabled) value = { ...value, enabled: false };
+            remember(value);
+          } finally { release?.(); }
         } else {
           if (!['view', 'refresh'].includes(message.type)) throw new Error('Unknown new-tab action.');
           // The New Tab page gives up after one 65 s deadline, so every Organato
@@ -464,12 +471,11 @@ export function installBackground(api) {
             })]).finally(() => clearTimeout(timer));
           };
           // Saved master-off always skips the helper; dashboard-off does so except on refresh.
-          // Settings and setup own the saved copy; a new tab only fills it in once
-          // (profiles from before it existed), so a slow read never overwrites a newer choice.
+          // Settings owns the saved copy. A profile without one has Organato off.
           const sites = Promise.resolve().then(() => api.topSites.get()).then(raw => raw.slice(0, 32).filter(site => /^https?:\/\//.test(site.url)));
           // Observe an early failure while retaining the existing config-first error order.
           void sites.catch(() => {});
-          const saved = HAS_NATIVE_HELPER ? await loadOrganatoSwitches(api)
+          const saved = HAS_NATIVE_HELPER ? await loadOrganatoSwitches(api) ?? { enabled: false, dashboardEnabled: true }
             : { enabled: false, dashboardEnabled: await readDashboardPreference(api) };
           if (message.earlySites === true && saved?.dashboardEnabled !== false) {
             void sites.then(topSites => {
@@ -497,7 +503,8 @@ export function installBackground(api) {
             if (!closed) port.postMessage({ type: 'view', id: message.id, topSites, organato: { error: error.message } });
             return;
           }
-          if (!saved) remember(config);
+          // Turned off elsewhere, or never turned on: later tabs skip the helper.
+          if (saved.enabled && config.enabled === false && generation === newTabViewGeneration) remember(config);
           let savedResult = null;
           let valid = () => true;
           const active = () => !closed && revision === requestRevision && valid();
@@ -582,7 +589,7 @@ export function installBackground(api) {
   const warmNewTabView = () => warming ||= (async () => {
     if (!HAS_NATIVE_HELPER || !api.storage?.session || await readNewTabView(api)) return;
     const saved = await loadOrganatoSwitches(api);
-    if (saved?.enabled === false || saved?.dashboardEnabled === false) return;
+    if (!saved?.enabled || !saved.dashboardEnabled) return;
     await new Promise(resolve => {
       const messages = event(), disconnects = event();
       const port = { name: 'breezer-newtab', sender: { id: api.runtime.id, url: api.runtime.getURL('newtab.html') },

@@ -5,7 +5,7 @@ import { RELEASE_PAGE_VERSION } from '../../features/ai/extension/release-info.j
 import { SETUP_KEY } from '../../features/ai/extension/setup-state.js';
 import { STORE_KEY, WorkspaceStore, defaultStore } from '../../features/ai/extension/workspace-store.js';
 
-const NOTES = 'chrome-extension://test/whats-new.html', SETUP = 'chrome-extension://test/workspace.html#/welcome';
+const NOTES = 'chrome-extension://test/whats-new.html', SETUP = 'chrome-extension://test/first-run.html';
 const event = () => { const listeners = []; return { addListener: fn => listeners.push(fn), fire: (...args) => Promise.all(listeners.map(fn => fn(...args))) }; };
 function fixture(data = {}, getAll = async () => [{ id: 7, type: 'normal', incognito: false }]) {
   const opened = [];

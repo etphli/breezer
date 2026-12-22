@@ -252,7 +252,7 @@ const sidebarPrefix = 'chrome-extension://namgcidocfgliiedlkdafcmifpdfiakj/works
 const breezerExtensionId = 'namgcidocfgliiedlkdafcmifpdfiakj';
 const breezerExtensionUrl = `chrome-extension://${breezerExtensionId}/`;
 export async function initializeBreezerProfile(cdp, targets, state) {
-  const welcomeUrl = `${breezerExtensionUrl}workspace.html#/welcome`;
+  const welcomeUrl = `${breezerExtensionUrl}first-run.html`;
   const notesUrl = `${breezerExtensionUrl}whats-new.html`;
   const welcome = targets.find(target => target.type === 'page' && target.url === welcomeUrl);
   const reader = welcome
@@ -278,10 +278,10 @@ export async function initializeBreezerProfile(cdp, targets, state) {
     try {
       clicked = await cdp.evaluate(welcomeSession, `(() => {
         if (location.href !== ${JSON.stringify(welcomeUrl)} || chrome.runtime.id !== ${JSON.stringify(breezerExtensionId)}) return false;
-        // 1.3.7 opens on a one-click "Start browsing" step; earlier releases show Skip setup.
-        const button = ['wl-skip', 'wl-start'].map(id => document.getElementById(id))
-          .find(candidate => candidate && !candidate.disabled && candidate.getClientRects().length);
-        if (!button) return false;
+        // The launch comes first. Its button opens setup, which has Skip setup on every step.
+        const button = document.querySelector('[data-act="skip"]');
+        if (!button) document.querySelector('.intro-go')?.click();
+        if (!button || button.disabled) return false;
         button.click();
         return true;
       })()`);

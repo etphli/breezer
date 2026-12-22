@@ -88,6 +88,8 @@ export function validateItem(input, update = false) {
   if (update && (!/^[a-zA-Z0-9_-]{1,100}$/.test(input.id) || !Number.isInteger(input.version) || input.version < 1)) throw new Error('Read the current item and version before updating it.');
   return input;
 }
+const DEFAULTS = Object.freeze({ enabled: false, dashboardEnabled: true, allowAI: false });
+
 export class Organato {
   constructor({ fetcher = fetch, configDirectory = CONFIG, secrets = WINDOWS ? windowsSecrets(configDirectory) : keychain } = {}) { this.fetcher = fetcher; this.secrets = secrets; this.directory = configDirectory; this.listSequence = 0; this.savedSequence = 0; this.cacheGeneration = 0; this.cacheHolds = 0; this.cacheQueue = Promise.resolve(); }
   cacheOperation(fn) {
@@ -159,7 +161,8 @@ export class Organato {
       } finally { await rm(temporary, { force: true }); }
     }).catch(() => {});
   }
-  async config() { try { return { enabled: true, dashboardEnabled: true, allowAI: true, ...JSON.parse(await readFile(join(this.directory, 'organato.json'), 'utf8')) }; } catch { return { enabled: true, dashboardEnabled: true, allowAI: true }; } }
+  // Organato is off until someone turns it on or connects a key.
+  async config() { try { return { ...DEFAULTS, ...JSON.parse(await readFile(join(this.directory, 'organato.json'), 'utf8')) }; } catch { return { ...DEFAULTS }; } }
   async view() { return { ...await this.config(), connected: !!await this.secrets.get() }; }
   async dashboardContext() {
     const config = await this.config(), key = await this.secrets.get();
@@ -226,6 +229,11 @@ export class Organato {
       connected = false;
     }
     const config = await this.config();
+    if (connected) {
+      config.enabled = true;
+      // A saved choice about Breezer AI stands; a first connection turns it on.
+      if (!await stat(join(this.directory, 'organato.json')).catch(() => null)) config.allowAI = true;
+    }
     for (const name of ['enabled', 'dashboardEnabled', 'allowAI']) if (input[name] !== undefined) { if (typeof input[name] !== 'boolean') throw new Error('Invalid Organato setting.'); config[name] = input[name]; }
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     const temporary = join(this.directory, `organato-${randomUUID()}.tmp`);

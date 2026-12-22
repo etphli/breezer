@@ -4,12 +4,12 @@ import { installReleaseNotes, RELEASE_SEEN_KEY } from '../../features/ai/extensi
 import { RELEASE_PAGE_VERSION } from '../../features/ai/extension/release-info.js';
 import { SETUP_KEY } from '../../features/ai/extension/setup-state.js';
 const event=()=>({listeners:[],addListener(fn){this.listeners.push(fn);},fire(){return Promise.all(this.listeners.map(fn=>fn()));}});
-const NOTES='chrome-extension://test/whats-new.html', SETUP='chrome-extension://test/workspace.html#/welcome';
+const NOTES='chrome-extension://test/whats-new.html', SETUP='chrome-extension://test/first-run.html';
 function fixture(saved={}) {
- const data=structuredClone(saved),opened=[];let windows=[{id:1,type:'normal',incognito:false}],existing=[],fail=false;
+ const data=structuredClone(saved),opened=[],updated=[];let windowTabs=[],windows=[{id:1,type:'normal',incognito:false}],existing=[],fail=false;
  const get=async keys=>Object.fromEntries([keys].flat().filter(key=>key in data).map(key=>[key,data[key]]));
- const api={runtime:{getURL:path=>`chrome-extension://test/${path}`,onStartup:event(),onInstalled:event()},extension:{inIncognitoContext:false},windows:{getAll:async()=>windows,onCreated:event()},tabs:{query:async()=>existing,create:async value=>{if(fail) throw Error('closed window');opened.push(value);}},storage:{local:{get,set:async value=>Object.assign(data,value)}}};
- return {api,data,opened,setWindows:value=>windows=value,setExisting:value=>existing=value,setFail:value=>fail=value};
+ const api={runtime:{getURL:path=>`chrome-extension://test/${path}`,onStartup:event(),onInstalled:event()},extension:{inIncognitoContext:false},windows:{getAll:async()=>windows,onCreated:event()},tabs:{query:async filter=>filter.windowId?windowTabs:existing,update:async(id,value)=>{updated.push({id,...value});},create:async value=>{if(fail) throw Error('closed window');opened.push(value);}},storage:{local:{get,set:async value=>Object.assign(data,value)}}};
+ return {api,data,opened,updated,setWindowTabs:value=>windowTabs=value,setWindows:value=>windows=value,setExisting:value=>existing=value,setFail:value=>fail=value};
 }
 const returning={[RELEASE_SEEN_KEY]:'1.0.0'};
 
@@ -20,6 +20,17 @@ test('a brand-new profile opens the setup guide, not the release notes, and only
  assert.equal(f.data[RELEASE_SEEN_KEY],RELEASE_PAGE_VERSION);
  assert.deepEqual(f.data[SETUP_KEY],{step:'welcome',completed:false});
  await installReleaseNotes(f.api).check();assert.equal(f.opened.length,1);
+});
+test('setup takes over a lone blank tab and leaves any other tab alone',async()=>{
+ const blank={id:9,url:'chrome://newtab/'};
+ const f=fixture();f.setWindowTabs([blank]);await installReleaseNotes(f.api).check();
+ assert.deepEqual(f.updated,[{id:9,url:SETUP}]);assert.equal(f.opened.length,0);
+ for (const tabs of [[{id:9,url:'https://example.com/'}],[blank,{id:10,url:'https://example.com/'}],[{...blank,pendingUrl:'https://example.com/'}]]) {
+  const other=fixture();other.setWindowTabs(tabs);await installReleaseNotes(other.api).check();
+  assert.deepEqual(other.opened.map(tab=>tab.url),[SETUP]);assert.equal(other.updated.length,0);
+ }
+ const old=fixture(returning);old.setWindowTabs([blank]);await installReleaseNotes(old.api).check();
+ assert.deepEqual(old.opened.map(tab=>tab.url),[NOTES],'release notes never replace a tab');
 });
 test('profiles used before setup existed get release notes instead of setup',async()=>{
  for (const saved of [returning,{'settings.onboarding.v1':{dismissed:true}},{breezerProfile:{name:'Sam',context:''}}]) {
@@ -44,7 +55,7 @@ test('failed tab creation remains retryable and an existing page is reused',asyn
  f.setFail(false);f.setExisting([{id:4,incognito:false,url:NOTES}]);await service.check();assert.equal(f.opened.length,0);assert.equal(f.data[RELEASE_SEEN_KEY],RELEASE_PAGE_VERSION);
  const fresh=fixture();fresh.setFail(true);const setup=installReleaseNotes(fresh.api);await setup.check();assert.equal(fresh.data[SETUP_KEY],undefined);
  fresh.setFail(false);fresh.setExisting([{id:5,incognito:false,url:'chrome-extension://test/workspace.html#/settings'}]);await setup.check();
- assert.deepEqual(fresh.opened.map(tab=>tab.url),[SETUP],'a Settings tab is not the setup guide');
+ assert.deepEqual(fresh.opened.map(tab=>tab.url),[SETUP],'a Settings tab is not setup');
 });
 test('a patch appends to the current minor page without reopening it', async () => {
   const f=fixture({[RELEASE_SEEN_KEY]:RELEASE_PAGE_VERSION});const service=installReleaseNotes(f.api);await service.check();

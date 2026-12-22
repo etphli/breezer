@@ -17,7 +17,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 
 ROOT = Path(__file__).resolve().parents[2]
-WELCOME = "chrome-extension://namgcidocfgliiedlkdafcmifpdfiakj/workspace.html#/welcome"
+WELCOME = "chrome-extension://namgcidocfgliiedlkdafcmifpdfiakj/first-run.html"
 BROWSER_IMPORT = "chrome://settings/importData"
 PASSWORD_SETTINGS = "chrome://password-manager/settings"
 BOOKMARK_URL = "https://breezer-import-smoke.example.test/"
@@ -160,15 +160,16 @@ def run(binary, driver, temporary, firefox_fixture):
 
         command("POST", "/url", {"url": WELCOME})
         welcome = command("GET", "/window")
-        for step in ("welcome", "you", "layout", "theme"):
+        click(".intro-go")
+        for step in ("look", "tabs", "privacy"):
             wait_for(step, lambda: script(
                 "return document.querySelector('section[data-step=' + arguments[0] + ']:not([hidden])')?.checkVisibility()",
                 step,
             ))
-            click("#wl-next")
-        wait_for("Windows import instructions", lambda: script(
-            "return document.querySelector('#wl-import-firefox')?.checkVisibility()"))
-        click("#wl-import-browser")
+            click("[data-act=next]")
+        wait_for("the import step", lambda: script(
+            "return document.querySelector('.step[data-step=import]')?.checkVisibility()"))
+        click("[data-to=browserImport]")
         switch_to(BROWSER_IMPORT)
         wait_for("Bookmarks HTML File in the import dialog", lambda: script(FIND_ELEMENT + """
             const select = find(document, 'settings-import-data-dialog')?.shadowRoot?.querySelector('#browserSelect');
@@ -191,7 +192,7 @@ def run(binary, driver, temporary, firefox_fixture):
         print("PASS: setup opened browser import and native bookmarks imported the synthetic HTML.", flush=True)
 
         switch(welcome)
-        click("#wl-import-passwords")
+        click("[data-to=import]")
         switch_to(PASSWORD_SETTINGS, PASSWORD_SETTINGS + "?import=true")
         choose_file(csv)
         click("cr-button#viewPasswordsButton")
@@ -200,7 +201,7 @@ def run(binary, driver, temporary, firefox_fixture):
 
         def open_firefox_import():
             switch(welcome)
-            click("#wl-import-browser")
+            click("[data-to=browserImport]")
             switch_to(BROWSER_IMPORT)
             wait_for("the isolated Firefox fixture", lambda: script(FIND_ELEMENT + """
                 const select = find(document, 'settings-import-data-dialog')?.shadowRoot?.querySelector('#browserSelect');

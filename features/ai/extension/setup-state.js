@@ -1,10 +1,11 @@
-// First-run setup progress, shared by the background page and workspace.html#/welcome.
+// First-run setup progress, shared by the background page and first-run.html.
 // It records only which step was reached and whether setup finished; the choices
 // themselves live in their usual places (native appearance, breezerProfile, Keychain).
 export const SETUP_KEY = 'breezer.setup.v1';
-export const SETUP_PATH = 'workspace.html#/welcome';
-export const STEPS = Object.freeze(['welcome', 'you', 'layout', 'theme', 'browsing', 'import', 'assistant', 'organato', 'tour', 'done']);
+export const SETUP_PATH = 'first-run.html';
+export const STEPS = Object.freeze(['welcome', 'look', 'tabs', 'privacy', 'import', 'ai', 'account', 'ready']);
 
+// A step saved by an earlier version's guide starts the new one from the top.
 export function normalizeSetup(raw) {
   const value = raw && typeof raw === 'object' ? raw : {};
   return {

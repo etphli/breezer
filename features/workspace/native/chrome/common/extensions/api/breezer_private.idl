@@ -261,7 +261,20 @@ namespace breezerPrivate {
   };
   callback TabContainerCallback = void(TabContainer tab);
 
+  // Milliseconds since the Unix epoch. Zero plays the opening inside the page.
+  dictionary LaunchStart {
+    double epoch;
+  };
+  callback LaunchCallback = void(LaunchStart start);
+
   interface Functions {
+    // For the active first-run page: plays the opening over the desktop during
+    // the first launch on macOS.
+    static void beginLaunch(LaunchCallback callback);
+    // From the opening's own window. "handoff" shows the browser window it has
+    // grown into, "done" closes it.
+    static void finishLaunch(DOMString stage, optional VoidCallback callback);
+
     static void getTabContainer(TabContainerCallback callback);
     static void openTabContainer(DOMString containerId, DOMString action, long tabId,
                                  DOMString documentId, DOMString expectedUrl,

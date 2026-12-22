@@ -8,6 +8,7 @@ import { installBackground } from '../../features/ai/extension/background.js';
 import { requestView, normalizeView, organatoState } from '../../features/ai/extension/newtab.js';
 import { fakeChrome, event } from './browser-api-fixture.mjs';
 import { createDashboardCache } from './dashboard-cache-fixture.mjs';
+import { turnOnOrganato } from './organato-test-directory.mjs';
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a; reject=b; }); return {promise,resolve,reject}; };
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const item = title => ({id:'one',displayName:title,kind:'todo',version:1});
@@ -15,7 +16,7 @@ const fingerprint = 'a'.repeat(64);
 const value = title => ({items:[{id:'one',title,kind:'todo'}],truncated:false,fingerprint,syncedAt:'2026-11-10T00:00:00Z'});
 const offline = () => { throw new TypeError('fetch failed', {cause:{code:'ECONNRESET'}}); };
 async function fixture(t, items = [item('saved')]) {
-  const directory = await mkdtemp(join(tmpdir(),'breezer-combined-'));
+  const directory = turnOnOrganato(await mkdtemp(join(tmpdir(),'breezer-combined-')));
   t.after(() => rm(directory,{recursive:true,force:true}));
   let key='org_'+'x'.repeat(43);
   const secrets={get:async()=>key,set:async v=>{key=v},remove:async()=>{key=null}};

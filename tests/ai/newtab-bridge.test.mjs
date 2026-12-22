@@ -146,7 +146,7 @@ test('helper "off" is never listed and carries no items, even for a connected ac
   const result = await requestView(fake.api, { timeoutMs: 1000 });
   assert.deepEqual(fake.native.sent.map(message => message.type), ['organato-view']);
   assert.deepEqual(result.organato, { enabled: false });
-  // First read of an older profile fills in the saved copy from the helper.
+  // Turned off elsewhere: the saved copy follows, so later tabs skip the helper.
   assert.deepEqual((await fake.api.storage.local.get(ORGANATO_SWITCHES_KEY))[ORGANATO_SWITCHES_KEY], { enabled: false, dashboardEnabled: true });
 });
 
@@ -164,16 +164,37 @@ test('saved dashboard-off avoids connectNative and returns the redirect switch w
   }
 });
 
-for (const saved of [undefined, { enabled: true, dashboardEnabled: true }, { enabled: true }, { enabled: 'false', dashboardEnabled: false }]) {
-  test(`enabled or unknown saved switches ask the helper: ${JSON.stringify(saved)}`, async () => {
-    const { fake, helperStarts } = bridge(message => ({ ok: true, value: message.type === 'organato-view' ? ON : ITEMS }));
-    if (saved) await fake.api.storage.local.set({ [ORGANATO_SWITCHES_KEY]: saved });
+for (const saved of [undefined, { enabled: true }, { enabled: 'false', dashboardEnabled: false }]) {
+  test(`Organato stays off without a valid saved switch: ${JSON.stringify(saved)}`, async () => {
+    const { fake, helperStarts } = bridge(() => ({ ok: true, value: ON }));
+    await fake.api.storage.local.set({ [ORGANATO_SWITCHES_KEY]: saved });
     const result = await requestView(fake.api, { timeoutMs: 1000 });
-    assert.equal(helperStarts(), 1);
-    assert.deepEqual(fake.native.sent.map(message => message.type), ['organato-view', 'organato-list']);
-    assert.equal(result.organato.exams[0].id, 'x');
+    assert.equal(helperStarts(), 0);
+    assert.deepEqual(result.organato, { enabled: false });
+    assert.equal(result.topSites[0].title, 'Canvas');
   });
 }
+
+test('a new profile shows Organato only once it is turned on or connected there', async () => {
+  // Another profile on this computer already uses it, so the shared helper says on.
+  const { fake, open } = bridge(message => ({ ok: true, value: message.type === 'organato-list' ? ITEMS : ON }));
+  await fake.api.storage.local.set({ [ORGANATO_SWITCHES_KEY]: undefined });
+  const settings = open('breezer-organato-settings', 'workspace.html');
+  const ask = message => new Promise(resolve => {
+    settings.onMessage.addListener(reply => { if (reply.id === message.id) resolve(reply.value); });
+    settings.postMessage(message);
+  });
+  const shown = async () => (await fake.api.storage.local.get(ORGANATO_SWITCHES_KEY))[ORGANATO_SWITCHES_KEY]?.enabled;
+  assert.equal((await ask({ id: 'look', type: 'view' })).enabled, false);
+  assert.equal((await ask({ id: 'other', type: 'configure', settings: { allowAI: true } })).enabled, false);
+  assert.equal(await shown(), false);
+  for (const settings of [{ enabled: true }, { key: 'org_fixture' }]) {
+    await fake.api.storage.local.set({ [ORGANATO_SWITCHES_KEY]: undefined });
+    assert.equal((await ask({ id: JSON.stringify(settings), type: 'configure', settings })).enabled, true);
+    assert.equal(await shown(), true);
+    assert.equal((await requestView(fake.api, { timeoutMs: 1000 })).organato.exams[0].id, 'x');
+  }
+});
 
 for (const type of ['view', 'refresh']) test(`dashboard-off manual refresh asks authoritative helper: ${type}`, async () => {
   const { fake, helperStarts, open } = bridge(message => ({ ok: true, value: message.type === 'organato-view' ? ON : ITEMS }));

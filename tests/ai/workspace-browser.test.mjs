@@ -89,19 +89,16 @@ test('compact folder disclosure stays inside the rail at every sidebar font size
   }
 });
 
-test('sidebar releases unused route markup and reloads Settings and welcome intact', { skip }, async () => {
+test('sidebar releases unused route markup and reloads Settings intact', { skip }, async () => {
   const { page, errors } = await openSidebar({ viewport: { width: 1000, height: 900 } });
   await page.locator('#today [data-key="t:3"]').waitFor();
-  assert.equal(await page.locator('#settings, #welcome').count(), 0);
+  assert.equal(await page.locator('#settings').count(), 0);
   await page.evaluate(() => { location.hash = '#/settings/appearance'; });
   await page.getByRole('radio', { name: /^Charcoal/ }).waitFor();
   assert.equal(await page.locator('#settings').isVisible(), true);
-  await page.evaluate(() => { location.hash = '#/welcome'; });
-  await page.locator('#welcome[data-ready="true"]').waitFor();
-  assert.equal(await page.locator('#wl-next').isEnabled(), true);
   await page.evaluate(() => { location.hash = '#/sidebar?w=7'; });
   await page.locator('#today [data-key="t:3"]').waitFor();
-  assert.equal(await page.locator('#settings, #welcome').count(), 0);
+  assert.equal(await page.locator('#settings').count(), 0);
   assert.deepEqual(errors, []);
 });
 
