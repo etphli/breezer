@@ -191,6 +191,12 @@ views::View* BreezerWorkspaceView::GetFocusableView() const {
   return extension_view_;
 }
 
+bool BreezerWorkspaceView::IsEditingText() const {
+  auto* frame = GetSidebarFrame();
+  return frame && content::WebContents::FromRenderFrameHost(frame)
+                      ->IsFocusedElementEditable();
+}
+
 bool BreezerWorkspaceView::FocusAddress() {
   auto* frame = GetSidebarFrame();
   if (!frame || !IsDrawn()) {

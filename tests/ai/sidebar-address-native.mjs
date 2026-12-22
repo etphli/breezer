@@ -20,7 +20,15 @@ try {
     args: ['--no-first-run', '--no-default-browser-check', '--disable-background-networking',
       '--disable-sync', '--use-mock-keychain', '--host-resolver-rules=MAP * ~NOTFOUND', '--window-size=1080,750'],
   });
+  // First-run setup has the whole window until it is finished.
+  const setup = context.pages().find(page => page.url().endsWith('/first-run.html'))
+    ?? await context.waitForEvent('page', { predicate: page => page.url().endsWith('/first-run.html'), timeout: 15000 });
+  await setup.evaluate(async () => {
+    const { saveSetup } = await import('./setup-state.js');
+    await saveSetup(chrome.storage.local, { step: 'ready', completed: true, skipped: true });
+  });
   const settings = await context.newPage();
+  await setup.close();
   settings.setDefaultTimeout(15000);
   await settings.goto(`${origin}/workspace.html#/settings/layout`);
   await settings.evaluate(() => chrome.breezerPrivate.setAppearance({
@@ -40,7 +48,8 @@ try {
   const withTopBar = await height();
   await setSidebarAddress(true);
   // The page reaches the window's top edge, whatever the saved top bar pin says.
-  await settings.waitForFunction(value => innerHeight > value + 15, withTopBar);
+  // Elsewhere a strip for the window controls takes about the same height.
+  if (process.platform === 'darwin') await settings.waitForFunction(value => innerHeight > value + 15, withTopBar);
   await settings.waitForTimeout(800);
   const full = await height();
   const stays = async reason => {

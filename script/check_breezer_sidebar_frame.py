@@ -239,7 +239,7 @@ def controls_strip(layout, floating, leading, trailing, right, mac, active=True)
             "delegate().IsVerticalTabStripRightAligned() ? !trailing.IsEmpty() : !leading.IsEmpty()",
             "The strip must follow the side the window controls are on")
     mac_body, other_body = body.split("#if BUILDFLAG(IS_MAC)\n", 1)[1].split("#endif", 1)[0].split("#else\n")
-    require(" ".join(mac_body.split()) == "const bool needs_strip = !controls_beside_sidebar;",
+    require(" ".join(mac_body.split()) == "const bool needs_strip = breezer_sidebar_address && !controls_beside_sidebar;",
             "macOS draws its controls over a sidebar on their side, floating or not")
     require("needs_strip = true;" in other_body and
             "breezer_sidebar_below_strip = controls_beside_sidebar;" in other_body,
@@ -270,8 +270,12 @@ def check_controls_strip(layout, tree):
             hit.index("point_in_browser_view_coords.y() < breezer_controls_strip_height_") <
             hit.index("if (bounds_from_toolbar_top.Contains(point)) {"),
             "The strip must drag the window without taking the sidebar's buttons")
+    require("  if ((breezer_sidebar_address ||\n"
+            "       (breezer_view && breezer_view->IsBreezerSetup())) &&\n" in layout,
+            "Setup must leave room for window controls that are not on macOS")
     windows = (tree / sidebar_frame.WINDOWS_FRAME).read_text()
-    require("GetBrowserView()->UsesBreezerSidebarAddress() ||\n" in
+    require("GetBrowserView()->UsesBreezerSidebarAddress() ||\n"
+            "      GetBrowserView()->IsBreezerSetup() ||\n" in
             windows.split("void BrowserFrameViewWin::SetCaptionButtonsOpacity(", 1)[1].split("\n}", 1)[0],
             "Windows window controls must work without a top bar")
 
@@ -452,7 +456,8 @@ def check_top_chrome(tree):
             browser_view.split("void BrowserView::OnDidChangeFocus(", 1)[1].split("\n}", 1)[0],
             "A sidebar opened for its address must close when focus leaves it")
     reveal_side = browser_view.split("void BrowserView::UpdateZenModeReveal(bool", 1)[1].split("\n}", 1)[0]
-    require("reveal_side |= workspace && workspace->GetFocusableView()->HasFocus()" in reveal_side,
+    require("reveal_side |= workspace && workspace->GetFocusableView()->HasFocus() &&\n"
+            "                   (breezer_address_lock_ || workspace->IsEditingText());" in reveal_side,
             "Idle timers must keep the focused drawer available")
     block = reveal_side.index("if (UsesBreezerSidebarAddress()) {\n    reveal_top = false;")
     require(block > reveal_side.rindex("reveal_top = true;") and

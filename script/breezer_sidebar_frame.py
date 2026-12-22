@@ -243,7 +243,10 @@ void BrowserView::RevealTopChromeForExtensionsMenu() {
             """#if BUILDFLAG(ENABLE_EXTENSIONS)
   if (UsesBreezerSidebarAddress()) {
     auto* workspace = BreezerWorkspaceView::FromBrowser(browser_);
-    reveal_side |= workspace && workspace->GetFocusableView()->HasFocus();
+    // Typing keeps it open. A clicked button leaves focus here too, and then
+    // the sidebar should close when the pointer leaves.
+    reveal_side |= workspace && workspace->GetFocusableView()->HasFocus() &&
+                   (breezer_address_lock_ || workspace->IsEditingText());
   }
 #endif
 
@@ -776,7 +779,9 @@ def _layout_replacements():
             "  // with it. Elsewhere it would cover them, so it starts below them.\n"
             "  int breezer_controls_strip = 0;\n"
             "  bool breezer_sidebar_below_strip = false;\n"
-            "  if (breezer_sidebar_address &&\n"
+            "  // First-run setup fills the window, so it needs the strip as well.\n"
+            "  if ((breezer_sidebar_address ||\n"
+            "       (breezer_view && breezer_view->IsBreezerSetup())) &&\n"
             "      !is_fullscreen(layout_data_->window_state)) {\n"
             "    const auto leading = params.leading_exclusion.ContentWithPadding();\n"
             "    const auto trailing = params.trailing_exclusion.ContentWithPadding();\n"
@@ -784,7 +789,8 @@ def _layout_replacements():
             "        delegate().IsVerticalTabStripRightAligned() ? !trailing.IsEmpty()\n"
             "                                                    : !leading.IsEmpty();\n"
             "#if BUILDFLAG(IS_MAC)\n"
-            "    const bool needs_strip = !controls_beside_sidebar;\n"
+            "    const bool needs_strip =\n"
+            "        breezer_sidebar_address && !controls_beside_sidebar;\n"
             "#else\n"
             "    const bool needs_strip = true;\n"
             "    breezer_sidebar_below_strip = controls_beside_sidebar;\n"
@@ -1285,6 +1291,7 @@ def replacements():
             "      GetBrowserView()->GetTopChromeRevealRatio() > 0.0f);\n",
             "      !GetBrowserView()->IsZenModeEnabledForLayout() ||\n"
             "      GetBrowserView()->UsesBreezerSidebarAddress() ||\n"
+            "      GetBrowserView()->IsBreezerSetup() ||\n"
             "      GetBrowserView()->GetTopChromeRevealRatio() > 0.0f);\n",
         )],
         **_extension_host_replacements(),

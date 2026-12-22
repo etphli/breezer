@@ -77,6 +77,8 @@ class BreezerWorkspaceView final
   views::View* GetFocusableView() const;
   // Focuses the sidebar's address field. False when there is none to focus.
   bool FocusAddress();
+  // Whether a text field in the sidebar has focus.
+  bool IsEditingText() const;
 
   // Sets the title bar band drawn over the top of the document: `height` from
   // the top edge, with the window controls covering `controls_width` at the
