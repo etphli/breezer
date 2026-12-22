@@ -267,7 +267,8 @@
   .bz .bz-top .bz-shield { width: auto; margin: 0; }
   .bz-where { flex: 1; min-width: 0; height: 32px; padding: 0 10px; overflow: hidden; border-radius: 9px; background: var(--tint-2); font-size: 13px; line-height: 32px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
   .bz-side { position: absolute; z-index: 5; inset: 0 auto 0 0; width: min(276px, 84%); padding: 12px 10px 8px; background: var(--bz-air); box-shadow: 20px 0 50px -10px #0007; visibility: hidden; translate: -105%; transition: translate .3s var(--ease-out), visibility .3s; }
-  .bz[data-drawer] .bz-side { visibility: visible; translate: 0; }
+  /* Visible at once: a side that is still hidden cannot take focus. */
+  .bz[data-drawer] .bz-side { visibility: visible; translate: 0; transition: translate .3s var(--ease-out); }
   .bz .bz-side .bz-row { height: 38px; }
   .bz .bz-side .bz-close { top: 7px; }
   .bz-tools { display: none; }
