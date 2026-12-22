@@ -306,7 +306,7 @@ function mountSetup(container, { api, wind, steps, choices, set, flush, assistan
     $('[data-look-text]').textContent = THEME_LOOKS[now.look].description;
     for (const art of $$('[data-look-art]')) art.dataset.lookThumb = now.look;
     $('[data-address-row]').hidden = now.tabs === 'top';
-    $('[data-address-note]').textContent = now.address === 'sidebar' ? 'Hover at the top edge to show the toolbar.' : 'Above the page, like most browsers.';
+    $('[data-address-note]').textContent = now.address === 'sidebar' ? 'With the toolbar’s buttons, so there is no bar above the page.' : 'Above the page, like most browsers.';
     $('[data-act="float"]').setAttribute('aria-checked', String(now.floatingBar));
     $('[data-act="services"]').setAttribute('aria-checked', String(choices.services));
     $('[data-act="usage"]').setAttribute('aria-checked', String(choices.usage));

@@ -1,3 +1,4 @@
+import { COMPONENT_KEY } from './assistant-component.js';
 import { cleanLink } from './link-actions.js';
 import { HAS_APP_UPDATER, PLATFORM } from './platform.js';
 import { RELEASE_VERSION } from './release-info.js';
@@ -147,14 +148,53 @@ function mountAddress(api, sidebar, installAddressSuggestions) {
   };
 }
 
+// The toolbar's buttons, for a sidebar that replaces it.
+function mountPageControls(api, sidebar) {
+  const { windowId } = parseRoute(location.hash);
+  const bridge = api.breezerPrivate;
+  const assistant = sidebar.querySelector('#sidebar-assistant');
+  const onClick = (id, action) => sidebar.querySelector(id).addEventListener('click', event => {
+    // A closing window, or a page without that history entry, needs no message.
+    void (async () => action(event))().catch(() => {});
+  });
+  const withTab = action => async event => {
+    const [tab] = await api.tabs.query(windowId === null ? { active: true, currentWindow: true } : { active: true, windowId });
+    if (tab) await action(tab, event);
+  };
+  onClick('#sidebar-back', withTab(tab => api.tabs.goBack(tab.id)));
+  onClick('#sidebar-forward', withTab(tab => api.tabs.goForward(tab.id)));
+  onClick('#sidebar-reload', withTab((tab, event) => api.tabs.reload(tab.id, { bypassCache: event.shiftKey })));
+  onClick('#sidebar-assistant', withTab(tab => api.runtime.sendMessage({ type: 'toggle-assistant', tab })));
+  onClick('#sidebar-toggle', async () => {
+    const { frameless, alwaysShowSidebar, sidebarMode } = await bridge.getAppearance();
+    await bridge.setAppearance(frameless
+      ? { alwaysShowSidebar: !alwaysShowSidebar }
+      : { sidebarMode: sidebarMode === 'expanded' ? 'autoHide' : 'expanded' });
+  });
+
+  const showAssistant = async () => {
+    assistant.hidden = !await api.runtime.sendMessage({ type: 'assistant-ready' }).catch(() => false);
+  };
+  const onStored = changes => { if (changes[COMPONENT_KEY]) void showAssistant(); };
+  api.storage.local.onChanged?.addListener(onStored);
+  addEventListener('pagehide', () => api.storage.local.onChanged?.removeListener(onStored), { once: true });
+  void showAssistant();
+}
+
 function mountExperiments(api, sidebar) {
   if (!api.storage?.local) return;
+  const top = sidebar.querySelector('#sidebar-top');
   const row = sidebar.querySelector('#sidebar-address-row');
   const bridge = api.breezerPrivate;
   const canEdit = typeof bridge?.queryOmnibox === 'function' && typeof bridge?.openOmnibox === 'function';
-  let followAddress, addressEnabled;
+  let followAddress, addressEnabled, controlsMounted;
   const render = experiments => {
     addressEnabled = canEdit && experiments.sidebarSearch;
+    top.hidden = !addressEnabled;
+    if (addressEnabled && !controlsMounted) {
+      controlsMounted = true;
+      mountPageControls(api, sidebar);
+    }
     if (addressEnabled && !followAddress) {
       void import('./address-suggestions.js').then(({ installAddressSuggestions }) => {
         followAddress ??= mountAddress(api, sidebar, installAddressSuggestions);

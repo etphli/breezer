@@ -11,8 +11,13 @@ the vertical tab strip region after the workspace replacements have run.
   window and is reported to the document as CSS titlebar-area-* variables.
 - A floating sidebar is inset and rounded. When the top bar is visible, the
   floating sidebar opens below it.
-- The sidebar address experiment hides the top bar and uses its own editor.
-  Hovering at the top edge or opening a toolbar menu reveals it temporarily.
+- The sidebar address replaces the top bar. Nothing reveals the bar while the
+  sidebar document is available: not the top edge, a menu or a shortcut. The
+  document leaves a band for the window controls, which also drags the window,
+  and puts the toolbar's buttons in it. A floating sidebar keeps that band by
+  meeting the window's top corner, and on macOS the window controls hide and
+  show with it. Window controls that are not over the sidebar get their own
+  strip above the page, which drags the window too.
 - The document fills the region edge to edge, so no frame-colored bands show
   above or below it, and it takes the region's rounded floating shape.
 - The unpinned (zen mode) sidebar keeps its native resize edge, placed at the
@@ -37,6 +42,10 @@ TOOLBAR = "chrome/browser/ui/views/toolbar/toolbar_view.cc"
 UI_FEATURES = "chrome/browser/ui/ui_features.cc"
 FRAME_MATERIALS = "chrome/browser/ui/views/helium/native_frame_materials.cc"
 MAC_WIDGET = "chrome/browser/ui/views/frame/browser_native_widget_mac.mm"
+MAC_FRAME = "chrome/browser/ui/views/frame/browser_frame_view_mac.mm"
+WINDOWS_FRAME = "chrome/browser/ui/views/frame/browser_frame_view_win.cc"
+EXTENSION_HOST = "chrome/browser/extensions/extension_view_host.cc"
+EXTENSION_HOST_HEADER = "chrome/browser/extensions/extension_view_host.h"
 
 
 def _browser_view_replacements():
@@ -92,6 +101,33 @@ bool UsesBreezerNewTabSearch(const BrowserView& view,
                                   prefs::kHeliumZenModeSidebarPinned);
 }
 """
+    ratio = """float BrowserView::GetSideChromeRevealRatio() const {
+"""
+    caption_buttons = """void BrowserView::UpdateBreezerCaptionButtons() {
+  if (auto* frame_view = GetFrameView()) {
+    frame_view->SetCaptionButtonsOpacity(GetBreezerCaptionButtonsOpacity());
+  }
+}
+
+float BrowserView::GetBreezerCaptionButtonsOpacity() const {
+  if (breezer_setup_) {
+    return 1.0f;
+  }
+  if (!UsesBreezerSidebarAddress()) {
+    return GetTopChromeRevealRatio();
+  }
+#if BUILDFLAG(IS_MAC) && BUILDFLAG(ENABLE_EXTENSIONS)
+  // They sit on the sidebar, so they come and go with it.
+  if (!IsFullscreen()) {
+    auto* workspace = BreezerWorkspaceView::FromBrowser(browser_);
+    return workspace && workspace->GetVisible() ? GetSideChromeRevealRatio()
+                                                : 0.0f;
+  }
+#endif
+  return 1.0f;
+}
+
+"""
     menu_shown = """void BrowserView::AppMenuShown() {
 """
     reveal_for_menu = """void BrowserView::OnBreezerSidebarAddressChanged() {
@@ -133,8 +169,9 @@ void BrowserView::UpdateBreezerSetup(content::WebContents* contents) {
 
 void BrowserView::RevealTopChromeForExtensionsMenu() {
   // The menu is anchored to the toolbar, which needs its shown bounds first.
-  // The open bubble then keeps the top bar revealed until it closes.
-  if (zen_mode_enabled_) {
+  // The open bubble then keeps the top bar revealed until it closes. With the
+  // sidebar address the menu opens at the window's top edge instead.
+  if (zen_mode_enabled_ && !UsesBreezerSidebarAddress()) {
     RevealZenModeTopChromeImmediately();
   }
 }
@@ -180,12 +217,25 @@ void BrowserView::RevealTopChromeForExtensionsMenu() {
             "  if (!IsZenModeEnabled() || UsesBreezerSidebarAddress()) {",
         ),
         (
+            "  const bool in_top_trigger = IsPointInZenTopTrigger(cursor);\n"
             "  const bool in_top_chrome = IsPointInZenTopChromeBounds(cursor);",
-            """  // Keep the top edge available for Breezer AI. A hidden toolbar
-  // must not claim the whole toolbar-height band as a hover target.
+            """  // The sidebar address replaces the top bar, so the top edge is ordinary
+  // page or sidebar area.
+  const bool has_top_chrome = !UsesBreezerSidebarAddress();
+  const bool in_top_trigger = has_top_chrome && IsPointInZenTopTrigger(cursor);
   const bool in_top_chrome =
-      (!UsesBreezerSidebarAddress() || GetTopChromeRevealRatio() > 0.0f) &&
-      IsPointInZenTopChromeBounds(cursor);""",
+      has_top_chrome && IsPointInZenTopChromeBounds(cursor);""",
+        ),
+        (
+            "  if (reveal_top) {\n"
+            "    if (!zen_top_chrome_animation_.IsShowing()) {\n",
+            "  // The sidebar address replaces the top bar under every condition above.\n"
+            "  if (UsesBreezerSidebarAddress()) {\n"
+            "    reveal_top = false;\n"
+            "  }\n"
+            "\n"
+            "  if (reveal_top) {\n"
+            "    if (!zen_top_chrome_animation_.IsShowing()) {\n",
         ),
         (
             "  // Pinned VTS stays visible regardless of cursor position.\n",
@@ -205,18 +255,11 @@ void BrowserView::RevealTopChromeForExtensionsMenu() {
   // Pinned VTS stays visible regardless of cursor position.
 """,
         ),
-        (
-            "  if (IsSidePanelOpen(side_panel_)) {\n    return true;",
-            "  if (!UsesBreezerSidebarAddress() && IsSidePanelOpen(side_panel_)) {\n"
-            "    return true;",
-        ),
         *[
             (
                 f"\n{indent}frame_view->SetCaptionButtonsOpacity(GetTopChromeRevealRatio());",
                 f"\n{indent}frame_view->SetCaptionButtonsOpacity(\n"
-                f"{indent}    breezer_setup_ || UsesBreezerSidebarAddress()\n"
-                f"{indent}        ? 1.0f\n"
-                f"{indent}        : GetTopChromeRevealRatio());",
+                f"{indent}    GetBreezerCaptionButtonsOpacity());",
             )
             for indent in ("      ", "        ")
         ],
@@ -227,6 +270,53 @@ void BrowserView::RevealTopChromeForExtensionsMenu() {
             "  GetFrameView()->OnTabStripStateChanged();",
         ),
         (menu_shown, reveal_for_menu + menu_shown),
+        (ratio, caption_buttons + ratio),
+        (
+            "  // For apps with window-controls-overlay or unframed display mode, see if\n"
+            "  // we're in an app defined draggable region so we can return `HTCAPTION`.\n",
+            "  // Breezer: the strip beside the window controls. HTNOWHERE lets the frame\n"
+            "  // test those before falling back to HTCAPTION.\n"
+            "  if (point_in_browser_view_coords.y() < breezer_controls_strip_height_) {\n"
+            "    return HTNOWHERE;\n"
+            "  }\n"
+            "\n"
+            "  // For apps with window-controls-overlay or unframed display mode, see if\n"
+            "  // we're in an app defined draggable region so we can return `HTCAPTION`.\n",
+        ),
+        # Resetting an animation notifies nobody, but it is always laid out.
+        (
+            "  LayoutSuperclass<views::View>(this);\n"
+            "\n"
+            "  // TODO(jamescook): Why was this in the middle of layout code?\n",
+            "  LayoutSuperclass<views::View>(this);\n"
+            "  UpdateBreezerCaptionButtons();\n"
+            "\n"
+            "  // TODO(jamescook): Why was this in the middle of layout code?\n",
+        ),
+        (
+            "  zen_expand_on_hover_lock_.reset();\n"
+            "  app_menu_control_observation_.Reset();\n",
+            "  zen_expand_on_hover_lock_.reset();\n"
+            "  breezer_address_lock_.reset();\n"
+            "  app_menu_control_observation_.Reset();\n",
+        ),
+        (
+            "  UpdateAccessibleNameForRootView();\n"
+            "  if (zen_mode_enabled_) {\n"
+            "    UpdateZenModeRevealFromCursor();\n",
+            "  UpdateAccessibleNameForRootView();\n"
+            "#if BUILDFLAG(ENABLE_EXTENSIONS)\n"
+            "  if (breezer_address_lock_) {\n"
+            "    auto* workspace = BreezerWorkspaceView::FromBrowser(browser_);\n"
+            "    if (!workspace ||\n"
+            "        (focused_now && focused_now != workspace->GetFocusableView())) {\n"
+            "      breezer_address_lock_.reset();\n"
+            "    }\n"
+            "  }\n"
+            "#endif\n"
+            "  if (zen_mode_enabled_) {\n"
+            "    UpdateZenModeRevealFromCursor();\n",
+        ),
         (
             '#include "chrome/browser/ui/views/frame/browser_frame_view.h"\n',
             '#include "chrome/browser/ui/views/frame/breezer_launch.h"\n'
@@ -255,7 +345,6 @@ void BrowserView::RevealTopChromeForExtensionsMenu() {
   if (breezer_setup_) {
     return;
   }
-  ++breezer_address_focus_request_;
   if (!is_user_initiated) {
     auto* contents = GetActiveWebContents();
     const bool new_tab_search =
@@ -270,42 +359,21 @@ void BrowserView::RevealTopChromeForExtensionsMenu() {
     }
   }
 #if BUILDFLAG(ENABLE_EXTENSIONS)
-  if (is_user_initiated && zen_mode_enabled_ &&
-      UsesBreezerSidebarAddress()) {
-    if (auto* workspace = BreezerWorkspaceView::FromBrowser(browser_)) {
-      zen_side_chrome_animation_.Reset(1);
-      InvalidateLayout();
-      DeprecatedLayoutImmediately();
-      if (workspace->FocusAddress(base::BindOnce(
-              &BrowserView::FocusFallbackLocationBar,
-              weak_ptr_factory_.GetWeakPtr(), breezer_address_focus_request_))) {
-        return;
-      }
+  if (zen_mode_enabled_ && UsesBreezerSidebarAddress()) {
+    // Open a floating, collapsed or auto-hidden sidebar and keep it open
+    // while its address has focus. OnDidChangeFocus releases it.
+    zen_side_chrome_animation_.Reset(1);
+    breezer_address_lock_ = vertical_tab_strip_region_view_->GetExpandOnHoverLock(
+        ExpandOnHoverLockType::kKeepExpanded);
+    vertical_tab_strip_region_view_->InvalidateLayout();
+    DeprecatedLayoutImmediately();
+    auto* workspace = BreezerWorkspaceView::FromBrowser(browser_);
+    if (!workspace || !workspace->FocusAddress()) {
+      breezer_address_lock_.reset();
     }
-  }
-#endif
-  FocusNativeLocationBar(is_user_initiated);
-}
-
-void BrowserView::FocusFallbackLocationBar(unsigned request) {
-#if BUILDFLAG(ENABLE_EXTENSIONS)
-  if (request != breezer_address_focus_request_ || !GetWidget() || !toolbar_ ||
-      browser_->IsDeleteScheduled() || !IsActive() || !IsLocationBarVisible()) {
     return;
   }
-  auto* focus_manager = GetFocusManager();
-  if (!focus_manager) {
-    return;
-  }
-  auto* workspace = BreezerWorkspaceView::FromBrowser(browser_);
-  auto* focused = focus_manager->GetFocusedView();
-  if (!focused || (workspace && focused == workspace->GetFocusableView())) {
-    FocusNativeLocationBar(/*is_user_initiated=*/true);
-  }
 #endif
-}
-
-void BrowserView::FocusNativeLocationBar(bool is_user_initiated) {
 """ + focus,
         ),
     ]
@@ -318,9 +386,15 @@ def _browser_view_header_replacements():
         toggle +
         "\n"
         "  bool UsesBreezerSidebarAddress() const;\n"
-        "  void FocusFallbackLocationBar(unsigned request);\n"
-        "  void FocusNativeLocationBar(bool is_user_initiated);\n"
         "  void OnBreezerSidebarAddressChanged();\n"
+        "  // Breezer: with the sidebar address, macOS window controls belong to the\n"
+        "  // sidebar and hide with it.\n"
+        "  void UpdateBreezerCaptionButtons();\n"
+        "  float GetBreezerCaptionButtonsOpacity() const;\n"
+        "  // Breezer: the strip kept above the page for window controls.\n"
+        "  void SetBreezerControlsStripForLayout(int height) {\n"
+        "    breezer_controls_strip_height_ = height;\n"
+        "  }\n"
         "  // Breezer: first-run setup fills the window, without tabs or toolbar.\n"
         "  bool IsBreezerSetup() const { return breezer_setup_; }\n"
         "  void UpdateBreezerSetup(content::WebContents* contents);\n"
@@ -329,8 +403,9 @@ def _browser_view_header_replacements():
     ), (
         "  bool zen_mode_enabled_ = false;\n",
         "  bool zen_mode_enabled_ = false;\n"
-        "  unsigned breezer_address_focus_request_ = 0;\n"
-        "  bool breezer_setup_ = false;\n",
+        "  std::unique_ptr<ExpandOnHoverLock> breezer_address_lock_;\n"
+        "  bool breezer_setup_ = false;\n"
+        "  int breezer_controls_strip_height_ = 0;\n",
     )]
 
 
@@ -534,10 +609,12 @@ def _region_replacements():
             "    workspace->SetVisible(\n"
             "        workspace->is_available() &&\n"
             "        (!IsBreezerAutoHideSidebar() ||\n"
+            "         is_expanded_on_hover_ ||\n"
             "         width() > BreezerCollapsedWidth(browser_view()->browser())));\n"
             "    workspace->SetCornerRadii(BreezerWorkspaceCorners(\n"
             "        floating_style_, floating_corner_radius_, floating_below_toolbar_,\n"
             "        floating_at_window_top_));\n"
+            "    browser_view()->UpdateBreezerCaptionButtons();\n"
             "  }\n"
             "#endif  // BUILDFLAG(ENABLE_EXTENSIONS)\n",
         ),
@@ -669,6 +746,62 @@ def _layout_replacements():
             "}\n",
         ),
         (
+            "  const ZenModeLayoutState zen = GetZenModeLayoutState(\n"
+            "      delegate(), layout_data_->tab_strip_type == TabStripType::kVertical);\n"
+            "  std::optional<int> dynamic_tab_strip_top;\n",
+            "  ZenModeLayoutState zen = GetZenModeLayoutState(\n"
+            "      delegate(), layout_data_->tab_strip_type == TabStripType::kVertical);\n"
+            "  // Breezer: the sidebar address replaces the top bar. A floating sidebar\n"
+            "  // then meets the window's edges, so the window controls sit at the same\n"
+            "  // place on it as on an attached one.\n"
+            "  auto* const breezer_view =\n"
+            "      views::AsViewClass<BrowserView>(views().browser_view.get());\n"
+            "  const bool breezer_sidebar_address =\n"
+            "      zen.enabled && breezer_view && breezer_view->UsesBreezerSidebarAddress();\n"
+            "  if (breezer_sidebar_address) {\n"
+            "    zen.vertical_tab_strip_padding = 0;\n"
+            "    zen.vertical_tab_strip_top_padding = 0;\n"
+            "  }\n"
+            "  // Window controls that are not over the sidebar get a strip above the\n"
+            "  // page. On macOS they are drawn over the sidebar and hide with a floating\n"
+            "  // one. Elsewhere the sidebar would cover them, so it starts below them.\n"
+            "  int breezer_controls_strip = 0;\n"
+            "  bool breezer_sidebar_below_strip = false;\n"
+            "  if (breezer_sidebar_address &&\n"
+            "      !is_fullscreen(layout_data_->window_state)) {\n"
+            "    const auto leading = params.leading_exclusion.ContentWithPadding();\n"
+            "    const auto trailing = params.trailing_exclusion.ContentWithPadding();\n"
+            "    const bool controls_beside_sidebar =\n"
+            "        delegate().IsVerticalTabStripRightAligned() ? !trailing.IsEmpty()\n"
+            "                                                    : !leading.IsEmpty();\n"
+            "#if BUILDFLAG(IS_MAC)\n"
+            "    const bool needs_strip =\n"
+            "        !zen.floating_vertical_tab_strip && !controls_beside_sidebar;\n"
+            "#else\n"
+            "    const bool needs_strip = true;\n"
+            "    breezer_sidebar_below_strip = controls_beside_sidebar;\n"
+            "#endif\n"
+            "    if (needs_strip) {\n"
+            "      breezer_controls_strip =\n"
+            "          base::ClampCeil(std::max(leading.height(), trailing.height()));\n"
+            "    }\n"
+            "  }\n"
+            "  if (breezer_view) {\n"
+            "    breezer_view->SetBreezerControlsStripForLayout(breezer_controls_strip);\n"
+            "  }\n"
+            "  std::optional<int> dynamic_tab_strip_top;\n",
+        ),
+        (
+            "    if (zen.floating_vertical_tab_strip) {\n"
+            "      floating_style = FloatingStyle::kDetached;\n",
+            "    if (zen.floating_vertical_tab_strip && breezer_sidebar_address) {\n"
+            "      floating_style = vertical_right_aligned\n"
+            "                           ? FloatingStyle::kAttachedTrailing\n"
+            "                           : FloatingStyle::kAttachedLeading;\n"
+            "    } else if (zen.floating_vertical_tab_strip) {\n"
+            "      floating_style = FloatingStyle::kDetached;\n",
+        ),
+        (
             "  const bool vertical_right_aligned =\n"
             "      delegate().IsVerticalTabStripRightAligned();\n"
             "\n"
@@ -727,6 +860,9 @@ def _layout_replacements():
             "      // An attached full-height sidebar starts at the window top.\n"
             "      if (breezer_full_height_sidebar) {\n"
             "        top_offset = 0;\n"
+            "      }\n"
+            "      if (breezer_sidebar_below_strip) {\n"
+            "        top_offset = breezer_controls_strip;\n"
             "      }\n"
             "\n"
             "      const int vertical_tab_strip_height =\n"
@@ -788,12 +924,60 @@ def _layout_replacements():
             "        has_leading_exclusion);\n"
             "    // The band matches the toolbar row beside the sidebar. A full-height\n"
             "    // sidebar starts at the window top, so the row's height is the band's.\n"
-            "    views().vertical_tab_strip_region_view->SetBreezerTitlebarForLayout(\n"
+            "    int breezer_titlebar_height =\n"
             "        breezer_full_height_sidebar ? vertical_tab_strip_animation.top_offset\n"
-            "                                    : 0,\n"
+            "                                    : 0;\n"
+            "    if (breezer_sidebar_address &&\n"
+            "        !is_fullscreen(layout_data_->window_state)) {\n"
+            "      // Without a top bar the sidebar itself has to clear the window\n"
+            "      // controls, and its band is the only place left to drag the window.\n"
+            "      breezer_titlebar_height = std::max(\n"
+            "          0, base::ClampCeil(std::max(\n"
+            "                 browser_params.leading_exclusion.ContentWithPadding()\n"
+            "                     .height(),\n"
+            "                 browser_params.trailing_exclusion.ContentWithPadding()\n"
+            "                     .height())) -\n"
+            "                 tabstrip_bounds->y());\n"
+            "    }\n"
+            "    views().vertical_tab_strip_region_view->SetBreezerTitlebarForLayout(\n"
+            "        breezer_titlebar_height,\n"
             "        base::ClampCeil(\n"
             "            browser_params.leading_exclusion.ContentWithPadding().width()) -\n"
-            "            tabstrip_bounds->x());\n",
+            "            std::max(0, tabstrip_bounds->x()));\n",
+        ),
+        # The hidden top bar ends at the window's top edge. The page and side
+        # panel start below the strip instead.
+        (
+            "  // Lay out the main area background.\n"
+            "  ProposedLayout* main_background_layout = nullptr;\n",
+            "  params.SetTop(\n"
+            "      std::max(params.visual_client_area.y(), breezer_controls_strip));\n"
+            "\n"
+            "  // Lay out the main area background.\n"
+            "  ProposedLayout* main_background_layout = nullptr;\n",
+        ),
+        (
+            "    params.SetTop(top_container_layout.bounds.bottom());\n"
+            "  }\n"
+            "\n"
+            "  if (layout_data_->tab_strip_type == TabStripType::kVertical &&\n",
+            "    params.SetTop(std::max(top_container_layout.bounds.bottom(),\n"
+            "                           breezer_controls_strip));\n"
+            "  }\n"
+            "\n"
+            "  if (layout_data_->tab_strip_type == TabStripType::kVertical &&\n",
+        ),
+        # A top bar replaced by the sidebar address is not drawn. Keyboard focus
+        # skips it, and prompts use the places Chromium has for a missing toolbar.
+        (
+            "  // Make final visual adjustments required for child views to paint.\n",
+            "  if (const auto it = layout.children.find(views().top_container);\n"
+            "      it != layout.children.end()) {\n"
+            "    it->second.visibility =\n"
+            "        !breezer_sidebar_address || zen.TopChromeVisible();\n"
+            "  }\n"
+            "\n"
+            "  // Make final visual adjustments required for child views to paint.\n",
         ),
         # A full-height floating sidebar starts at the window top, beside the
         # top bar rather than below it.
@@ -949,6 +1133,65 @@ def _toolbar_replacements():
     ]
 
 
+def _extension_host_replacements():
+    """Lets the sidebar document mark its title bar buttons with app-region CSS."""
+    return {
+        EXTENSION_HOST_HEADER: [(
+            "  void set_view(ExtensionView* view) { view_ = view; }\n",
+            "  // Breezer: receives the document's app-region areas.\n"
+            "  using DraggableRegionsCallback = base::RepeatingCallback<void(\n"
+            "      const std::vector<blink::mojom::DraggableRegionPtr>&)>;\n"
+            "  void SetDraggableRegionsCallback(DraggableRegionsCallback callback);\n"
+            "\n"
+            "  void set_view(ExtensionView* view) { view_ = view; }\n",
+        ), (
+            "  void ResizeDueToAutoResize(content::WebContents* source,\n"
+            "                             const gfx::Size& new_size) override;\n",
+            "  void ResizeDueToAutoResize(content::WebContents* source,\n"
+            "                             const gfx::Size& new_size) override;\n"
+            "  void DraggableRegionsChanged(\n"
+            "      const std::vector<blink::mojom::DraggableRegionPtr>& regions,\n"
+            "      content::WebContents* contents) override;\n",
+        ), (
+            "  std::unique_ptr<Delegate> delegate_;\n",
+            "  std::unique_ptr<Delegate> delegate_;\n"
+            "  DraggableRegionsCallback draggable_regions_callback_;\n",
+        ), (
+            '#include <memory>\n\n#include "base/memory/raw_ptr.h"\n',
+            '#include <memory>\n#include <vector>\n\n'
+            '#include "base/functional/callback.h"\n'
+            '#include "base/memory/raw_ptr.h"\n',
+        ), (
+            '#include "extensions/buildflags/buildflags.h"\n\n#if !BUILDFLAG(IS_ANDROID)\n',
+            '#include "extensions/buildflags/buildflags.h"\n'
+            '#include "third_party/blink/public/mojom/page/draggable_region.mojom-forward.h"\n'
+            '\n#if !BUILDFLAG(IS_ANDROID)\n',
+        )],
+        EXTENSION_HOST: [(
+            "ExtensionViewHost::~ExtensionViewHost() = default;\n",
+            "ExtensionViewHost::~ExtensionViewHost() = default;\n"
+            "\n"
+            "void ExtensionViewHost::SetDraggableRegionsCallback(\n"
+            "    DraggableRegionsCallback callback) {\n"
+            "  draggable_regions_callback_ = std::move(callback);\n"
+            "  host_contents()->SetSupportsDraggableRegions(true);\n"
+            "}\n"
+            "\n"
+            "void ExtensionViewHost::DraggableRegionsChanged(\n"
+            "    const std::vector<blink::mojom::DraggableRegionPtr>& regions,\n"
+            "    content::WebContents* contents) {\n"
+            "  if (draggable_regions_callback_) {\n"
+            "    draggable_regions_callback_.Run(regions);\n"
+            "  }\n"
+            "}\n",
+        ), (
+            '#include "extensions/buildflags/buildflags.h"\n',
+            '#include "extensions/buildflags/buildflags.h"\n'
+            '#include "third_party/blink/public/mojom/page/draggable_region.mojom.h"\n',
+        )],
+    }
+
+
 def _setup_replacements():
     """Breezer's own setup replaces chrome://setup and gets the whole window."""
     contents = "chrome/browser/ui/views/frame/multi_contents_view"
@@ -1023,6 +1266,21 @@ def replacements():
             "    browser_view_->FullscreenStateChanged();\n"
             "    UpdateBackground();\n",
         )],
+        # A transparent button still takes clicks meant for the page below it.
+        MAC_FRAME: [(
+            "    [button_view setAlphaValue:opacity];\n",
+            "    [button_view setAlphaValue:opacity];\n"
+            "    [button_view setHidden:opacity <= 0];\n",
+        )],
+        # Without a top bar, the window controls in their strip keep working.
+        WINDOWS_FRAME: [(
+            "      !GetBrowserView()->IsZenModeEnabledForLayout() ||\n"
+            "      GetBrowserView()->GetTopChromeRevealRatio() > 0.0f);\n",
+            "      !GetBrowserView()->IsZenModeEnabledForLayout() ||\n"
+            "      GetBrowserView()->UsesBreezerSidebarAddress() ||\n"
+            "      GetBrowserView()->GetTopChromeRevealRatio() > 0.0f);\n",
+        )],
+        **_extension_host_replacements(),
         **_setup_replacements(),
     }
 

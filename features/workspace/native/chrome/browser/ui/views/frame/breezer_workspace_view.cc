@@ -35,6 +35,7 @@
 #include "extensions/browser/unloaded_extension_reason.h"
 #include "extensions/common/extension.h"
 #include "mojo/public/cpp/bindings/callback_helpers.h"
+#include "third_party/blink/public/mojom/page/draggable_region.mojom.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/color/color_provider.h"
 #include "ui/gfx/color_utils.h"
@@ -190,25 +191,15 @@ views::View* BreezerWorkspaceView::GetFocusableView() const {
   return extension_view_;
 }
 
-bool BreezerWorkspaceView::FocusAddress(base::OnceClosure fallback) {
+bool BreezerWorkspaceView::FocusAddress() {
   auto* frame = GetSidebarFrame();
-  if (!frame || !IsDrawn() || width() <= 150) {
+  if (!frame || !IsDrawn()) {
     return false;
   }
   extension_view_->RequestFocus();
   frame->ExecuteJavaScriptInIsolatedWorld(
-      u"document.dispatchEvent(new Event('breezer-focus-sidebar-address'));"
-      u"document.activeElement?.id === 'sidebar-address';",
-      mojo::WrapCallbackWithDefaultInvokeIfNotRun(
-          base::BindPostTaskToCurrentDefault(base::BindOnce(
-              [](base::OnceClosure fallback, base::Value focused) {
-                if (!focused.is_bool() || !focused.GetBool()) {
-                  std::move(fallback).Run();
-                }
-              },
-              std::move(fallback))),
-          base::Value()),
-      ISOLATED_WORLD_ID_CHROME_INTERNAL);
+      u"document.dispatchEvent(new Event('breezer-focus-sidebar-address'))",
+      base::NullCallback(), ISOLATED_WORLD_ID_CHROME_INTERNAL);
   return true;
 }
 
@@ -225,7 +216,21 @@ void BreezerWorkspaceView::SetTitlebar(int height, int controls_width) {
 
 bool BreezerWorkspaceView::IsPointInTitlebar(const gfx::Point& point) const {
   return is_available() && titlebar_height_ > 0 && point.y() >= 0 &&
-         point.y() < titlebar_height_ && point.x() >= 0 && point.x() < width();
+         point.y() < titlebar_height_ && point.x() >= 0 &&
+         point.x() < width() &&
+         std::ranges::none_of(no_drag_areas_, [&](const gfx::Rect& area) {
+           return area.Contains(point);
+         });
+}
+
+void BreezerWorkspaceView::OnDraggableRegionsChanged(
+    const std::vector<blink::mojom::DraggableRegionPtr>& regions) {
+  no_drag_areas_.clear();
+  for (const auto& region : regions) {
+    if (!region->draggable) {
+      no_drag_areas_.push_back(region->bounds);
+    }
+  }
 }
 
 void BreezerWorkspaceView::SetCornerRadii(const gfx::RoundedCornersF& radii) {
@@ -341,6 +346,10 @@ void BreezerWorkspaceView::CreateExtensionContent() {
   extension_host_->SetCloseHandler(
       base::BindOnce(&BreezerWorkspaceView::HandleCloseExtensionHost,
                      weak_factory_.GetWeakPtr()));
+  no_drag_areas_.clear();
+  extension_host_->SetDraggableRegionsCallback(
+      base::BindRepeating(&BreezerWorkspaceView::OnDraggableRegionsChanged,
+                          weak_factory_.GetWeakPtr()));
   Observe(extension_host_->host_contents());
 
   auto extension_view =

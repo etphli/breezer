@@ -385,6 +385,7 @@ test('Settings places former experiments in their categories, keeps the clock in
       }));
     }, { nativeGlass });
     await context.addInitScript(installSettingsFixture, { colorMode, theme: 'mint' });
+    await context.addInitScript(() => { chrome.breezerPrivate.openTabContainer = () => {}; });
     if (experiments) await context.addInitScript((value) => { if (!sessionStorage.getItem('seeded')) { sessionStorage.setItem('seeded', '1'); chrome.storage.local.set({ breezerExperiments: value }); } }, experiments);
     if (failGlass) await context.addInitScript(() => {
       const set = chrome.breezerPrivate.setAppearance;
@@ -426,6 +427,10 @@ test('Settings places former experiments in their categories, keeps the clock in
     for (const label of ['Address search in the sidebar', 'Space dock']) assert.equal(await page.getByLabel(label).isChecked(), true);
     await page.getByLabel('Space dock').uncheck();
     await page.waitForFunction(() => fx.local.breezerExperiments?.spaceDock === false);
+    assert.equal(await page.getByLabel('Tab containers').isChecked(), false);
+    await captureScreenshot(page, { path: join(evidence, 'settings-layout-sidebar-tools.png'), fullPage: true });
+    await page.getByLabel('Tab containers').check();
+    await page.waitForFunction(() => fx.local.breezerExperiments?.tabContainers === true);
 
     await go(page, 'newtab');
     for (const label of ['Search and ask box', 'Recent conversations', 'Site shortcuts']) assert.equal(await page.getByLabel(label).isChecked(), true);
@@ -448,8 +453,8 @@ test('Settings places former experiments in their categories, keeps the clock in
     assert.equal(await page.evaluate(() => fx.appearance.theme), 'mint');
 
     // Only explicit choices are stored.
-    assert.deepEqual(await record(page), { version: 2, newTabClock: true, glassOpacity: 100, spaceDock: false, newTabComposer: true, personality: 'off' });
-    for (const [query, title] of [['personality', /^Style$/], ['glass opacity', /^Glass opacity$/], ['space dock', /^Space dock$/], ['clock', /^New Tab clock$/]]) {
+    assert.deepEqual(await record(page), { version: 2, newTabClock: true, glassOpacity: 100, spaceDock: false, tabContainers: true, newTabComposer: true, personality: 'off' });
+    for (const [query, title] of [['personality', /^Style$/], ['glass opacity', /^Glass opacity$/], ['space dock', /^Space dock$/], ['containers', /^Tab containers$/], ['clock', /^New Tab clock$/]]) {
       await page.locator('#settings-search').fill(query);
       await page.locator('#settings-results .result-title', { hasText: title }).first().waitFor();
     }

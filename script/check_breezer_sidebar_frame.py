@@ -8,6 +8,7 @@ order. Native compilation and real window behavior still need the browser build.
 """
 
 import argparse
+import math
 from pathlib import Path
 import re
 import shutil
@@ -173,6 +174,16 @@ class Rect:
         return self._bounds[3]
 
 
+class Exclusion:
+    """A corner of the window occupied by the window controls."""
+
+    def __init__(self, height=0):
+        self._height = height
+
+    def ContentWithPadding(self):
+        return Rect(0, 0, 0, self._height)
+
+
 class Namespace:
     def __init__(self, **values):
         self.__dict__.update(values)
@@ -183,40 +194,114 @@ class Namespace:
 TOOLBAR_ROW = 40
 FLOATING_PADDING = 8
 FLOATING_TOP_PADDING = 5
+# macOS 26 window controls: a 10 DIP inset, 14 DIP buttons and 6 DIP below.
+WINDOW_CONTROLS = 30
 
 
-def sidebar_geometry(layout, full_height, floating, top_chrome_ratio=1.0):
+def sidebar_geometry(layout, full_height, floating, top_chrome_ratio=1.0,
+                     sidebar_address=False, fullscreen=False,
+                     leading=WINDOW_CONTROLS, trailing=0, right=False, mac=True):
+    strip, below_strip = controls_strip(layout, floating, leading, trailing, right, mac,
+                                        sidebar_address and not fullscreen)
     block = layout.split("      int top_offset = vertical_tab_strip_animation.top_offset;\n", 1)[1]
     block = "int top_offset = vertical_tab_strip_animation.top_offset;\n" + block.split(
         "vertical_tab_strip_width, vertical_tab_strip_height};\n", 1)[0] + \
         "vertical_tab_strip_width, vertical_tab_strip_height};\n"
     top_padding = FLOATING_TOP_PADDING if top_chrome_ratio else FLOATING_PADDING
     animation = Namespace(top_offset=TOOLBAR_ROW)
+    # The sidebar address meets the window's edges, floating or not.
+    inset = floating and not sidebar_address
     zen = Namespace(enabled=True, top_chrome_ratio=top_chrome_ratio,
-                    vertical_tab_strip_padding=FLOATING_PADDING if floating else 0,
-                    vertical_tab_strip_top_padding=top_padding if floating else 0)
+                    vertical_tab_strip_padding=FLOATING_PADDING if inset else 0,
+                    vertical_tab_strip_top_padding=top_padding if inset else 0)
     names = run_cpp_statements(block, dict(
         vertical_tab_strip_animation=animation, zen=zen, ScaleExtent=scale_extent,
         breezer_full_height_sidebar=full_height,
+        breezer_sidebar_below_strip=below_strip, breezer_controls_strip=strip,
         params=Namespace(visual_client_area=Rect(0, 0, 1200, 800)),
         vertical_tab_strip_x=zen.vertical_tab_strip_padding, vertical_tab_strip_width=260))
-    band = layout.split("SetBreezerTitlebarForLayout(\n", 1)[1].split(",\n        base::ClampCeil(", 1)[0]
-    band_height = eval(python_expression(band), {"__builtins__": {}}, dict(  # noqa: S307 - fixed vocabulary
-        names, breezer_full_height_sidebar=full_height))
-    return names["vertical_tab_strip_bounds"], band_height
+    band = layout.split("    int breezer_titlebar_height =", 1)[1].split(
+        "    views().vertical_tab_strip_region_view->SetBreezerTitlebarForLayout(", 1)[0]
+    names = run_cpp_statements("int breezer_titlebar_height =" + band, dict(
+        names, breezer_sidebar_address=sidebar_address, base_ClampCeil=math.ceil,
+        layout_data_=Namespace(window_state=fullscreen), is_fullscreen=bool,
+        tabstrip_bounds=Rect(*names["vertical_tab_strip_bounds"]),
+        browser_params=Namespace(leading_exclusion=Exclusion(leading),
+                                 trailing_exclusion=Exclusion(trailing))))
+    return names["vertical_tab_strip_bounds"], names["breezer_titlebar_height"]
+
+
+def controls_strip(layout, floating, leading, trailing, right, mac, active=True):
+    """The strip above the page, and whether the sidebar starts below it too."""
+    body = layout.split("    const bool controls_beside_sidebar =\n", 1)[1].split("  if (breezer_view) {", 1)[0]
+    beside = bool(trailing if right else leading)
+    require(" ".join(body.split(";", 1)[0].split()) ==
+            "delegate().IsVerticalTabStripRightAligned() ? !trailing.IsEmpty() : !leading.IsEmpty()",
+            "The strip must follow the side the window controls are on")
+    mac_body, other_body = body.split("#if BUILDFLAG(IS_MAC)\n", 1)[1].split("#endif", 1)[0].split("#else\n")
+    require(" ".join(mac_body.split()) == "const bool needs_strip = "
+            "!zen.floating_vertical_tab_strip && !controls_beside_sidebar;",
+            "macOS draws its controls over the sidebar and hides them with a floating one")
+    require("needs_strip = true;" in other_body and
+            "breezer_sidebar_below_strip = controls_beside_sidebar;" in other_body,
+            "Other systems keep their controls visible, clear of the sidebar and the page")
+    needs = (not floating and not beside) if mac else True
+    return (max(leading, trailing) if needs and active else 0), (not mac and beside and active)
+
+
+def check_controls_strip(layout, tree):
+    for label, args, expected in (
+        ("macOS, left sidebar", (False, 30, 0, False, True), (0, False)),
+        ("macOS, right sidebar", (False, 30, 0, True, True), (30, False)),
+        ("macOS, floating right sidebar", (True, 30, 0, True, True), (0, False)),
+        ("Windows, left sidebar", (False, 0, 32, False, False), (32, False)),
+        ("Windows, floating left sidebar", (True, 0, 32, False, False), (32, False)),
+        ("Windows, right sidebar", (False, 0, 32, True, False), (32, True)),
+        ("Linux, controls on the left", (False, 34, 0, False, False), (34, True)),
+        ("Linux, system title bar", (False, 0, 0, False, False), (0, False)),
+    ):
+        actual = controls_strip(layout, *args)
+        require(actual == expected, f"Strip for {label}: {actual}, expected {expected}")
+    require(layout.count("breezer_controls_strip));") == 2,
+            "The page and side panel must start below the strip after either top bar pass")
+    browser_view = (tree / sidebar_frame.BROWSER_VIEW).read_text()
+    hit = browser_view.split("int BrowserView::NonClientHitTest(", 1)[1].split("\n}\n", 1)[0]
+    require(hit.index("IsPositionInWindowCaption(") <
+            hit.index("point_in_browser_view_coords.y() < breezer_controls_strip_height_") <
+            hit.index("if (bounds_from_toolbar_top.Contains(point)) {"),
+            "The strip must drag the window without taking the sidebar's buttons")
+    windows = (tree / sidebar_frame.WINDOWS_FRAME).read_text()
+    require("GetBrowserView()->UsesBreezerSidebarAddress() ||\n" in
+            windows.split("void BrowserFrameViewWin::SetCaptionButtonsOpacity(", 1)[1].split("\n}", 1)[0],
+            "Windows window controls must work without a top bar")
 
 
 def check_full_height_geometry(layout, region):
     (x, y, _, height), band = sidebar_geometry(layout, True, False)
     require((x, y, height, band) == (0, 0, 800, TOOLBAR_ROW),
             f"Attached sidebar has x={x}, y={y}, height={height}, band={band}")
-    require("zen.vertical_tab_strip_padding = 0;" not in layout and
-            "zen.vertical_tab_strip_top_padding = 0;" not in layout,
-            "Floating sidebar must keep the upstream insets")
+    require(layout.count("vertical_tab_strip_padding = 0;\n    zen.") == 1 and
+            "  if (breezer_sidebar_address) {\n    zen.vertical_tab_strip_padding = 0;\n"
+            "    zen.vertical_tab_strip_top_padding = 0;\n  }\n" in layout,
+            "A floating sidebar must keep the upstream insets while there is a top bar")
     for ratio, top in ((1.0, TOOLBAR_ROW + FLOATING_TOP_PADDING), (0.0, FLOATING_PADDING)):
         (x, y, _, height), band = sidebar_geometry(layout, False, True, ratio)
         require((x, y, height, band) == (FLOATING_PADDING, top, 800 - top - FLOATING_PADDING, 0),
                 f"Floating sidebar has x={x}, y={y}, height={height}, band={band}")
+
+    # The sidebar address has no top bar, so the band alone clears the controls.
+    address = dict(top_chrome_ratio=0.0, sidebar_address=True)
+    for label, floating, options, expected in (
+        ("attached", False, {}, WINDOW_CONTROLS),
+        ("floating", True, {}, WINDOW_CONTROLS),
+        ("caption buttons on the right", False, dict(leading=0, trailing=32, mac=False), 32),
+        ("caption buttons on the sidebar's side", False,
+         dict(leading=0, trailing=32, right=True, mac=False), 0),
+        ("system title bar", False, dict(leading=0), 0),
+        ("fullscreen", False, dict(fullscreen=True), 0),
+    ):
+        _, band = sidebar_geometry(layout, False, floating, **address, **options)
+        require(band == expected, f"Sidebar address, {label}: band={band}, expected {expected}")
 
     shapes = (
         ("native background", region.split("void VerticalTabStripRegionView::SetFloatingStyleForLayout(", 1)[1]),
@@ -225,6 +310,7 @@ def check_full_height_geometry(layout, region):
     cases = (
         ("floating sidebar below the top bar", "kDetached", True, False, True),
         ("floating sidebar, top bar hidden", "kDetached", False, False, True),
+        ("floating sidebar with the sidebar address", "kAttachedLeading", False, False, True),
         ("attached sidebar beside the toolbar", "kAttachedLeading", True, True, False),
         ("compact rail hover below the toolbar", "kAttachedLeading", True, False, False),
     )
@@ -265,6 +351,7 @@ def check_order(tree, ai_first):
     full_height = layout.split("const bool breezer_full_height_sidebar =", 1)[1].split(";", 1)[0]
     check_full_height_cases(full_height)
     check_full_height_geometry(layout, region)
+    check_controls_strip(layout, tree)
     require(layout.index("const bool breezer_full_height_sidebar") <
             layout.index("if (breezer_full_height_sidebar) {\n        top_offset = 0;"),
             "Sidebar top is not raised to the window top")
@@ -293,7 +380,7 @@ def check_order(tree, ai_first):
             "Floating full-height sidebar is still pushed below the top bar")
     band = layout.split("SetBreezerTitlebarForLayout(", 1)[1].split(";", 1)[0]
     # check_full_height_geometry covers the band's height.
-    require(band.endswith("-\n            tabstrip_bounds->x())"),
+    require(band.endswith("-\n            std::max(0, tabstrip_bounds->x()))"),
             "Window controls width is not in the sidebar's coordinates")
     require(layout.count("/*at_window_top=*/breezer_full_height_sidebar);") == 1 and
             header.count("bool floating_at_window_top_ = false;") == 1,
@@ -342,6 +429,7 @@ def check_order(tree, ai_first):
             "        !browser_view()->IsZenModeSideChromePinned())" in region,
             "Unpinned sidebar resize rule missing")
     check_top_chrome(tree)
+    check_titlebar_buttons(tree)
 
 
 def check_top_chrome(tree):
@@ -350,24 +438,50 @@ def check_top_chrome(tree):
     pinned = browser_view.split("bool BrowserView::IsZenModeTopChromePinned() const {", 1)[1].split("\n}", 1)[0]
     require("!UsesBreezerSidebarAddress()" in pinned and "GetBoolean(" in pinned,
             "The top bar pin must be suppressed only while the sidebar editor is active")
-    require("const bool in_top_trigger = IsPointInZenTopTrigger(cursor);" in browser_view and
-            "GetTopChromeRevealRatio() > 0.0f" in browser_view and
-            "workspace->FocusAddress(base::BindOnce(" in browser_view,
-            "Address mode must allow top-edge reveal for the AI button and aim the shortcut at the sidebar")
+    cursor = browser_view.split("void BrowserView::UpdateZenModeRevealFromCursor() {", 1)[1].split("\n}", 1)[0]
+    require("const bool has_top_chrome = !UsesBreezerSidebarAddress();" in cursor and
+            "in_top_trigger = has_top_chrome && IsPointInZenTopTrigger(cursor);" in cursor and
+            "has_top_chrome && IsPointInZenTopChromeBounds(cursor);" in cursor,
+            "The top edge must stay ordinary page or sidebar area in address mode")
     focus = browser_view.split("void BrowserView::SetFocusToLocationBar(", 1)[1].split("\n}", 1)[0]
-    fallback = browser_view.split("void BrowserView::FocusFallbackLocationBar(", 1)[1].split("\n}", 1)[0]
-    require(focus.index("++breezer_address_focus_request_") < focus.index("if (!is_user_initiated)") and
-            "request != breezer_address_focus_request_" in fallback,
-            "Every accepted address focus request must supersede a pending fallback")
+    in_mode = focus.split("  if (zen_mode_enabled_ && UsesBreezerSidebarAddress()) {", 1)[1]
+    require(in_mode.index("ExpandOnHoverLockType::kKeepExpanded") < in_mode.index("workspace->FocusAddress()") <
+            in_mode.index("return;") < in_mode.index("RevealZenModeTopChromeImmediately();"),
+            "The address shortcut must open the sidebar and never the top bar")
+    require("breezer_address_lock_.reset();" in
+            browser_view.split("void BrowserView::OnDidChangeFocus(", 1)[1].split("\n}", 1)[0],
+            "A sidebar opened for its address must close when focus leaves it")
     reveal_side = browser_view.split("void BrowserView::UpdateZenModeReveal(bool", 1)[1].split("\n}", 1)[0]
     require("reveal_side |= workspace && workspace->GetFocusableView()->HasFocus()" in reveal_side,
             "Idle timers must keep the focused drawer available")
+    block = reveal_side.index("if (UsesBreezerSidebarAddress()) {\n    reveal_top = false;")
+    require(block > reveal_side.rindex("reveal_top = true;") and
+            block < reveal_side.index("zen_top_chrome_animation_.Show();"),
+            "Address mode must override every reason to reveal the top bar")
     toggle_top = browser_view.split("void BrowserView::ToggleZenModeTopChrome() {", 1)[1].split("\n}", 1)[0]
     require("|| UsesBreezerSidebarAddress()" in toggle_top,
             "The pin shortcut must not overwrite the saved preference while the top bar is hidden")
     reveal = browser_view.split("void BrowserView::RevealTopChromeForExtensionsMenu() {", 1)[1]
-    require("if (zen_mode_enabled_) {\n    RevealZenModeTopChromeImmediately();" in
-            reveal.split("\n}\n", 1)[0], "The extensions menu does not show a hidden top bar")
+    require("if (zen_mode_enabled_ && !UsesBreezerSidebarAddress()) {\n"
+            "    RevealZenModeTopChromeImmediately();" in reveal.split("\n}\n", 1)[0],
+            "The extensions menu must show an auto-hidden top bar, but not a replaced one")
+    layout = (tree / sidebar_frame.LAYOUT).read_text()
+    require("if (zen.floating_vertical_tab_strip && breezer_sidebar_address) {\n"
+            "      floating_style = vertical_right_aligned" in layout,
+            "A floating sidebar that meets the window's corner must be square there")
+    require("it->second.visibility =\n        !breezer_sidebar_address || zen.TopChromeVisible();" in layout,
+            "A replaced top bar must not stay drawn and focusable")
+    # macOS window controls sit on the sidebar, so they show and hide with it.
+    opacity = browser_view.split("float BrowserView::GetBreezerCaptionButtonsOpacity() const {", 1)[1].split("\n}", 1)[0]
+    require(opacity.index("return GetTopChromeRevealRatio();") < opacity.index("BUILDFLAG(IS_MAC)") <
+            opacity.index("if (!IsFullscreen()) {") < opacity.index("workspace->GetVisible() ? GetSideChromeRevealRatio()"),
+            "Window controls must follow the sidebar only on macOS, outside fullscreen")
+    layout_pass = browser_view.split("void BrowserView::Layout(PassKey) {", 1)[1].split("\n}\n", 1)[0]
+    require("LayoutSuperclass<views::View>(this);\n  UpdateBreezerCaptionButtons();" in layout_pass and
+            "browser_view()->UpdateBreezerCaptionButtons();" in (tree / sidebar_frame.REGION).read_text(),
+            "Window controls do not follow a sidebar that is shown without an animation")
+    require("[button_view setHidden:opacity <= 0];" in (tree / sidebar_frame.MAC_FRAME).read_text(),
+            "Hidden window controls must not take clicks from the page")
     header = (tree / sidebar_frame.BROWSER_VIEW_HEADER).read_text()
     require(header.count("void RevealTopChromeForExtensionsMenu();") == 1,
             "BrowserView does not declare the extensions menu reveal")
@@ -376,6 +490,27 @@ def check_top_chrome(tree):
     require(toggle.index("RevealTopChromeForExtensionsMenu()") <
             toggle.index("GetExtensionsButton()->ToggleExtensionsMenu()"),
             "The top bar must be shown before its extensions menu opens")
+
+
+def check_titlebar_buttons(tree):
+    """The document's buttons take clicks in a band that otherwise drags the window."""
+    host = (tree / sidebar_frame.EXTENSION_HOST).read_text()
+    header = (tree / sidebar_frame.EXTENSION_HOST_HEADER).read_text()
+    require("host_contents()->SetSupportsDraggableRegions(true);" in host and
+            "draggable_regions_callback_.Run(regions);" in host and
+            header.count("void DraggableRegionsChanged(") == 1,
+            "The document's app-region areas are not reported")
+    view = VIEW.read_text()
+    create = view.split("void BreezerWorkspaceView::CreateExtensionContent()", 1)[1].split("\n}\n", 1)[0]
+    require(create.index("SetDraggableRegionsCallback(") < create.index("extension_view->Init();"),
+            "app-region areas must be requested before the document loads")
+    hit = view.split("bool BreezerWorkspaceView::IsPointInTitlebar(", 1)[1].split("\n}\n", 1)[0]
+    require("std::ranges::none_of(no_drag_areas_" in hit and
+            "if (!region->draggable) {" in view,
+            "The title bar band must leave its buttons to the document")
+    css = (EXTENSION / "workspace-chrome.css").read_text()
+    require(re.search(r"#sidebar-top button[^{]*\{[^}]*app-region: no-drag;", css) is not None,
+            "The document does not mark its title bar buttons")
 
 
 def check_document():

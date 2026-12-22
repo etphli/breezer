@@ -26,12 +26,14 @@ const GROUPS = [
   },
   {
     target: 'layout-sidebar-settings', id: 'sidebar-tools', title: 'Sidebar tools',
-    terms: 'sidebar address search spaces dock',
+    terms: 'sidebar address search spaces dock tab containers logins',
     rows: [
       { flag: 'sidebarSearch', label: 'Address search in the sidebar', terms: 'address bar url search omnibox sidebar location',
-        description: () => 'Moves address search into the sidebar. Hover at the top edge to show the toolbar.' },
+        description: () => 'Moves the address and the toolbar’s buttons into the sidebar.' },
       { flag: 'spaceDock', label: 'Space dock', terms: 'spaces dock switcher bottom sidebar icons',
         description: () => 'Shows your spaces as a row of icons at the foot of the sidebar.' },
+      { flag: 'tabContainers', label: 'Tab containers', terms: 'containers accounts logins cookies separate multiple identity',
+        description: () => 'Adds a button above your spaces that opens tabs with separate logins for the same site.' },
     ],
   },
   {
@@ -110,6 +112,7 @@ export async function mountExperimentSettings({ container, api, appearanceReady,
     const list = el('div', 'setting-group experiment-group');
     for (const row of group.rows) {
       if (!assistant && row.flag === 'newTabRecentChats') continue;
+      if (row.flag === 'tabContainers' && !api.breezerPrivate?.openTabContainer) continue;
       const searchOnly = !assistant && row.flag === 'newTabComposer';
       const id = `experiment-${row.flag}`;
       const node = el('div', `setting-row${row.parent ? ' experiment-child' : ''}`, { 'data-search-terms': searchOnly ? 'new tab search box' : row.terms, 'data-experiment-row': row.flag });

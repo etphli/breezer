@@ -22,45 +22,35 @@ try {
   });
   const settings = await context.newPage();
   settings.setDefaultTimeout(15000);
-  await settings.goto(`${origin}/workspace.html#/settings/experiments`);
-  const original = await settings.evaluate(() => chrome.breezerPrivate.setAppearance({
+  await settings.goto(`${origin}/workspace.html#/settings/layout`);
+  await settings.evaluate(() => chrome.breezerPrivate.setAppearance({
     layout: 'sidebar', frameless: true, alwaysShowSidebar: true,
     alwaysShowTopBar: true, bookmarkBarMode: 'hidden',
   }));
-  assert.equal(original.sidebarAddressSearch, false, 'The native experiment starts disabled.');
   const toggle = settings.locator('#experiment-sidebarSearch');
-  const awaitNative = value => settings.waitForFunction(async expected => {
-    const appearance = await chrome.breezerPrivate.getAppearance();
-    return appearance.sidebarAddressSearch === expected;
-  }, value);
   const appearance = patch => settings.evaluate(patch => chrome.breezerPrivate.setAppearance(patch), patch);
-  const pinned = await settings.evaluate(() => innerHeight);
-  await toggle.check();
-  await awaitNative(true);
-
-  // "Always show the top bar" decides on its own, on New Tab too.
-  const openNewTab = async () => {
-    const opened = context.waitForEvent('page');
-    await settings.evaluate(() => chrome.tabs.create({ url: 'chrome://newtab/' }));
-    const page = await opened;
-    await page.waitForURL(`${origin}/newtab.html`);
-    return page;
+  const setSidebarAddress = async on => {
+    await toggle.setChecked(on);
+    await settings.waitForFunction(async expected =>
+      (await chrome.breezerPrivate.getAppearance()).sidebarAddressSearch === expected, on);
   };
-  const pinnedNewTab = await openNewTab();
-  await pinnedNewTab.waitForTimeout(800);
-  assert.ok(Math.abs(await pinnedNewTab.evaluate(() => innerHeight) - pinned) <= 2, 'New Tab keeps the pinned top bar.');
-  await pinnedNewTab.close();
-  await settings.bringToFront();
-  assert.ok(Math.abs(await settings.evaluate(() => innerHeight) - pinned) <= 2, 'The address control leaves the top bar pinned.');
+  const height = () => settings.evaluate(() => innerHeight);
+  await setSidebarAddress(false);
+  await settings.waitForTimeout(800);
+  const withTopBar = await height();
+  await setSidebarAddress(true);
+  // The page reaches the window's top edge, whatever the saved top bar pin says.
+  await settings.waitForFunction(value => innerHeight > value + 15, withTopBar);
+  await settings.waitForTimeout(800);
+  const full = await height();
+  const stays = async reason => {
+    await settings.waitForTimeout(800);
+    assert.equal(await height(), full, reason);
+  };
   await appearance({ alwaysShowTopBar: false });
-  await settings.waitForFunction(height => innerHeight > height + 15, pinned);
-  const idle = await settings.evaluate(() => innerHeight);
-
-  // Creating a real New Tab normally focuses the native omnibox automatically.
-  const newtab = await openNewTab();
-  await newtab.waitForFunction(height => innerHeight >= height - 2, idle);
-  await newtab.close();
-  await settings.bringToFront();
+  await stays('An unpinned top bar changes nothing.');
+  await appearance({ alwaysShowTopBar: true });
+  await stays('A pinned top bar stays replaced.');
 
   // Attach to the embedded workspace, with no sidebar document in any tab.
   const browser = await context.browser().newBrowserCDPSession();
@@ -108,40 +98,47 @@ try {
     await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
     await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
   };
-  assert.equal(await evaluate(`document.querySelector('.sidebar-address-site').textContent`), 'Breezer Settings');
+  assert.equal(await evaluate(`document.querySelector('.sidebar-address-display').textContent`), 'Breezer Settings');
   await press('#sidebar-address');
-  assert.equal(await evaluate("document.activeElement.id"), 'sidebar-address', 'The address field takes focus inside the sidebar.');
-  const editingHeight = await settings.evaluate(() => innerHeight);
-  assert.ok(editingHeight > pinned + 15, `Editing the sidebar address leaves the top bar hidden (pinned ${pinned}px, editing ${editingHeight}px).`);
+  assert.equal(await evaluate('document.activeElement.id'), 'sidebar-address', 'The address field takes focus inside the sidebar.');
+  await stays('Editing the address keeps the top bar away.');
   await settings.locator('body').click({ position: { x: 420, y: 360 } });
-  await settings.waitForFunction(height => innerHeight >= height - 2, idle);
 
-  // The extensions menu is anchored to the toolbar, so it shows the top bar.
+  // The window controls keep a band at the top, with the page buttons in it.
+  const band = await evaluate(`parseFloat(getComputedStyle(document.getElementById('sidebar')).paddingTop)`);
+  const back = await evaluate(`document.getElementById('sidebar-back').getBoundingClientRect().top`);
+  if (process.platform !== 'linux') assert.ok(band >= 28, `The band is ${band}px high.`);
+  assert.ok(back >= 0 && back < 40, `Back sits ${back}px from the top.`);
+
+  // The extensions menu opens without the toolbar it normally hangs from.
   const pages = context.pages().length;
   await press('#sidebar-extensions');
-  await settings.waitForFunction(height => innerHeight < height - 15, idle);
+  await stays('The extensions menu keeps the top bar away.');
   assert.equal(context.pages().length, pages, 'The native menu opens instead of the extensions page.');
   await settings.locator('body').click({ position: { x: 420, y: 360 } });
-  await settings.waitForFunction(height => innerHeight >= height - 2, idle);
+
+  // Page buttons act on the selected tab.
+  await settings.evaluate(() => { location.hash = '#/settings/general'; });
+  await press('#sidebar-back');
+  await settings.waitForFunction(() => location.hash === '#/settings/layout');
+  await press('#sidebar-forward');
+  await settings.waitForFunction(() => location.hash === '#/settings/general');
+  await press('#sidebar-back');
+  await settings.waitForFunction(() => location.hash === '#/settings/layout');
+  await press('#sidebar-toggle');
+  await settings.waitForFunction(async () => (await chrome.breezerPrivate.getAppearance()).alwaysShowSidebar === false);
+  await appearance({ alwaysShowSidebar: true });
   await browser.send('Target.detachFromTarget', { sessionId });
 
-  const pinnedToolbar = () => settings.waitForFunction(height => innerHeight < height - 15, idle);
   await appearance({ frameless: false });
-  await pinnedToolbar();
-  await appearance({ frameless: true });
-  await settings.waitForFunction(height => innerHeight >= height - 2, idle);
+  await stays('The top bar stays replaced without frameless mode.');
   await appearance({ layout: 'top' });
-  await pinnedToolbar();
-  await appearance({ layout: 'sidebar' });
-  await settings.waitForFunction(height => innerHeight >= height - 2, idle);
-
-  await settings.bringToFront();
-  await toggle.uncheck();
-  await awaitNative(false);
-  await settings.waitForFunction(height => innerHeight >= height - 2, idle);
-  await appearance({ alwaysShowTopBar: true });
-  await pinnedToolbar();
-  console.log('PASS: sidebar address entry leaves the saved top bar pin alone, and the extensions menu reveals a hidden top bar.');
+  await settings.waitForFunction(value => innerHeight < value - 15, full);
+  await appearance({ layout: 'sidebar', frameless: true });
+  await settings.waitForFunction(value => innerHeight === value, full);
+  await setSidebarAddress(false);
+  await settings.waitForFunction(value => Math.abs(innerHeight - value) <= 2, withTopBar);
+  console.log('PASS: the sidebar address replaces the top bar until it is turned off, and carries its buttons.');
 } finally {
   try { await context?.close(); } finally { await rm(profile, { recursive: true, force: true }); }
 }

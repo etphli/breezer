@@ -41,6 +41,7 @@ const P = {
   box: '<path d="M12 3.500l7.500 4.200v8.600L12 20.500l-7.500-4.200V7.700z"/><path d="M4.500 7.700L12 12l7.500-4.300M12 12v8.500"/>',
   code: '<path d="M8.500 7.500L4 12l4.500 4.500M15.500 7.500L20 12l-4.500 4.500"/>',
   wind: '<path d="M3 8.5h10.5a3 3 0 1 0-3-3"/><path d="M3 12.5h15a3 3 0 1 1-3 3"/><path d="M3 16.5h6.5"/>',
+  panel: '<rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M9.5 5v14"/>',
   back: '<path d="M15 5l-7 7 7 7"/>',
   forward: '<path d="M9 5l7 7-7 7"/>',
   reload: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4.2h-4.2"/>',
@@ -141,10 +142,15 @@ export function createWindow(container, { reduced = () => false } = {}) {
       ${favicon(id)}<span class="row-label">${esc(PAGES[id].title)}</span><span class="tab-close">${icon('x', { size: 13 })}</span></div>`;
   const aiButton = (d) => (d.ai ? `<span class="icon-btn ai-btn">${icon('wind', { size: 18 })}</span>` : '');
 
+  const NAV = `<span class="nav-btns"><span class="icon-btn" data-off>${icon('back', { size: 16 })}</span><span class="icon-btn" data-off>${icon('forward', { size: 16 })}</span><span class="icon-btn">${icon('reload', { size: 15 })}</span></span>`;
+
   function side(d) {
     if (!d.sidebar) return '';
-    return `<div class="side-top">${aiButton(d)}</div>
-      ${d.addressInSide ? `<div class="side-address" style="view-transition-name:bz-address">${address(d)}</div>` : ''}
+    const top = d.addressInSide
+      ? `<div class="side-top"><span class="icon-btn">${icon('panel', { size: 16 })}</span>${NAV}</div>
+      <div class="side-address"><div class="address-slot" style="view-transition-name:bz-address">${address(d)}</div>${aiButton(d)}<span class="icon-btn">${icon('puzzle', { size: 17 })}</span></div>`
+      : `<div class="side-top">${aiButton(d)}</div>`;
+    return `${top}
       <div class="favs">${FAVORITES.map(f => `<div class="fav-tile" ${named(`fav-${f.id}`, 'bz-fav')}><span class="fav-tile-mark" style="--c:${f.color}">${icon(f.icon, { size: 15 })}</span><span class="fav-tile-name">${f.title}</span></div>`).join('')}</div>
       <div class="space-head"><span class="space-name" style="--c:${SPACES[0]}">Personal</span><i></i></div>
       <div class="tablist">
@@ -167,8 +173,9 @@ export function createWindow(container, { reduced = () => false } = {}) {
   }
 
   function toolbar(d) {
-    return `<span class="nav-btns"><span class="icon-btn" data-off>${icon('back', { size: 16 })}</span><span class="icon-btn" data-off>${icon('forward', { size: 16 })}</span><span class="icon-btn">${icon('reload', { size: 15 })}</span></span>
-      <div class="address">${d.addressInSide ? '' : `<div class="address-slot" style="view-transition-name:bz-address">${address(d)}</div>`}</div>
+    if (d.addressInSide) return '';
+    return `${NAV}
+      <div class="address"><div class="address-slot" style="view-transition-name:bz-address">${address(d)}</div></div>
       <span class="tool-actions">${d.active === 'news' ? `<span class="shield-count">${icon('shield', { size: 17 })}<b data-blocked-count>0</b></span>` : ''}
         ${d.sidebar ? '' : `<span class="icon-btn">${icon('puzzle', { size: 17 })}</span>${aiButton(d)}<span class="icon-btn">${icon('menu', { size: 17 })}</span>`}</span>`;
   }
