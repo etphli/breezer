@@ -29,6 +29,8 @@
 #include "chrome/browser/ui/views/frame/browser_view.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "components/prefs/pref_service.h"
+#include "content/public/browser/editable_level.h"
+#include "content/public/browser/focused_node_details.h"
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/web_contents.h"
 #include "extensions/browser/extension_host.h"
@@ -429,6 +431,16 @@ void BreezerWorkspaceView::OnViewDestroying() {
   extension_view_ = nullptr;
   DetachExtensionContentSoon();
   UpdateAvailability();
+}
+
+void BreezerWorkspaceView::OnFocusChangedInPage(
+    const content::FocusedNodeDetails& details) {
+  // A click on a button or tab ends typing without moving focus between views.
+  if (details.editable_level == content::EditableLevel::kNotEditable) {
+    if (auto* view = BrowserView::GetBrowserViewForBrowser(&*browser_)) {
+      view->ReleaseBreezerAddressFocus();
+    }
+  }
 }
 
 void BreezerWorkspaceView::PrimaryMainDocumentElementAvailable() {

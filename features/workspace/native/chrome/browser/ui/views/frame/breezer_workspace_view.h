@@ -124,6 +124,7 @@ class BreezerWorkspaceView final
 
   // content::WebContentsObserver:
   void PrimaryMainDocumentElementAvailable() override;
+  void OnFocusChangedInPage(const content::FocusedNodeDetails& details) override;
 
   // extensions::ExtensionHostRegistry::Observer:
   void OnExtensionHostRenderProcessGone(

@@ -103,7 +103,11 @@ bool UsesBreezerNewTabSearch(const BrowserView& view,
 """
     ratio = """float BrowserView::GetSideChromeRevealRatio() const {
 """
-    caption_buttons = """void BrowserView::UpdateBreezerCaptionButtons() {
+    caption_buttons = """void BrowserView::ReleaseBreezerAddressFocus() {
+  breezer_address_lock_.reset();
+}
+
+void BrowserView::UpdateBreezerCaptionButtons() {
   if (auto* frame_view = GetFrameView()) {
     frame_view->SetCaptionButtonsOpacity(GetBreezerCaptionButtonsOpacity());
   }
@@ -403,6 +407,8 @@ def _browser_view_header_replacements():
         "  // sidebar and hide with it.\n"
         "  void UpdateBreezerCaptionButtons();\n"
         "  float GetBreezerCaptionButtonsOpacity() const;\n"
+        "  // Breezer: the sidebar's address no longer has the focus it was given.\n"
+        "  void ReleaseBreezerAddressFocus();\n"
         "  // Breezer: the strip kept above the page for window controls.\n"
         "  void SetBreezerControlsStripForLayout(int height) {\n"
         "    breezer_controls_strip_height_ = height;\n"
