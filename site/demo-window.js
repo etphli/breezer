@@ -351,7 +351,10 @@ export function createDemoWindow(host) {
   function open(id) {
     if (state.split === id) state.split = space().active;
     if (state.split === id) state.split = null;
+    // A page found by search joins this space's tabs, so it can be closed and reopened.
+    if (!order().includes(id) && !FAVORITES.some(f => f.id === id)) space().tabs.push(id);
     space().active = id;
+    if (state.drawer) focusNext ||= 'drawer';
     state.drawer = false;
     draw();
     announce(`Opened ${page(id).title}`);
@@ -416,11 +419,11 @@ export function createDemoWindow(host) {
     folder: () => { space().folder.open = !space().folder.open; draw(); },
     space: id => { state.space = id; state.split = null; draw(); announce(`${space().name} space`); },
     ai: () => { state.ai = !state.ai; focusNext = state.ai ? 'ask' : root.clientWidth > 700 ? 'ai-side' : 'ai-top'; draw(); },
-    drawer: () => { state.drawer = !state.drawer; draw(); },
+    drawer: () => { state.drawer = !state.drawer; focusNext = state.drawer ? `tab-${space().active}` : 'drawer'; draw(); },
     look: id => { state.look = id; draw(); },
     scheme: id => { state.scheme = id; draw(); },
     shield: () => {
-      if (!root.querySelector('.news')) { state.space = 'personal'; if (!order().includes('news')) space().tabs.unshift('news'); open('news'); }
+      if (!root.querySelector('.news')) { state.space = 'personal'; state.split = null; if (!order().includes('news')) space().tabs.unshift('news'); open('news'); }
       if (adsShown) blowAds(); else showAds();
       announce(adsShown ? 'Ad blocking is off. The sample ads are showing.' : `Ad blocking is on. ${BLOCKED} requests blocked.`);
     },
@@ -429,7 +432,7 @@ export function createDemoWindow(host) {
   root.addEventListener('click', event => {
     const target = event.target.closest('[data-act]');
     if (target) actions[target.dataset.act](target.dataset.id, target);
-    else if (state.drawer && event.target.closest('.bz-panes')) { state.drawer = false; draw(); }
+    else if (state.drawer && event.target.closest('.bz-panes')) actions.drawer();
   });
   root.addEventListener('submit', event => {
     event.preventDefault();
@@ -452,10 +455,17 @@ export function createDemoWindow(host) {
     if (event.key === 'Tab' && !event.shiftKey && search && event.target.matches('input') && event.target.value && !search.hasAttribute('data-ask')) {
       event.preventDefault();
       askMode(search, true);
+    } else if (search || event.target.closest('.nt-matches')) {
+      // Arrow keys move between the search box and its suggestions.
+      const box = event.target.closest('.nt-center'), stops = [box.querySelector('input'), ...box.querySelectorAll('.nt-matches button')];
+      const step = { ArrowDown: 1, ArrowUp: -1 }[event.key], next = step && stops[stops.indexOf(event.target) + step];
+      if (next) { event.preventDefault(); next.focus({ preventScroll: true }); }
+      else if (event.key === 'Escape') {
+        if (search?.hasAttribute('data-ask')) askMode(search, false);
+        else { stops[0].focus({ preventScroll: true }); box.querySelector('.nt-matches').replaceChildren(); }
+      }
     } else if (event.key === 'Escape') {
-      if (search?.hasAttribute('data-ask')) askMode(search, false);
-      else if (search) search.parentElement.querySelector('.nt-matches').replaceChildren();
-      else if (state.drawer) { state.drawer = false; focusNext = 'drawer'; draw(); }
+      if (state.drawer) actions.drawer();
       else if (state.ai && region.ai.contains(event.target)) actions.ai();
     }
   });

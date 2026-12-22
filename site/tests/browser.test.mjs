@@ -101,6 +101,21 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
     await clickDemo('Close assistant');
     await clickDemo('Studio');
     assert.equal(await panes.locator('h3').innerText(), 'Client brief: a warmer mark');
+    await clickDemo('Split view');
+    assert.equal(await panes.count(), 2);
+    await blocked.click();
+    assert.deepEqual(await panes.locator('h3').allInnerTexts(), ['The slow ferry is back, and nobody is in a hurry']);
+    await blocked.click();
+    await clickDemo('New tab');
+    await search.fill('lisbon');
+    await search.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    assert.equal(await panes.locator('h3').innerText(), 'Alfama on foot');
+    await clickDemo('New tab');
+    await search.fill('flight');
+    await search.press('Enter');
+    assert.equal(await demo.locator('.bz-tab[data-active] .bz-row').innerText(), await panes.locator('h3').innerText());
     await clickDemo('Change the look');
     await clickDemo('Amber');
     await clickDemo('Dark');
@@ -118,6 +133,7 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
     await demo.locator('.news[data-blocked="true"]').waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
     await clickDemo('Tabs');
+    assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('.bz-side'))), true);
     await demo.screenshot({ path: `${evidence}/demo-mobile.png` });
     await clickDemo('New tab');
     await demo.locator('.nt-clock').waitFor();
@@ -126,6 +142,7 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
       await page.setViewportSize({ width: 390, height });
       for (const [guide, part] of [['Summarize a page', '.ai-reply p'], ['Compare two tabs', '.bz-pane:last-child h3']]) {
         await clickDemo(guide);
+        if (part.startsWith('.ai')) await demo.locator(part).getByText(/forty minutes\.$/).waitFor();
         const bounds = await demo.locator(part).boundingBox();
         assert.ok(bounds.y >= 96 && bounds.y + bounds.height <= height, `${guide} at 390×${height}: ${JSON.stringify(bounds)}`);
       }
