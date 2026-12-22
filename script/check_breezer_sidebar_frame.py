@@ -459,6 +459,8 @@ def check_top_chrome(tree):
     require("reveal_side |= workspace && workspace->GetFocusableView()->HasFocus() &&\n"
             "                   (breezer_address_lock_ || workspace->IsEditingText());" in reveal_side,
             "Idle timers must keep the focused drawer available")
+    require(reveal_side.index("zen_side_chrome_animation_.Hide();") < reveal_side.index("contents->Focus();"),
+            "A closing sidebar must give keyboard focus back to the page")
     block = reveal_side.index("if (UsesBreezerSidebarAddress()) {\n    reveal_top = false;")
     require(block > reveal_side.rindex("reveal_top = true;") and
             block < reveal_side.index("zen_top_chrome_animation_.Show();"),

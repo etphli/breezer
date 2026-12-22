@@ -263,6 +263,27 @@ void BrowserView::RevealTopChromeForExtensionsMenu() {
   // Pinned VTS stays visible regardless of cursor position.
 """,
         ),
+        # A hidden view keeps keyboard focus, and the browser's shortcuts with it.
+        (
+            "  } else if (zen_side_chrome_animation_.IsShowing()) {\n"
+            "    zen_side_chrome_animation_.Hide();\n"
+            "  }\n",
+            """  } else if (zen_side_chrome_animation_.IsShowing()) {
+    zen_side_chrome_animation_.Hide();
+#if BUILDFLAG(ENABLE_EXTENSIONS)
+    // A clicked button left keyboard focus in the sidebar. Hidden, it would
+    // swallow Ctrl+L and every other shortcut.
+    auto* workspace = UsesBreezerSidebarAddress()
+                          ? BreezerWorkspaceView::FromBrowser(browser_)
+                          : nullptr;
+    auto* contents = GetActiveWebContents();
+    if (workspace && contents && workspace->GetFocusableView()->HasFocus()) {
+      contents->Focus();
+    }
+#endif
+  }
+""",
+        ),
         *[
             (
                 f"\n{indent}frame_view->SetCaptionButtonsOpacity(GetTopChromeRevealRatio());",
