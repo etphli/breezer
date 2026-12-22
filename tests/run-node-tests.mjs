@@ -20,7 +20,7 @@ const suites = {
   'sidebar-tools': ['tests/containers.test.mjs', ...under('tests/ai', [
     'active-tab-marker-browser.test.mjs', 'container-sidebar-browser.test.mjs', 'favorite-folders-browser.test.mjs', 'folder-preview-browser.test.mjs',
     'peek-options-browser.test.mjs', 'pinned-actions-browser.test.mjs', 'pr-folders.test.mjs', 'pr-folders-live.test.mjs',
-    'sidebar-cache-browser.test.mjs', 'split-pairs-browser.test.mjs', 'tab-cost-browser.test.mjs',
+    'sidebar-cache-browser.test.mjs', 'sidebar-top.test.mjs', 'split-pairs-browser.test.mjs', 'tab-cost-browser.test.mjs',
     'tab-indicators-browser.test.mjs', 'tab-switcher-browser.test.mjs', 'workspace-cleanup-browser.test.mjs',
     'workspace-organization-browser.test.mjs', 'workspace-plugin-menu.test.mjs', 'workspace-recovery-browser.test.mjs',
   ])],

@@ -25,6 +25,10 @@ test('the sidebar carries the toolbar’s buttons beside the window controls', {
       return message.type === 'assistant-ready' ? Boolean(fx.assistant) : undefined;
     };
   });
+  // An installed build, where the assistant is optional.
+  await page.route('**/assistant-build.js', route => route.fulfill({
+    contentType: 'text/javascript', body: "export const ASSISTANT_BUILD = { bytes: 1, sha256: 'test' };",
+  }));
   await page.goto(await suite.base() + '/workspace.html#/sidebar?w=7');
   const top = page.locator('#sidebar-top');
   await top.waitFor();

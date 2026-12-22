@@ -117,8 +117,9 @@ float BrowserView::GetBreezerCaptionButtonsOpacity() const {
     return GetTopChromeRevealRatio();
   }
 #if BUILDFLAG(IS_MAC) && BUILDFLAG(ENABLE_EXTENSIONS)
-  // They sit on the sidebar, so they come and go with it.
-  if (!IsFullscreen()) {
+  // On a left sidebar they come and go with it. A right one leaves them in
+  // their own strip.
+  if (!IsFullscreen() && !IsVerticalTabStripRightAligned()) {
     auto* workspace = BreezerWorkspaceView::FromBrowser(browser_);
     return workspace && workspace->GetVisible() ? GetSideChromeRevealRatio()
                                                 : 0.0f;
@@ -271,6 +272,14 @@ void BrowserView::RevealTopChromeForExtensionsMenu() {
         ),
         (menu_shown, reveal_for_menu + menu_shown),
         (ratio, caption_buttons + ratio),
+        # Also before zen mode starts, and while its animation still runs.
+        (
+            "float BrowserView::GetTopChromeRevealRatio() const {\n",
+            "float BrowserView::GetTopChromeRevealRatio() const {\n"
+            "  if (UsesBreezerSidebarAddress()) {\n"
+            "    return 0.f;\n"
+            "  }\n",
+        ),
         (
             "  // For apps with window-controls-overlay or unframed display mode, see if\n"
             "  // we're in an app defined draggable region so we can return `HTCAPTION`.\n",
@@ -763,8 +772,8 @@ def _layout_replacements():
             "    zen.vertical_tab_strip_top_padding = 0;\n"
             "  }\n"
             "  // Window controls that are not over the sidebar get a strip above the\n"
-            "  // page. On macOS they are drawn over the sidebar and hide with a floating\n"
-            "  // one. Elsewhere the sidebar would cover them, so it starts below them.\n"
+            "  // page. On macOS they are drawn over a sidebar on their side and hide\n"
+            "  // with it. Elsewhere it would cover them, so it starts below them.\n"
             "  int breezer_controls_strip = 0;\n"
             "  bool breezer_sidebar_below_strip = false;\n"
             "  if (breezer_sidebar_address &&\n"
@@ -775,8 +784,7 @@ def _layout_replacements():
             "        delegate().IsVerticalTabStripRightAligned() ? !trailing.IsEmpty()\n"
             "                                                    : !leading.IsEmpty();\n"
             "#if BUILDFLAG(IS_MAC)\n"
-            "    const bool needs_strip =\n"
-            "        !zen.floating_vertical_tab_strip && !controls_beside_sidebar;\n"
+            "    const bool needs_strip = !controls_beside_sidebar;\n"
             "#else\n"
             "    const bool needs_strip = true;\n"
             "    breezer_sidebar_below_strip = controls_beside_sidebar;\n"
@@ -973,8 +981,7 @@ def _layout_replacements():
             "  // Make final visual adjustments required for child views to paint.\n",
             "  if (const auto it = layout.children.find(views().top_container);\n"
             "      it != layout.children.end()) {\n"
-            "    it->second.visibility =\n"
-            "        !breezer_sidebar_address || zen.TopChromeVisible();\n"
+            "    it->second.visibility = !breezer_sidebar_address;\n"
             "  }\n"
             "\n"
             "  // Make final visual adjustments required for child views to paint.\n",

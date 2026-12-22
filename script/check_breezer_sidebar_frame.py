@@ -239,13 +239,12 @@ def controls_strip(layout, floating, leading, trailing, right, mac, active=True)
             "delegate().IsVerticalTabStripRightAligned() ? !trailing.IsEmpty() : !leading.IsEmpty()",
             "The strip must follow the side the window controls are on")
     mac_body, other_body = body.split("#if BUILDFLAG(IS_MAC)\n", 1)[1].split("#endif", 1)[0].split("#else\n")
-    require(" ".join(mac_body.split()) == "const bool needs_strip = "
-            "!zen.floating_vertical_tab_strip && !controls_beside_sidebar;",
-            "macOS draws its controls over the sidebar and hides them with a floating one")
+    require(" ".join(mac_body.split()) == "const bool needs_strip = !controls_beside_sidebar;",
+            "macOS draws its controls over a sidebar on their side, floating or not")
     require("needs_strip = true;" in other_body and
             "breezer_sidebar_below_strip = controls_beside_sidebar;" in other_body,
             "Other systems keep their controls visible, clear of the sidebar and the page")
-    needs = (not floating and not beside) if mac else True
+    needs = not beside if mac else True
     return (max(leading, trailing) if needs and active else 0), (not mac and beside and active)
 
 
@@ -253,7 +252,8 @@ def check_controls_strip(layout, tree):
     for label, args, expected in (
         ("macOS, left sidebar", (False, 30, 0, False, True), (0, False)),
         ("macOS, right sidebar", (False, 30, 0, True, True), (30, False)),
-        ("macOS, floating right sidebar", (True, 30, 0, True, True), (0, False)),
+        ("macOS, floating left sidebar", (True, 30, 0, False, True), (0, False)),
+        ("macOS, floating right sidebar", (True, 30, 0, True, True), (30, False)),
         ("Windows, left sidebar", (False, 0, 32, False, False), (32, False)),
         ("Windows, floating left sidebar", (True, 0, 32, False, False), (32, False)),
         ("Windows, right sidebar", (False, 0, 32, True, False), (32, True)),
@@ -469,13 +469,14 @@ def check_top_chrome(tree):
     require("if (zen.floating_vertical_tab_strip && breezer_sidebar_address) {\n"
             "      floating_style = vertical_right_aligned" in layout,
             "A floating sidebar that meets the window's corner must be square there")
-    require("it->second.visibility =\n        !breezer_sidebar_address || zen.TopChromeVisible();" in layout,
+    require("it->second.visibility = !breezer_sidebar_address;" in layout and
+            "GetTopChromeRevealRatio() const {\n  if (UsesBreezerSidebarAddress()) {\n    return 0.f;" in browser_view,
             "A replaced top bar must not stay drawn and focusable")
     # macOS window controls sit on the sidebar, so they show and hide with it.
     opacity = browser_view.split("float BrowserView::GetBreezerCaptionButtonsOpacity() const {", 1)[1].split("\n}", 1)[0]
     require(opacity.index("return GetTopChromeRevealRatio();") < opacity.index("BUILDFLAG(IS_MAC)") <
-            opacity.index("if (!IsFullscreen()) {") < opacity.index("workspace->GetVisible() ? GetSideChromeRevealRatio()"),
-            "Window controls must follow the sidebar only on macOS, outside fullscreen")
+            opacity.index("if (!IsFullscreen() && !IsVerticalTabStripRightAligned()) {") < opacity.index("workspace->GetVisible() ? GetSideChromeRevealRatio()"),
+            "Window controls must follow only a left sidebar on macOS, outside fullscreen")
     layout_pass = browser_view.split("void BrowserView::Layout(PassKey) {", 1)[1].split("\n}\n", 1)[0]
     require("LayoutSuperclass<views::View>(this);\n  UpdateBreezerCaptionButtons();" in layout_pass and
             "browser_view()->UpdateBreezerCaptionButtons();" in (tree / sidebar_frame.REGION).read_text(),

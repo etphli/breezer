@@ -1,3 +1,4 @@
+import { ASSISTANT_BUILD } from './assistant-build.js';
 import { COMPONENT_KEY } from './assistant-component.js';
 import { cleanLink } from './link-actions.js';
 import { HAS_APP_UPDATER, PLATFORM } from './platform.js';
@@ -173,7 +174,8 @@ function mountPageControls(api, sidebar) {
   });
 
   const showAssistant = async () => {
-    assistant.hidden = !await api.runtime.sendMessage({ type: 'assistant-ready' }).catch(() => false);
+    // A source build has the assistant without installing it.
+    assistant.hidden = Boolean(ASSISTANT_BUILD) && !await api.runtime.sendMessage({ type: 'assistant-ready' }).catch(() => false);
   };
   const onStored = changes => { if (changes[COMPONENT_KEY]) void showAssistant(); };
   api.storage.local.onChanged?.addListener(onStored);
