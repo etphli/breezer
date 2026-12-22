@@ -19,13 +19,19 @@ every accent, glow and the moving-air canvas follow it. Type is Newsreader for
 display and Geist for text, self-hosted from `site/fonts` (SIL Open Font
 License) so the site makes no third-party font requests.
 
-The homepage tour uses screenshots in `site/shots`. For 1.4.0, New Tab,
-Welcome, Appearance, the assistant and What's New came from the signed
-Apple Silicon candidate in a disposable profile. New Tab shows Coast with
-the clock enabled and Organato hidden. The sidebar uses the sample tabs
-from `script/site_screenshots.mjs` with address search off and Split View
-available. Browser control uses an earlier capture. Run the fixture script
-with a temporary output directory to keep the release captures intact.
+The live demo is `site/demo-window.js` and `site/demo-window.css`, started by
+`site/demo.js`. It copies the sample browser in setup
+(`features/ai/extension/setup-window.js`): when that window changes, bring
+the change here too, because Vercel builds only `site/` and cannot import it.
+Its pages, ads and replies are made up. The photos in `site/shots/demo` are
+generated images.
+
+The product screenshots in `site/shots` come from
+`node script/site_screenshots.mjs`. It renders the extension's own pages in
+Chrome with made-up tabs and chats, in the Coast look. Run it again after a
+visible change to New Tab, setup, Settings, the assistant, What's New, the
+sidebar or browser control, and check the alt text in `site/index.html`. The
+control shot draws the real frame over `script/site_booking_page.html`.
 
 Motion lives in the "Motion layer" at the end of `site/site.css` and in
 `site/site.js`: an opening gust (once per browser session, hidden by CSS after

@@ -170,27 +170,29 @@ body::before {
   transition: transform .25s ease-out;
   will-change: transform;
 }
-.app-bar { display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--line); background: oklch(15% .004 85); }
+/* Coast's light window colours, to match the screenshots inside. */
+.app-bar { display: flex; align-items: center; gap: 14px; height: 44px; padding: 0 12px 0 16px; border-bottom: 1px solid #d5dde6; background: #e7edf4; }
 .lights { display: flex; gap: 8px; }
 .lights i { width: 12px; height: 12px; border-radius: 50%; background: #ff5f57; }
 .lights i:nth-child(2) { background: #febc2e; }
 .lights i:nth-child(3) { background: #28c840; }
-.app-url { flex: 1; max-width: 460px; margin: 0 auto; padding: 5px 14px; border-radius: 9px; background: oklch(100% 0 0 / .06); color: var(--mist); font-size: .85rem; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ai-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 9px; background: transparent; color: var(--mist); font: 500 .82rem var(--sans); cursor: pointer; }
-.ai-toggle:hover, .ai-toggle[aria-expanded="true"] { color: var(--ink); background: oklch(100% 0 0 / .07); }
+.app-url { flex: 1; max-width: 460px; margin: 0 auto; padding: 5px 14px; border-radius: 9px; background: #fff; color: #33475c; font-size: .85rem; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ai-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid #c9d3de; border-radius: 9px; background: transparent; color: #33475c; font: 500 .82rem var(--sans); cursor: pointer; }
+.ai-toggle:hover, .ai-toggle[aria-expanded="true"] { color: #12202e; background: #fff; }
 .ai-toggle img { width: 18px; height: 18px; border-radius: 5px; }
 
 .app-body { display: grid; grid-template-columns: .366fr 1.6fr 0fr; aspect-ratio: 1.966; transition: grid-template-columns .6s var(--ease); }
 .app.ai-open .app-body { grid-template-columns: .366fr 1.13fr .47fr; }
 .app-side, .app-view, .app-ai { position: relative; overflow: hidden; min-width: 0; }
-.app-side { border-right: 1px solid var(--line); }
-.app-ai { border-left: 1px solid var(--line); }
+.app-side { border-right: 1px solid #d5dde6; }
+.app-ai { border-left: 1px solid #d5dde6; }
 .app-body img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .app-side img { object-position: 0 0; }
 .app-ai img { object-position: 0 100%; }
 .app-view { background: #0e0e0f; }
 .app-view img { object-position: 50% 0; opacity: 0; transform: scale(1.015); transition: opacity .45s var(--ease), transform .6s var(--ease); }
 .app-view img.on { opacity: 1; transform: none; }
+.app.ai-open [data-view-img="settings"] { object-position: 0 0; }
 
 .views { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 26px; }
 .view-btn { min-height: 44px; padding: 0 18px; border: 1px solid var(--line-2); border-radius: 999px; background: oklch(100% 0 0 / .03); color: var(--mist); font: 500 .98rem var(--sans); cursor: pointer; transition: color .2s, background-color .2s, border-color .2s; }
@@ -242,8 +244,8 @@ body::before {
 
 /* Assistant: a tall panel beside copy, then browser control under a live wave. */
 .assistant-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 380px); gap: clamp(32px, 7vw, 110px); align-items: center; }
-.assistant-panel { border-radius: 22px; aspect-ratio: 800 / 1300; position: relative; }
-.assistant-panel img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 70%; }
+.assistant-panel { border-radius: 22px; aspect-ratio: 800 / 1700; position: relative; }
+.assistant-panel img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; }
 .ticks { list-style: none; margin: 30px 0 0; padding: 0; display: grid; gap: 14px; color: var(--mist); }
 .ticks li { position: relative; padding-left: 32px; }
 .ticks li::before { content: ""; position: absolute; left: 2px; top: .45em; width: 14px; height: 8px; border-left: 2px solid var(--accent-hi); border-bottom: 2px solid var(--accent-hi); transform: rotate(-45deg); }
@@ -392,8 +394,7 @@ body::before {
 @media (prefers-reduced-motion: reduce) { .horizon i { animation: none; } }
 
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.duo .frame img.crop-import, .plate-shot img { object-position: 62% 58%; }
-.plate-shot img { transform: scale(1.9); transform-origin: 64% 66%; }
+.plate-shot img { transform: scale(1.7); transform-origin: 0 48%; }
 
 /* =====================================================================
    Motion layer. Everything below is decoration; all of it switches off
