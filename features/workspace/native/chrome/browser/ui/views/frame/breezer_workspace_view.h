@@ -5,6 +5,7 @@
 #define CHROME_BROWSER_UI_VIEWS_FRAME_BREEZER_WORKSPACE_VIEW_H_
 
 #include <memory>
+#include <vector>
 
 #include "base/functional/callback.h"
 #include "base/memory/raw_ptr.h"
@@ -18,7 +19,9 @@
 #include "extensions/browser/extension_host_registry.h"
 #include "extensions/browser/extension_registry.h"
 #include "extensions/browser/extension_registry_observer.h"
+#include "third_party/blink/public/mojom/page/draggable_region.mojom-forward.h"
 #include "ui/base/metadata/metadata_header_macros.h"
+#include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/rounded_corners_f.h"
 #include "ui/views/view.h"
 
@@ -44,7 +47,7 @@ class ExtensionViewHost;
 // over the top of the document. That band is reported to the document as the
 // CSS titlebar-area-* environment variables (the same values an installed web
 // app gets with Window Controls Overlay) and drags the window like the rest of
-// the title bar.
+// the title bar, except where the document says `app-region: no-drag`.
 class BreezerWorkspaceView final
     : public views::View,
       public ExtensionViewViews::Observer,
@@ -72,13 +75,17 @@ class BreezerWorkspaceView final
 
   bool is_available() const;
   views::View* GetFocusableView() const;
-  bool FocusAddress(base::OnceClosure fallback);
+  // Focuses the sidebar's address field. False when there is none to focus.
+  bool FocusAddress();
+  // Whether a text field in the sidebar has focus.
+  bool IsEditingText() const;
 
   // Sets the title bar band drawn over the top of the document: `height` from
   // the top edge, with the window controls covering `controls_width` at the
   // leading edge. A zero height means no band.
   void SetTitlebar(int height, int controls_width);
-  // True for points, in this view's coordinates, inside the title bar band.
+  // True for points, in this view's coordinates, that drag the window: the
+  // title bar band without the document's own buttons in it.
   bool IsPointInTitlebar(const gfx::Point& point) const;
   // Clips the document to the region's floating shape.
   void SetCornerRadii(const gfx::RoundedCornersF& radii);
@@ -106,6 +113,8 @@ class BreezerWorkspaceView final
   content::RenderFrameHost* GetSidebarFrame() const;
   void UpdateToolbarBackground();
   void HandleCloseExtensionHost(extensions::ExtensionHost* host);
+  void OnDraggableRegionsChanged(
+      const std::vector<blink::mojom::DraggableRegionPtr>& regions);
   void OnNumberedTabResult(int index,
                           TabStripUserGestureDetails gesture,
                           base::Value handled);
@@ -115,6 +124,7 @@ class BreezerWorkspaceView final
 
   // content::WebContentsObserver:
   void PrimaryMainDocumentElementAvailable() override;
+  void OnFocusChangedInPage(const content::FocusedNodeDetails& details) override;
 
   // extensions::ExtensionHostRegistry::Observer:
   void OnExtensionHostRenderProcessGone(
@@ -136,6 +146,8 @@ class BreezerWorkspaceView final
   bool was_available_ = false;
   int titlebar_height_ = 0;
   int titlebar_controls_width_ = 0;
+  // The document's `app-region: no-drag` areas.
+  std::vector<gfx::Rect> no_drag_areas_;
   gfx::RoundedCornersF corner_radii_;
 
   base::ScopedObservation<extensions::ExtensionRegistry,

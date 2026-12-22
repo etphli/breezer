@@ -102,6 +102,7 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   /* When the sidebar runs the full window height, the window controls sit in
      this band and the browser drags the window from it. Zero otherwise. */
   --titlebar-h: env(titlebar-area-height, 0px);
+  --titlebar-x: env(titlebar-area-x, 0px);
   padding-top: var(--titlebar-h);
   font-size: var(--fs);
   line-height: calc(var(--fs) * 1.35);

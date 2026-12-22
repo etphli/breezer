@@ -21,7 +21,7 @@ try {
   context.setDefaultTimeout(10000);
   const page = await context.newPage();
   await page.goto(origin + 'browser-setup.html');
-  assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '1.4.1');
+  assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '1.4.2');
   const store = seed().local['workspace.v1'];
   const model = store.spaces[0].pinned[0];
   model.open = false;

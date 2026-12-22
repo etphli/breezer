@@ -262,7 +262,12 @@ test('rows that cannot take effect in the current layout are marked muted', asyn
   const page = await openSettings();
   const row = (id) => page.$(id).closest('.setting-row').classList.contains('muted-row');
   assert.equal(row('always-show-sidebar'), false);
+  assert.equal(row('always-show-top-bar'), true, 'the address in the sidebar replaces the top bar');
+  assert.match(page.$('layout-preview-summary').textContent, /Address in the sidebar\.$/);
+  await page.storage.local.set({ breezerExperiments: { sidebarSearch: false } });
+  await settle();
   assert.equal(row('always-show-top-bar'), false);
+  assert.match(page.$('layout-preview-summary').textContent, /Top bar visible\.$/);
   userClick(page.$('frameless'));
   await settle();
   assert.equal(row('always-show-sidebar'), true, 'sidebar pin only applies in frameless mode');

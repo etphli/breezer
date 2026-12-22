@@ -203,6 +203,14 @@ test('the 1.4.1 patch follows the 1.4 highlights and includes four local illustr
   assert.match(html, /href="#patch-141"/);
 });
 
+test('the 1.4.2 patch follows 1.4.1 and says where tab containers went', () => {
+  const patch = html.match(/<section class="patch-notes" id="patch-142"[\s\S]*?<\/section>/)?.[0];
+  assert.ok(patch && html.indexOf(patch) > html.indexOf('id="patch-141"'));
+  assert.match(patch, /Update 1\.4\.2/);
+  assert.match(patch, /Tab containers are now off until you turn them on in Settings/);
+  assert.match(html, /href="#patch-142"/);
+});
+
 test('illustrates each highlight and uses unique heading IDs', () => {
   const features = [...html.matchAll(/<article class="feature[^"]*" aria-labelledby="([^"]+)">([\s\S]*?)<\/article>/g)];
   assert.equal(features.length, 6);

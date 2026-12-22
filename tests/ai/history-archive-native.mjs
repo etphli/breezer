@@ -18,7 +18,7 @@ async function inProfile(name, run) {
   try {
     const page = await context.newPage();
     await page.goto(origin + 'history-view.html');
-    assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '1.4.1');
+    assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '1.4.2');
     await page.click('#imported');
     await run(page);
     assert.equal(await page.evaluate(() => chrome.permissions.contains({ permissions: ['history'] })), false);

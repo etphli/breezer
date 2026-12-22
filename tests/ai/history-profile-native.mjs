@@ -29,7 +29,7 @@ async function checkProfile(name, restart) {
     });
     const page = await context.newPage();
     await page.goto(history);
-    assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '1.4.1');
+    assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '1.4.2');
     await page.locator('#allow').waitFor();
     const base = origin + name + '/';
     const older = base + 'Notes', newer = base + 'Calendar';

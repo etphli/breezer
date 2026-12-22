@@ -27,6 +27,16 @@ test('packaged sidebar mounts the account picker and keeps narrow layouts usable
   });
   await page.goto(await suite.base() + '/workspace.html#/sidebar?w=7');
   const button = page.locator('#tab-containers');
+  // Off until someone asks for it in Settings, and hidden again when turned off.
+  await button.waitFor({ state: 'attached' });
+  const show = tabContainers => page.evaluate(value =>
+    chrome.storage.local.set({ breezerExperiments: { tabContainers: value } }), tabContainers);
+  assert.equal(await button.isVisible(), false);
+  await show(true);
+  await button.waitFor();
+  await show(false);
+  await button.waitFor({ state: 'hidden' });
+  await show(true);
   await button.focus();
   await page.keyboard.press('Enter');
   const name = page.getByRole('textbox', { name: 'Container name' });

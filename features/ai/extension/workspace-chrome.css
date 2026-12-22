@@ -1,3 +1,27 @@
+/* The toolbar's buttons, level with the window controls. The band around them
+   drags the window. */
+.sidebar-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  margin-top: calc(-1 * var(--titlebar-h));
+  padding-inline: calc(var(--titlebar-x) + 6px) 8px;
+}
+#sidebar-top button { flex: none; -webkit-app-region: no-drag; app-region: no-drag; }
+#sidebar-toggle { margin-inline-end: auto; }
+#sidebar-toggle svg { stroke-width: 1.35; }
+.sidebar-top:not([hidden]) + .sidebar-address-row { padding-top: 4px; }
+/* The window controls leave no room beside them. */
+@container sidebar (max-width: 215px) {
+  .sidebar-top { margin-top: 0; padding-inline: 8px; }
+}
+@container sidebar (max-width: 150px) {
+  .sidebar-top { flex-wrap: wrap; justify-content: center; height: auto; padding-inline: 2px; }
+  #sidebar-toggle { margin-inline-end: 0; }
+}
+
 .sidebar-address-row {
   flex: none;
   display: flex;
@@ -84,7 +108,8 @@
 .sidebar-address-suggestions .suggestion-detail { font-size: var(--fs-small); }
 .sidebar-address-suggestions .suggestion:hover,
 .sidebar-address-suggestions .suggestion[aria-selected="true"] { background: var(--press); }
-#sidebar-extensions { flex: none; width: 32px; height: 34px; }
+#sidebar-assistant, #sidebar-extensions { flex: none; width: 28px; height: 34px; }
+#sidebar-assistant svg { stroke-width: 2; }
 .sidebar-address-row[data-address="off"] { display: none; }
 #sidebar-extensions svg { stroke-width: 1.35; }
 
@@ -92,6 +117,7 @@
   .sidebar-address-row { flex-direction: column; padding: 6px 4px 0; }
   .sidebar-address { flex: none; width: 100%; padding-inline: 5px; gap: 4px; }
   .sidebar-address-display { inset-inline: 24px 5px; }
+  #sidebar-assistant, #sidebar-extensions { height: 28px; }
 }
 
 .sidebar-address svg, .sidebar-update svg { flex: none; width: 15px; height: 15px; }
