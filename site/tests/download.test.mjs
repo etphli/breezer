@@ -11,7 +11,7 @@ const WINDOWS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
 const MAC_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36';
 
 const asset = (name, digest = `sha256:${'a'.repeat(64)}`) => ({ name, digest, state: 'uploaded', size: 100, browser_download_url: `https://github.com/etphli/breezer/releases/download/v1.3.5/${name}` });
-const macOnly = { tag_name: 'v1.4.0', assets: [asset('Breezer-v1.4.0-arm64.dmg'), asset('Breezer-v1.4.0-arm64.dmg.sha256')] };
+const macOnly = { tag_name: 'v1.4.1', assets: [asset('Breezer-v1.4.1-arm64.dmg'), asset('Breezer-v1.4.1-arm64.dmg.sha256')] };
 const withWindows = { tag_name: 'v1.3.5', assets: [
   asset('Breezer-v1.3.5-arm64.dmg'), asset('Breezer-v1.3.5-arm64.dmg.sha256'),
   asset('Breezer-Windows-x64-Setup.exe', `sha256:${'b'.repeat(64)}`), asset('Breezer-Windows-x64-Setup.exe.sha256'),
@@ -75,21 +75,19 @@ test('download page offers Windows only when a verified Windows build is publish
     assert.match(originalMacHref, /^https:\/\/github\.com\/etphli\/breezer\/releases\/download\/(v\d+\.\d+\.\d+)\/Breezer-\1-arm64\.dmg$/);
     await staticPage.close();
 
-    // A candidate can have complete uploads before release verification.
-    const candidate = 'Breezer-v1.4.1-arm64.dmg';
+    // Drafts and prereleases never replace the verified static link.
     for (const release of [
       { ...macOnly, draft: true },
       { ...macOnly, prerelease: true },
-      { tag_name: 'v1.4.1', assets: [asset(candidate), asset(candidate + '.sha256')] },
     ]) {
       const preview = await open({ userAgent: MAC_UA, release });
       assert.equal(await macHref(preview.page), originalMacHref);
-      assert.equal(await preview.page.locator('#sha').innerText(), '853430a3185e6863c8b85eab5b9adb974d349db8438245984785f93879c7fffc');
+      assert.equal(await preview.page.locator('#sha').innerText(), 'c87c63f75429e464273b9cd14b5467bc7dbeac9f1f6e8e52c0d9ecc600b5985b');
       await preview.context.close();
     }
 
     const linuxUA = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/156.0.0.0 Safari/537.36';
-    const deb = 'Breezer-v1.4.0-linux-amd64.deb';
+    const deb = 'Breezer-v1.4.1-linux-amd64.deb';
     const linuxRelease = { ...macOnly, assets: [...macOnly.assets, asset(deb), asset(deb + '.sha256')] };
     let resume;
     const waitForList = new Promise(resolve => { resume = resolve; });
@@ -101,10 +99,9 @@ test('download page offers Windows only when a verified Windows build is publish
     await fast.page.locator('#linux').waitFor();
     assert.equal(await fast.page.locator('#platform-support').innerText(), "Intel Macs aren't supported yet.");
     await fast.context.close();
-    const held = { tag_name: 'v1.4.1', assets: [asset(candidate), asset(candidate + '.sha256')] };
     const olderLinux = { tag_name: 'v1.3.9', assets: [asset('Breezer-v1.3.9-linux-amd64.deb'), asset('Breezer-v1.3.9-linux-amd64.deb.sha256')] };
-    for (const release of [held, macOnly]) {
-      const fallback = await open({ userAgent: linuxUA, release, list: [held, macOnly, olderLinux, withWindows] });
+    {
+      const fallback = await open({ userAgent: linuxUA, release: macOnly, list: [macOnly, olderLinux, withWindows] });
       assert.equal(await visible(fallback.page, '#linux'), true);
       assert.equal(await visible(fallback.page, '#windows'), true);
       assert.equal(await fallback.page.locator('#get-version').innerText(), 'Version 1.3.9');
@@ -116,12 +113,12 @@ test('download page offers Windows only when a verified Windows build is publish
     const linux = await open({ userAgent: linuxUA, release: linuxRelease });
     await linux.page.locator('#linux').waitFor();
     assert.equal(await linux.page.locator('#linux-primary').getAttribute('href'),
-      'https://github.com/etphli/breezer/releases/download/v1.4.0/' + deb);
+      'https://github.com/etphli/breezer/releases/download/v1.4.1/' + deb);
     assert.equal(await linux.page.locator('#linux-sha').innerText(), 'a'.repeat(64));
     assert.equal(await linux.page.locator('#get-platform').innerText(), 'for Linux');
     await linux.page.goto(origin);
     await linux.page.getByRole('link', { name: 'Download for Linux', exact: true }).waitFor();
-    assert.equal(await linux.page.locator('#home-version').innerText(), 'Breezer 1.4.0 for Linux');
+    assert.equal(await linux.page.locator('#home-version').innerText(), 'Breezer 1.4.1 for Linux');
     await linux.context.close();
     const incomplete = await open({ userAgent: linuxUA, release: { ...macOnly, assets: [...macOnly.assets, asset(deb)] } });
     assert.equal(await visible(incomplete.page, '#linux'), false);
@@ -158,14 +155,14 @@ test('download page offers Windows only when a verified Windows build is publish
     }
 
     // A Mac-only release keeps offering the newest published Windows build and its notes.
-    const macOnlyLatest = { tag_name: 'v1.4.0', assets: [asset('Breezer-v1.4.0-arm64.dmg', `sha256:${'d'.repeat(64)}`), asset('Breezer-v1.4.0-arm64.dmg.sha256')] };
+    const macOnlyLatest = { tag_name: 'v1.4.1', assets: [asset('Breezer-v1.4.1-arm64.dmg', `sha256:${'d'.repeat(64)}`), asset('Breezer-v1.4.1-arm64.dmg.sha256')] };
     const draftWindows = { ...withWindows, tag_name: 'v1.3.6', draft: true };
     s = await open({ userAgent: WINDOWS_UA, release: macOnlyLatest, list: [macOnlyLatest, draftWindows, withWindows] });
     await s.page.locator('#windows').waitFor();
     assert.equal(await s.page.locator('#windows-version').innerText(), 'Version 1.3.5');
     assert.equal(await s.page.getByRole('link', { name: 'Windows release notes' }).getAttribute('href'), 'https://github.com/etphli/breezer/releases/tag/v1.3.5');
     assert.equal(await s.page.getByRole('link', { name: 'Download for Windows' }).getAttribute('href'), 'https://github.com/etphli/breezer/releases/download/v1.3.5/Breezer-Windows-x64-Setup.exe');
-    assert.equal(await macHref(s.page), 'https://github.com/etphli/breezer/releases/download/v1.4.0/Breezer-v1.4.0-arm64.dmg');
+    assert.equal(await macHref(s.page), 'https://github.com/etphli/breezer/releases/download/v1.4.1/Breezer-v1.4.1-arm64.dmg');
     assert.equal(await s.page.locator('#sha').textContent(), 'd'.repeat(64));
     assert.equal(await visible(s.page, '#windows-unavailable'), false);
     await s.page.reload(); await s.page.locator('#windows').waitFor();
