@@ -153,7 +153,6 @@ def build(build_dir, core, platform, expected, jobs, gen_only):
         command = ["ninja", "-C", OUTPUT, f"-j{limit}", "-k0", "chrome", "chrome_sandbox"]
         if subprocess.run(command, cwd=source).returncode == 0:
             strip_symbols(source, output)
-            write_marker(output / ".breezer-linux-built.json", expected)
             return
     raise ValueError("Compilation failed. Ninja's output above names each failed step.")
 

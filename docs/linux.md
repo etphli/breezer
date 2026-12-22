@@ -1,18 +1,22 @@
 # Breezer for Linux
 
-Breezer ships as a `.deb` for Debian and Ubuntu on x86-64. The first package, 1.4.2, passed the [acceptance run below](#evidence). Repeat that run for every release and follow the [release policy](../RELEASE_POLICY.md) before publication.
+Breezer ships as a `.deb` for Debian and Ubuntu on x86-64, starting with 1.4.2. That version passed clean-install and desktop checks. An upgrade, a physical computer and a few other checks are [still outstanding](#evidence). Follow the [release policy](../RELEASE_POLICY.md) before each publication.
 
 ## Build from source
 
-`script/linux/build_breezer.py` fetches the pinned Chromium source, applies the Helium patches and the Breezer overlays, and compiles. Use an x86-64 Debian or Ubuntu host with at least 16 GB of memory.
+`script/linux/build_breezer.py` fetches pinned Chromium source, applies the Helium patches and the Breezer overlays, and compiles. Use an x86-64 Debian or Ubuntu host with at least 16 GB of memory. The 1.4.2 build used Ubuntu 24.04.5 with Python 3.12.3, Ninja 1.11.1, gperf 3.1, Bison 3.8.2, flex 2.6.4, zstd 1.5.5 and Pillow 10.2.0. Install those first. The packages come from the distribution and are not pinned.
 
 ```sh
+sudo apt install git python3 python3-pil python3-requests ninja-build zstd gperf bison flex pkg-config desktop-file-utils
+DIR="$HOME/breezer-linux"
 python3 script/linux/build_breezer.py prepare --build-dir "$DIR"
 python3 script/linux/build_breezer.py build --build-dir "$DIR" -j 8
 python3 script/package_breezer_linux.py package "$DIR/src/out/Release" build/linux-candidate
 ```
 
-[`upstream.linux.lock.json`](../upstream.linux.lock.json) pins every input by hash. Link-time optimization, profile-guided optimization and control-flow integrity are off, because linking with them needs more memory than the 16 GB build PC has. The sandbox is unaffected. Turn them on once a larger build host is available. The blocker runs without the [compiled filter lists](../features/performance/README.md), a Mac startup optimization, and uses the same lists.
+[`upstream.linux.lock.json`](../upstream.linux.lock.json) pins the Helium Linux commit and the two Chromium archives. [`upstream.lock.json`](../upstream.lock.json) pins the shared Helium core. The `downloads.ini` and `deps.ini` files in those two commits hold the hashes of the remaining downloads.
+
+Link-time optimization, profile-guided optimization and control-flow integrity are off, because linking with them needs more memory than the 16 GB build PC has. The sandbox is unaffected. Turn them on once a larger build host is available. The blocker runs without the [compiled filter lists](../features/performance/README.md), a Mac startup optimization, and uses the same lists.
 
 ## Package another tree
 
@@ -101,10 +105,10 @@ Version 1.4.2 was built on 23 December 2026 from `4e2c31a3a69e3ed383c43dc41d5a03
 
 `chrome://sandbox` reported an adequate sandbox on Ubuntu.
 
-These were not tested:
+Outstanding acceptance checks:
 
 - A physical Linux computer, a graphics card, sound, and the GNOME or KDE desktops.
-- An upgrade. 1.4.2 is the first Linux package, so there is nothing to upgrade from. Run step 3 above for the next release.
+- The upgrade rehearsal in step 3. 1.4.2 is the first Linux package, and no earlier baseline was built. Run it before the next release.
 - Login launch, dictionary download and interrupted downloads.
 
 WSLg, the display built into Windows, crashed in its own `weston` process during these tests and showed no frames. Use Xvfb or a separate Weston there.
