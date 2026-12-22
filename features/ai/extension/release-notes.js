@@ -6,6 +6,8 @@ export const RELEASE_SEEN_KEY = 'breezer.releaseNotesSeen';
 // 1.0 saved only the workspace, so a v1.0 profile may have nothing else.
 const EARLIER_USE_KEYS = ['settings.onboarding.v1', 'breezerProfile', STORE_KEY];
 
+const NEW_TAB = /^chrome:\/\/(newtab|new-tab-page)\/?$/;
+
 // The workspace is written only when it changes, but an untouched default store
 // (whatever its rev) is not a sign of earlier use.
 const untouchedStore = (value) => {
@@ -32,7 +34,12 @@ export function installReleaseNotes(api) {
     if (!window) return;
     const url = firstRun ? setupUrl : notesUrl;
     const tabs = await api.tabs.query({ url: url.split('#')[0] });
-    if (!tabs.some(tab => !tab.incognito && (!firstRun || tab.url === setupUrl))) await api.tabs.create({ windowId: window.id, url, active: true });
+    if (!tabs.some(tab => !tab.incognito && (!firstRun || tab.url === setupUrl))) {
+      // Setup takes over the blank tab a new profile starts with, and turns back into it.
+      const [only, ...others] = firstRun ? await api.tabs.query({ windowId: window.id }) : [];
+      if (only && !others.length && NEW_TAB.test(only.pendingUrl || only.url)) await api.tabs.update(only.id, { url });
+      else await api.tabs.create({ windowId: window.id, url, active: true });
+    }
     await api.storage.local.set(firstRun
       ? { [RELEASE_SEEN_KEY]: RELEASE_PAGE_VERSION, [SETUP_KEY]: { step: 'welcome', completed: false } }
       : { [RELEASE_SEEN_KEY]: RELEASE_PAGE_VERSION });

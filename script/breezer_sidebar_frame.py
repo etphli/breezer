@@ -18,6 +18,9 @@ the vertical tab strip region after the workspace replacements have run.
 - The unpinned (zen mode) sidebar keeps its native resize edge, placed at the
   region's own right edge rather than in its parent's coordinates.
 
+- First-run setup (first-run.html) has the whole window: no tabs, toolbar or
+  rounded page frame. They slide in when it closes. chrome://setup is not opened.
+
 A hidden floating sidebar, fullscreen,
 a collapsed rail, a hidden autoHide sidebar, a right-aligned sidebar, and
 windows that show Chromium's own tab rows keep the upstream layout.
@@ -72,7 +75,7 @@ bool UsesBreezerNewTabSearch(const BrowserView& view,
 
 """ + pinned.replace(
         "return zen_mode_enabled_ &&",
-        "return zen_mode_enabled_ && !UsesBreezerSidebarAddress() &&",
+        "return zen_mode_enabled_ && !breezer_setup_ && !UsesBreezerSidebarAddress() &&",
     )
     watch_top_chrome = """  registrar_.Add(
       prefs::kHeliumZenModeTopChromePinned,
@@ -97,6 +100,34 @@ bool UsesBreezerNewTabSearch(const BrowserView& view,
   }
   UpdateZenModeState();
   OnZenModeTopChromePinnedPrefChanged();
+  InvalidateLayout();
+}
+
+void BrowserView::UpdateBreezerSetup(content::WebContents* contents) {
+  const GURL& url = contents->GetVisibleURL();
+  const bool setup = GetIsNormalType() && !GetProfile()->IsOffTheRecord() &&
+                     url.SchemeIs("chrome-extension") &&
+                     url.host() == breezer_workspace::kExtensionId &&
+                     url.path() == "/first-run.html";
+  if (setup == breezer_setup_) {
+    return;
+  }
+  breezer_setup_ = setup;
+  UpdateZenModeState();
+  if (setup) {
+    zen_top_chrome_animation_.Reset(0);
+    zen_side_chrome_animation_.Reset(0);
+    if (auto* frame_view = GetFrameView()) {
+      frame_view->SetCaptionButtonsOpacity(1.0f);
+    }
+  } else {
+    // The chosen layout slides in around the first page.
+    UpdateZenModeReveal(/*reveal_top=*/false, /*reveal_side=*/false);
+  }
+  UpdateZenModeExpandOnHoverLock();
+  if (multi_contents_view_) {
+    multi_contents_view_->OnBreezerSetupChanged();
+  }
   InvalidateLayout();
 }
 
@@ -129,13 +160,14 @@ void BrowserView::RevealTopChromeForExtensionsMenu() {
         (
             "return controller && controller->IsZenModeEnabled() && GetIsNormalType() &&",
             "return controller && GetIsNormalType() &&\n"
-            "         (controller->IsZenModeEnabled() || UsesBreezerSidebarAddress()) &&",
+            "         (controller->IsZenModeEnabled() || breezer_setup_ ||\n"
+            "          UsesBreezerSidebarAddress()) &&",
         ),
         (
             side_pinned,
             """bool BrowserView::IsZenModeSideChromePinned() const {
   auto* controller = HeliumLayoutStateController::From(browser_);
-  return zen_mode_enabled_ &&
+  return zen_mode_enabled_ && !breezer_setup_ &&
          ((controller && !controller->IsZenModeEnabled()) ||
           browser_->GetProfile()->GetPrefs()->GetBoolean(
               prefs::kHeliumZenModeSidebarPinned));
@@ -164,6 +196,12 @@ void BrowserView::RevealTopChromeForExtensionsMenu() {
   }
 #endif
 
+  // First-run setup has the whole window. Nothing slides in over it.
+  if (breezer_setup_) {
+    reveal_top = false;
+    reveal_side = false;
+  }
+
   // Pinned VTS stays visible regardless of cursor position.
 """,
         ),
@@ -176,7 +214,9 @@ void BrowserView::RevealTopChromeForExtensionsMenu() {
             (
                 f"\n{indent}frame_view->SetCaptionButtonsOpacity(GetTopChromeRevealRatio());",
                 f"\n{indent}frame_view->SetCaptionButtonsOpacity(\n"
-                f"{indent}    UsesBreezerSidebarAddress() ? 1.0f : GetTopChromeRevealRatio());",
+                f"{indent}    breezer_setup_ || UsesBreezerSidebarAddress()\n"
+                f"{indent}        ? 1.0f\n"
+                f"{indent}        : GetTopChromeRevealRatio());",
             )
             for indent in ("      ", "        ")
         ],
@@ -187,6 +227,28 @@ void BrowserView::RevealTopChromeForExtensionsMenu() {
             "  GetFrameView()->OnTabStripStateChanged();",
         ),
         (menu_shown, reveal_for_menu + menu_shown),
+        (
+            '#include "chrome/browser/ui/views/frame/browser_frame_view.h"\n',
+            '#include "chrome/browser/ui/views/frame/breezer_launch.h"\n'
+            '#include "chrome/browser/ui/views/frame/browser_frame_view.h"\n',
+        ),
+        (
+            "  auto weak_ptr = weak_ptr_factory_.GetWeakPtr();\n"
+            "  browser_widget_->Show();\n",
+            "  auto weak_ptr = weak_ptr_factory_.GetWeakPtr();\n"
+            "  breezer_launch::HoldFirstWindow(browser_);\n"
+            "  browser_widget_->Show();\n",
+        ),
+        (
+            "  WebContentsObserver::Observe(new_contents);\n",
+            "  WebContentsObserver::Observe(new_contents);\n"
+            "  UpdateBreezerSetup(new_contents);\n",
+        ),
+        (
+            "  if (AppUsesUnframedMode() && !window_management_subscription_id_) {\n",
+            "  UpdateBreezerSetup(navigation_handle->GetWebContents());\n\n"
+            "  if (AppUsesUnframedMode() && !window_management_subscription_id_) {\n",
+        ),
         (
             focus,
             """  ++breezer_address_focus_request_;
@@ -255,12 +317,16 @@ def _browser_view_header_replacements():
         "  void FocusFallbackLocationBar(unsigned request);\n"
         "  void FocusNativeLocationBar(bool is_user_initiated);\n"
         "  void OnBreezerSidebarAddressChanged();\n"
+        "  // Breezer: first-run setup fills the window, without tabs or toolbar.\n"
+        "  bool IsBreezerSetup() const { return breezer_setup_; }\n"
+        "  void UpdateBreezerSetup(content::WebContents* contents);\n"
         "  // Breezer: shows an unpinned top bar before the extensions menu opens.\n"
         "  void RevealTopChromeForExtensionsMenu();\n",
     ), (
         "  bool zen_mode_enabled_ = false;\n",
         "  bool zen_mode_enabled_ = false;\n"
-        "  unsigned breezer_address_focus_request_ = 0;\n",
+        "  unsigned breezer_address_focus_request_ = 0;\n"
+        "  bool breezer_setup_ = false;\n",
     )]
 
 
@@ -876,6 +942,41 @@ def _toolbar_replacements():
     ]
 
 
+def _setup_replacements():
+    """Breezer's own setup replaces chrome://setup and gets the whole window."""
+    contents = "chrome/browser/ui/views/frame/multi_contents_view"
+    return {
+        f"{contents}.h": [(
+            '  void MaybeUpdateContentsBorderAndOverlay();\n',
+            '  void MaybeUpdateContentsBorderAndOverlay();\n'
+            '  // Breezer: first-run setup reaches the window edges.\n'
+            '  void OnBreezerSetupChanged();\n',
+        )],
+        f"{contents}.cc": [(
+            '  return browser_view_->GetIsNormalType() && is_rounded_frame_pref_enabled_ &&\n',
+            '  return browser_view_->GetIsNormalType() && is_rounded_frame_pref_enabled_ &&\n'
+            '         !browser_view_->IsBreezerSetup() &&\n',
+        ), (
+            'void MultiContentsView::MaybeUpdateBorderForZenReveal() {\n',
+            'void MultiContentsView::OnBreezerSetupChanged() {\n'
+            '  UpdateContentsBorderAndOverlay();\n'
+            '  InvalidateLayout();\n'
+            '}\n'
+            '\n'
+            'void MultiContentsView::MaybeUpdateBorderForZenReveal() {\n',
+        )],
+        "chrome/browser/ui/startup/startup_browser_creator_impl.cc": [(
+            '    if (!profile_->GetPrefs()->GetBoolean(prefs::kHeliumDidOnboarding)) {\n'
+            '      UrlsToTabs({GURL(chrome::kHeliumSetupURL)}, &tabs);\n'
+            '      return {tabs, LaunchResult::kWithGivenUrls};\n'
+            '    }\n',
+            '    // Breezer: the extension opens first-run.html in a new profile. It asks\n'
+            '    // about the connected services that chrome://setup asked about.\n'
+            '    profile_->GetPrefs()->SetBoolean(prefs::kHeliumDidOnboarding, true);\n',
+        )],
+    }
+
+
 def replacements():
     """Per-file (before, after) pairs, applied after the workspace replacements."""
     return {
@@ -904,6 +1005,7 @@ def replacements():
             "    browser_view_->FullscreenStateChanged();\n"
             "    UpdateBackground();\n",
         )],
+        **_setup_replacements(),
     }
 
 
