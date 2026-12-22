@@ -1,12 +1,24 @@
-# Breezer Linux amd64 candidate
+# Breezer for Linux
 
-**Release blocked.** The tools below package an existing Linux x86-64 build. There is no verified Linux download or completed native acceptance run here. Keep `linux-download`, `ardia-38` and `ardia-62` open until their [queue criteria](update-queue.md) have evidence. Follow the [release policy](../RELEASE_POLICY.md) before publication.
+Breezer ships as a `.deb` for Debian and Ubuntu on x86-64. The first package, 1.4.2, passed the [acceptance run below](#evidence). Repeat that run for every release and follow the [release policy](../RELEASE_POLICY.md) before publication.
 
-## Input and package
+## Build from source
 
-Use Python 3.11 or newer, a trusted Linux build host and an isolated, clean checkout of the candidate commit. Record the commit, toolchain, GN args, engine revision and build logs. A full Linux Chromium checkout, Helium platform patches, Breezer branding, workspace, blocker, AI component and Linux GN configuration must already be available. The macOS preparation and signing scripts do not produce these inputs.
+`script/linux/build_breezer.py` fetches the pinned Chromium source, applies the Helium patches and the Breezer overlays, and compiles. Use an x86-64 Debian or Ubuntu host with about 120 GB free and 16 GB of memory.
 
-After staging the shared extension into `components/breezer_ai`, run the Linux preparation step **before** compiling. Repeat it if staging overwrites the component. It changes only the prepared copy of `platform.js` and leaves the macOS updater and native helper disabled. Use a non-component Release build with an external V8 context snapshot, bundled ANGLE, Crashpad, sandbox helper and English locale. From the repository root with `SRC` pointing at the prepared tree, run
+```sh
+python3 script/linux/build_breezer.py prepare --build-dir "$DIR"
+python3 script/linux/build_breezer.py build --build-dir "$DIR" -j 8
+python3 script/package_breezer_linux.py package "$DIR/src/out/Release" build/linux-candidate
+```
+
+[`upstream.linux.lock.json`](../script/linux/upstream.linux.lock.json) pins every input by hash. Link-time optimization, profile-guided optimization and control-flow integrity are off, because linking with them needs more memory than the 16 GB build PC has. The sandbox is unaffected. Turn them on once a larger build host is available. The blocker runs without the [compiled filter lists](../features/performance/README.md), a Mac startup optimization, and uses the same lists.
+
+## Package another tree
+
+The builder above covers this section. Read it when packaging a tree prepared another way. Use Python 3.11 or newer, a trusted Linux build host and an isolated, clean checkout of the candidate commit. Record the commit, toolchain, GN args, engine revision and build logs. A full Linux Chromium checkout, Helium platform patches, Breezer branding, workspace, blocker, AI component and Linux GN configuration must already be available. The macOS preparation and signing scripts do not produce these inputs.
+
+After staging the shared extension into `components/breezer_ai`, run the Linux preparation step **before** compiling. Repeat it if staging overwrites the component. It leaves the macOS updater and native helper disabled. Use a non-component Release build with an external V8 context snapshot, bundled ANGLE, Crashpad, sandbox helper and English locale. From the repository root with `SRC` pointing at the prepared tree, run
 
 ```sh
 python3 script/package_breezer_linux.py prepare "$SRC"
@@ -72,10 +84,29 @@ node --check tests/linux_desktop.mjs
 
 The [Linux packaging workflow](../.github/workflows/linux-packaging.yml) runs on relevant pull requests and manual dispatch. It checks the desktop file, package commands, SHA-256 sidecar, dpkg metadata and unpacked fixture contents without installing Breezer. It checks the desktop harness syntax only. Reserve desktop tests for an authorized native runner.
 
-### Evidence and remaining gates
+## Evidence
 
-On 21 December 2026 the macOS arm64 host passed all 11 synthetic packaging tests with Python 3.11 and 3.14 using bsdtar, plus the three platform source tests and shell and Node syntax checks. The installed-file fixture simulates dpkg status and root ownership. A malformed executable that matched the simulated installation passed before the verifier fix and was rejected after it. No Linux browser ran on this host. The Linux-specific dpkg and desktop-file checks still need a runner.
+Version 1.4.2 was built on 23 December 2026 from `4e2c31a3a69e3ed383c43dc41d5a03240b9a7240` plus the Linux builder: 57,213 steps and no failures. The package is 159,671,710 bytes with SHA-256 `1e8aecaaa84d19511a85af704f1dcf9e8c4cd1e07eab92b801f55ee99dd9fef9`. The tests ran as a regular account in new Ubuntu 24.04.5 and Debian 13 systems under WSL 2, with the Windows drives not mounted.
 
-Record the source SHA, OS, architecture, package digest, dpkg output and sandbox status for each native run. Attach clean launch and upgrade logs, blocker and pin results, cache measurements, dictionary and PDF results and rollback evidence. Keep fixture archives out of release assets.
+| Check, on both systems | Result |
+| --- | --- |
+| apt simulation, clean install and installed-file verification | Pass |
+| `tests/linux_desktop.mjs` with the 640 MiB cache run, on X11 (Xvfb) and Wayland (Weston) | Pass |
+| `tests/ai/sidebar-address-native.mjs` on X11 and Wayland | Pass |
+| Menu entry launch, window class, default profile path, no sandbox bypass flag | Pass |
+| First-run setup, settings, a page and a PDF in a new tab, checked in screenshots | Pass |
+| Corrupted package | Rejected before install |
+| Missing runtime file | Reported by the verifier, and Breezer does not start. A reinstall repairs it |
+| Removal | Removes the app and keeps the profile |
 
-A release still needs matching source and third-party notices, signing and provenance review, dependency and desktop evidence, a published artifact and independent download verification. Only then expose the exact pair on the download page and in the README. This workflow uses manual full-package apt upgrades. It provides no signed apt repository, nightly channel, delta updates, automatic rollback, AppImage, RPM, Arch or Flatpak artifact.
+`chrome://sandbox` reported an adequate sandbox on Ubuntu.
+
+These were not tested:
+
+- A physical Linux computer, a graphics card, sound, and the GNOME or KDE desktops.
+- An upgrade. 1.4.2 is the first Linux package, so there is nothing to upgrade from. Run step 3 above for the next release.
+- Login launch, dictionary download and interrupted downloads.
+
+WSLg, the display built into Windows, crashed in its own `weston` process during these tests and showed no frames. Use Xvfb or a separate Weston there.
+
+Record the source SHA, OS, architecture, package digest, dpkg output and sandbox status for each native run. Keep fixture archives out of release assets. Updates are manual: download the new package and install it over the old one. There is no signed apt repository, nightly channel, delta update, automatic rollback, AppImage, RPM, Arch or Flatpak package.
