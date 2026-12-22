@@ -251,7 +251,11 @@ void BrowserView::RevealTopChromeForExtensionsMenu() {
         ),
         (
             focus,
-            """  ++breezer_address_focus_request_;
+            """  // First-run setup has no address bar to show.
+  if (breezer_setup_) {
+    return;
+  }
+  ++breezer_address_focus_request_;
   if (!is_user_initiated) {
     auto* contents = GetActiveWebContents();
     const bool new_tab_search =
@@ -974,8 +978,19 @@ def _setup_replacements():
             '      return {tabs, LaunchResult::kWithGivenUrls};\n'
             '    }\n',
             '    // Breezer: the extension opens first-run.html in a new profile. It asks\n'
-            '    // about the connected services that chrome://setup asked about.\n'
-            '    profile_->GetPrefs()->SetBoolean(prefs::kHeliumDidOnboarding, true);\n',
+            '    // about the connected services that chrome://setup asked about.\n',
+        )],
+        # Skipping setup leaves services off. Settings turns them on in place.
+        "chrome/browser/resources/settings/privacy_page/services_page.ts": [(
+            "    window.open('chrome://setup', '_blank');\n",
+            "    this.setPrefValue('helium.services.user_consented', true);\n",
+        )],
+        "chrome/app/settings_strings.grdp": [(
+            ' services are not available until setup is complete to ensure your privacy and consent.\n',
+            ' services are off until you allow them. They provide extension downloads, !bangs and blocklist updates.\n',
+        ), (
+            '      Complete setup\n',
+            '      Allow services\n',
         )],
     }
 

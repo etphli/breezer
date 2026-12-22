@@ -65,7 +65,7 @@ On a Mac's first run the opening starts over the desktop. `breezer_launch.cc` ho
 **Setup.** The browser hides its toolbar and sidebar while this page is the active tab, so the page fills the window. A sample window beside the copy reflects each choice. The steps are Look, Tabs, Privacy, Import, Breezer AI and Ready. Each choice is saved where Breezer already reads it, one write at a time; a refused write is put back and explained.
 
 - Look, appearance, tab layout and the floating bar go through `breezerPrivate.setAppearance` and bump `appearance.rev`. The sidebar's side is `helium.browser.vertical_right_aligned`, and the address bar uses the same experiment as Settings.
-- Privacy has the switches for Breezer services (`helium.services.enabled`) and usage statistics. Leaving that step with Continue records `helium.services.user_consented`. Skipping setup records nothing, so services stay unconnected until they are turned on in Settings.
+- Privacy has the switches for Breezer services (`helium.services.enabled`) and usage statistics. Leaving that step with Continue records `helium.services.user_consented`. Skipping setup records nothing, so services stay unconnected until **Allow services** is pressed in Settings under Privacy.
 - Import buttons open `chrome://settings/importData`, `chrome://password-manager/settings?import=true` and `browser-import.html`. Setup never reports that an import succeeded.
 - The name goes into `breezerProfile.name`, keeping any saved context, and is asked only when Breezer AI is installed.
 

@@ -215,6 +215,13 @@ test('turning services off is saved as the choice', { skip }, async (t) => {
   await next(page);
   await page.waitForFunction(() => fx.prefs['helium.services.user_consented'] === true);
   assert.equal(await page.evaluate(() => fx.prefs['helium.services.enabled']), false);
+  // Coming back to change it counts too, even when you leave backwards.
+  await reach(page, 'import');
+  await page.locator('[data-act="back"]').click();
+  await reach(page, 'privacy');
+  await page.getByRole('switch', { name: 'Connect to Breezer services' }).click();
+  await page.locator('[data-act="back"]').click();
+  await page.waitForFunction(() => fx.prefs['helium.services.enabled'] === true);
 });
 
 test('a refused change is undone on the page and explained', { skip }, async (t) => {

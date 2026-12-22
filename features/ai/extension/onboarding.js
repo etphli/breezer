@@ -342,8 +342,9 @@ function mountSetup(container, { api, wind, steps, choices, set, flush, installe
     const from = steps[index], forward = to > index;
     // Moving on from the first step keeps the look on show, even if it was never pressed.
     if (from === 'look' && forward) keepLook();
-    // Nothing connects until you've seen the choice and moved on from it.
-    if (from === 'privacy' && forward) void set({ services: choices.services });
+    // Nothing connects until you've seen the choice and moved on from it. After
+    // that, a change counts whichever way you leave.
+    if (from === 'privacy' && (forward || furthest > index)) void set({ services: choices.services });
     if (from === 'ai') saveName();
     showError('');
     transition(() => { index = to; furthest = Math.max(furthest, to); show(); focusStep(); }, forward ? 'forward' : 'back');
