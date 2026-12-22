@@ -49,10 +49,10 @@ try {
       await page.locator('.organato[data-state="ready"]').waitFor();
     } else if (area === 'onboarding') {
       await page.addInitScript(settingsFixture, { theme: 'mint', colorMode: 'light' });
-      await page.goto(`${base}/workspace.html#/welcome`);
-      await page.locator('#wl-next').click();
-      await page.locator('#wl-next').click();
-      await page.locator('#wl-layout [data-value="top"]').click();
+      await page.goto(`${base}/first-run.html`);
+      await page.getByRole('button', { name: 'Set up Breezer' }).click();
+      await page.locator('[data-act="next"]').click();
+      await page.locator('[data-group="layout"] [data-value="top"]').click();
     } else {
       await page.addInitScript({ content: `(${installPanelFixture.toString()})(); (${installPanelAreaEvents.toString()})();` });
       await page.goto(`${base}/panel.html`);

@@ -36,7 +36,7 @@ test('route sheets retain the reviewed shared theme, motion and settings rules',
 const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 function fixture(route = '#/settings', { importError = false, deferImport = false, missingPage = false } = {}) {
   const links = [], requests = [], imports = [], mounts = [], errors = [], events = new Map(), timers = new Map();
-  const nodes = new Map(['settings', 'welcome'].map(id => [id, { hidden: true, remove() { this.removed = true; } }]));
+  const nodes = new Map(['settings'].map(id => [id, { hidden: true, remove() { this.removed = true; } }]));
   const makeNode = tag => ({ tag, children: [], handlers: new Map(), setAttribute(key, value) { this[key] = value; },
     append(...children) { this.children.push(...children); }, addEventListener(type, fn) { this.handlers.set(type, fn); },
     remove() { links.splice(links.indexOf(this), 1); } });
@@ -52,7 +52,7 @@ function fixture(route = '#/settings', { importError = false, deferImport = fals
       }
     },
     api: {}, workspace: {}, callBridge() {}, loadAppearance() {}, applyAppearance() {}, BridgeUnavailable: Error, darkQuery: {},
-    location: { hash: route, reloads: 0, reload() { this.reloads++; } },
+    location: { hash: route, reloads: 0, reload() { this.reloads++; }, replace(url) { this.replaced = url; } },
     $: id => nodes.get(id),
     document: { createElement: makeNode, head: { append(link) { links.push(link); } },
       body: { classList: { add() {} }, append(node) { if (node.role === 'alert') errors.push(node); else node.attached = true; } } },
@@ -63,15 +63,10 @@ function fixture(route = '#/settings', { importError = false, deferImport = fals
       if (deferImport) await importGate;
       if (importError) throw new Error('module unavailable');
       const mount = async () => {
-        const id = path === './settings.js' ? 'settings' : 'welcome';
-        if (id === 'welcome') {
-          // Execute the unchanged onboarding stylesheet insertion before its mount.
-          await vm.runInContext('(async () => { const doc = document;\n' + read('onboarding.js').slice(read('onboarding.js').indexOf('  // The stylesheet only loads'), read('onboarding.js').indexOf('  const local =')) + '\n})()', context);
-        }
-        nodes.get(id).hidden = false;
-        mounts.push(id);
+        nodes.get('settings').hidden = false;
+        mounts.push('settings');
       };
-      return { mountSettings: mount, mountWelcome: mount };
+      return { mountSettings: mount };
     },
     async initSidebar(value) { mounts.push(value.view); },
   });
@@ -93,23 +88,25 @@ test('sidebar boot skips preferences HTML, modules and styles', async () => {
   }
 });
 
-for (const route of ['#/settings', '#/settings/appearance', '#/welcome']) {
+for (const route of ['#/settings', '#/settings/appearance']) {
   test(`${route} loads resources together and waits for styles before mounting`, async () => {
     const f = fixture(route); await settle();
     assert.equal(f.links.length, 1); assert.equal(f.links[0].href, 'settings.css');
     assert.equal(f.links[0].rel, 'stylesheet'); assert.deepEqual(f.mounts, []);
     assert.deepEqual(f.requests, [['GET', 'preferences.html']]);
-    assert.deepEqual(f.imports, [route === '#/welcome' ? './onboarding.js' : './settings.js']);
-    assert.equal(f.nodes.get('settings').hidden, true); assert.equal(f.nodes.get('welcome').hidden, true);
+    assert.deepEqual(f.imports, ['./settings.js']);
+    assert.equal(f.nodes.get('settings').hidden, true);
     f.links[0].handlers.get('load')(); await settle();
-    if (route === '#/welcome') {
-      assert.deepEqual(f.links.map(link => link.href), ['settings.css', 'onboarding.css']);
-      f.links[1].handlers.get('load')(); await settle();
-    }
-    assert.deepEqual(f.mounts, [route === '#/welcome' ? 'welcome' : 'settings']);
+    assert.deepEqual(f.mounts, ['settings']);
     assert.equal(f.timers.size, 0); assert.equal(f.errors.length, 0);
   });
 }
+
+test('the earlier setup address goes to the first-run page without loading anything here', async () => {
+  const f = fixture('#/welcome'); await settle();
+  assert.equal(f.context.location.replaced, 'first-run.html');
+  assert.deepEqual([f.requests, f.imports, f.mounts, f.links, f.errors], [[], [], [], [], []]);
+});
 
 test('missing preferences markup fails closed with a reload action', async () => {
   const f = fixture('#/settings', { missingPage: true });
@@ -148,8 +145,8 @@ test('category hashes stay in place; route departures cancel pending mounts and 
     pending.links[0].handlers.get(fail ? 'error' : 'load')(); await settle();
     assert.deepEqual(pending.mounts, []); assert.equal(pending.errors.length, 0);
   }
-  const pending = fixture('#/welcome', { deferImport: true }); await settle();
-  pending.links[0].handlers.get('load')(); await settle(); pending.change('#/settings');
+  const pending = fixture('#/settings', { deferImport: true }); await settle();
+  pending.links[0].handlers.get('load')(); await settle(); pending.change('#/sidebar?w=9');
   pending.finishImport(); await settle(); assert.deepEqual(pending.mounts, []);
 });
 
@@ -181,8 +178,8 @@ test('draw retains keyed nodes and switches space after Chromium activation', as
   assert.equal(favorites.firstChild, favorite);
 });
 
-test('workspace loads Settings and Welcome modules and styles only on their routes', () => {
-  assert.deepEqual([...source.matchAll(/import\('([^']+)'\)/g)].map(match => match[1]), ['./tab-switcher.js', './sidebar-plugins.js', './containers.js', './onboarding.js', './settings.js']);
+test('workspace loads Settings modules and styles only on their routes', () => {
+  assert.deepEqual([...source.matchAll(/import\('([^']+)'\)/g)].map(match => match[1]), ['./tab-switcher.js', './sidebar-plugins.js', './containers.js', './settings.js']);
   assert.deepEqual([...read('workspace.html').matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map(match => match[1]), [
     'workspace.css', 'sidebar-appearance.css', 'containers.css', 'folder-preview.css', 'favorite-folders.css',
     'active-tab-marker.css', 'tab-indicators.css', 'workspace-chrome.css',

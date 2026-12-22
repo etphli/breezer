@@ -898,8 +898,11 @@ def _toolbar_replacements():
                               extensions::SidePanelService::Observer>
           observation_{this};
     };
-    auto* assistant = AddChildView(std::make_unique<AssistantButton>(
-        base::BindRepeating(callback, browser_, IDC_TOGGLE_BREEZER_AI)));
+    auto button = std::make_unique<AssistantButton>(
+        base::BindRepeating(callback, browser_, IDC_TOGGLE_BREEZER_AI));
+    auto* assistant = button.get();
+    // AddChildView needs view metadata, which a local class can't declare.
+    AddChildView(std::unique_ptr<ToolbarButton>(std::move(button)));
     assistant->Observe(browser_->GetProfile());
     assistant->SetVectorIcon(kWindIcon);
     assistant->SetHorizontalAlignment(gfx::ALIGN_CENTER);

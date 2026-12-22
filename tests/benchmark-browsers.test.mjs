@@ -422,7 +422,7 @@ test('content tab count excludes only runtime-verified native sidebar hosts', ()
 test('untimed initialization completes the actual setup guide and closes only its resulting new tab', async () => {
   const prefix = 'chrome-extension://namgcidocfgliiedlkdafcmifpdfiakj/';
   const sidebar = { type: 'page', targetId: 'sidebar', url: `${prefix}workspace.html#/sidebar?w=1` };
-  const welcome = { type: 'page', targetId: 'welcome', url: `${prefix}workspace.html#/welcome` };
+  const welcome = { type: 'page', targetId: 'welcome', url: `${prefix}first-run.html` };
   const unrelated = { type: 'page', targetId: 'other', url: 'https://example.test/' };
   let targets = [sidebar, welcome, unrelated], completed = false;
   const calls = [], state = { actions: [], clickedWelcomeTargets: new Set() };
@@ -430,7 +430,7 @@ test('untimed initialization completes the actual setup guide and closes only it
     attach: async id => `session-${id}`,
     evaluate: async (session, expression) => {
       calls.push({ session, expression });
-      if (expression.includes('wl-skip')) { assert.equal(session, 'session-welcome'); completed = true; return true; }
+      if (expression.includes('[data-act="skip"]')) { assert.equal(session, 'session-welcome'); completed = true; return true; }
       return { extensionId: 'namgcidocfgliiedlkdafcmifpdfiakj', seen: '1.1.0', setup: { completed } };
     },
     send: async (method, params) => {
@@ -440,13 +440,13 @@ test('untimed initialization completes the actual setup guide and closes only it
     },
   };
   assert.equal(await benchmark.initializeBreezerProfile(cdp, targets, state), false);
-  assert.equal(calls.filter(c => c.expression?.includes('wl-skip')).length, 1);
+  assert.equal(calls.filter(c => c.expression?.includes('[data-act="skip"]')).length, 1);
   assert.equal(calls.filter(c => c.method === 'Target.closeTarget').length, 0);
   targets = targets.map(t => t.targetId === 'welcome' ? { ...t, url: `${prefix}newtab.html` } : t);
   assert.equal(await benchmark.initializeBreezerProfile(cdp, targets, state), true);
   assert.deepEqual(calls.filter(c => c.method === 'Target.closeTarget').map(c => c.params.targetId), ['welcome']);
   assert.ok(targets.some(t => t.targetId === 'other'), 'Unknown tabs must remain for the main inventory gate to reject');
-  assert.equal(calls.filter(c => c.expression?.includes('wl-skip')).length, 1);
+  assert.equal(calls.filter(c => c.expression?.includes('[data-act="skip"]')).length, 1);
   assert.equal(calls.filter(c => c.method === 'Target.detachFromTarget').length, 3);
 });
 

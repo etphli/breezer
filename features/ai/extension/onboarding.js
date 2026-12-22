@@ -261,7 +261,8 @@ function mountSetup(container, { api, wind, steps, choices, set, flush, installe
   // smooth move rather than a cut.
   function aim() {
     const w = innerWidth, h = innerHeight, left = sheet.offsetWidth, sky = w - left, to = shot(state());
-    const size = to.whole ? Math.min(to.size, sky * to.whole / w) : to.size;
+    // The sample's shadows divide by its scale, and a narrow window has no open sky left.
+    const size = Math.max(.1, to.whole ? Math.min(to.size, sky * to.whole / w) : to.size);
     fit.style.width = `${w}px`; fit.style.height = `${h}px`;
     fit.style.transform = `translate(${(left + to.ax * sky - to.fx * w * size).toFixed(2)}px, ${(to.ay * h - to.fy * h * size).toFixed(2)}px) scale(${size})`;
     fit.style.setProperty('--k', String(size));

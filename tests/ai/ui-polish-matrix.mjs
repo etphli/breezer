@@ -138,9 +138,9 @@ try {
     }
     const setup = await context.newPage();
     await setup.addInitScript(settingsFixture, { colorMode, theme });
-    await setup.goto(`${base}/workspace.html#/welcome`);
-    for (let step = 0; step < 5; step++) await setup.locator('#wl-next').click();
-    await setup.locator('.wl-step[data-step="organato"]:not([hidden])').waitFor();
+    await setup.goto(`${base}/first-run.html`);
+    await setup.getByRole('button', { name: 'Set up Breezer' }).click();
+    await setup.locator('.step[data-step="look"]:not([hidden])').waitFor();
     await setup.setViewportSize({ width: 1200, height: 900 });
     await shot(setup, 'onboarding');
     await setup.setViewportSize({ width: 390, height: 844 });

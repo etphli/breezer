@@ -119,20 +119,13 @@ test('Windows settings, setup and new tab expose the supported features', { skip
   assert.equal(await page.locator('#organato-key').isVisible(), true);
   await page.waitForFunction(() => Boolean(window.fx.ports['breezer-organato-settings']));
 
-  await page.goto(`${base}/workspace.html#/welcome`);
-  await page.locator('#welcome[data-ready="true"]').waitFor();
-  assert.equal(await page.locator('#wl-stage-count').innerText(), 'Step 1 of 9');
-  const next = page.locator('#wl-next');
-  for (const step of ['layout', 'theme', 'browsing', 'import', 'assistant', 'organato', 'tour']) {
-    await (step === 'tour' ? page.locator('#wl-organato-later') : next).click();
-    await page.locator(`.wl-step[data-step="${step}"]`).waitFor();
+  await page.goto(`${base}/first-run.html`);
+  await page.getByRole('button', { name: 'Set up Breezer' }).click();
+  for (const step of ['look', 'tabs', 'privacy', 'import', 'ai', 'ready']) {
+    await page.locator(`.step[data-step="${step}"]:not([hidden])`).waitFor();
+    if (step === 'privacy') assert.match(await page.locator('.step:not([hidden])').innerText(), /stays on this computer/);
+    if (step !== 'ready') await page.locator('[data-act="next"]').click();
   }
-  for (const shortcut of ['Ctrl+T', 'Ctrl+Shift+1–4', 'Alt+F']) {
-    assert.ok((await page.locator('#wl-tour-keys').innerText()).includes(shortcut));
-    await next.click();
-  }
-  await page.locator('.wl-step[data-step="done"]').waitFor();
-  assert.doesNotMatch(await page.locator('#wl-summary').innerText(), /Breezer AI/);
   assert.equal(await page.evaluate(() => Boolean(window.fx.ports['breezer-updates'])), false);
 
   const newtab = await browser.newContext({ reducedMotion: 'reduce' });

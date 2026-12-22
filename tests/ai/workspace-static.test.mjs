@@ -5,21 +5,25 @@ import { TONES } from '../../features/ai/extension/workspace-store.js';
 
 const dir = new URL('../../features/ai/extension/', import.meta.url);
 const read = (name) => readFileSync(new URL(name, dir), 'utf8');
-const files = ['workspace.html', 'preferences.html', 'workspace.css', 'settings.css', 'workspace.js', 'workspace-store.js', 'settings.js', 'settings-nav.js', 'settings-onboarding.js', 'browser-settings.js', 'onboarding.js', 'onboarding.css', 'setup-state.js'];
+const files = ['workspace.html', 'preferences.html', 'workspace.css', 'settings.css', 'workspace.js', 'workspace-store.js', 'settings.js', 'settings-nav.js', 'settings-onboarding.js', 'browser-settings.js', 'onboarding.css', 'setup-state.js'];
+// The first-run page draws itself from templates in these modules. Anything that isn't
+// a constant there goes through esc(); onboarding-browser.test.mjs checks the saved name.
+const templated = ['first-run.html', 'onboarding.js', 'launch.js', 'setup-window.js'];
 
 test('workspace files never parse HTML from strings or load remote resources', () => {
-  for (const name of files) {
+  for (const name of [...files, ...templated]) {
     const original = read(name);
     // The hub address is an input example. The links navigate only on user request.
     const source = name === 'preferences.html' ? original
       .replace('placeholder="http://127.0.0.1:8765"', '')
       .replaceAll('<a href="https://organato.vercel.app" target="_blank" rel="noreferrer">Organato Settings</a>', '')
       .replaceAll('<a href="https://brave.com/search/api/" target="_blank" rel="noreferrer">Brave Search API key</a>', '') : original;
-    assert.doesNotMatch(source, /\.innerHTML|\.outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function\(/, name);
+    if (!templated.includes(name)) assert.doesNotMatch(source, /\.innerHTML|\.outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function\(/, name);
+    assert.doesNotMatch(source, /document\.write|\beval\(|new Function\(/, name);
     const remote = [...source.matchAll(/https?:\/\/[^\s'"`)]+/g)].map((match) => match[0]).filter((url) => url !== 'http://www.w3.org/2000/svg');
     assert.deepEqual(remote, [], `${name} references remote URLs`);
   }
-  const html = read('workspace.html') + read('preferences.html');
+  const html = read('workspace.html') + read('preferences.html') + read('first-run.html');
   assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)/, 'no inline scripts');
   assert.doesNotMatch(html, /\son[a-z]+=/i, 'no inline event handlers');
   assert.doesNotMatch(html, /\sstyle=/i, 'no inline styles');
