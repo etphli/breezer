@@ -25,14 +25,15 @@ Breezer is a free, open-source Chromium browser with vertical tabs, built-in ad 
 
 **Make it yours.** Pick a landscape, tune the sidebar glass or build a light and dark theme from one colour. Bring your bookmarks, history and passwords over from Chrome. [Explore workspace settings](docs/workspace.md)
 
-## Desktop preview · 1.4.1
+## New in 1.4.1
 
-Breezer 1.4.1 is still in testing. The [download page](https://breezer-browser.vercel.app/download) offers the published release.
+Breezer 1.4.1 is out for Apple Silicon Macs. [Release notes](https://github.com/etphli/breezer/releases/tag/v1.4.1)
 
 - Search a closed folder by title or address. Hover over the folder or focus it and press **F4**, then press **Enter** to open a match.
 - Jump back to the active tab with the arrow at the edge of the sidebar.
 - Name a pair of pages in Split View and reopen both addresses on the same device.
 - Capture an element, a region, the visible area or a whole page. Review the result before copying it or saving a PNG.
+- Set up a new profile with a new opening and a shorter guide. Breezer AI is optional, and setup checks for Codex and Claude Code when you install it.
 
 ## How quickly does a page appear?
 

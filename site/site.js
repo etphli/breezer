@@ -419,9 +419,7 @@ function verifiedDownload(release, name) {
   return { name, sha, url: `${RELEASES_URL}/download/${release.tag_name}/${name}` };
 }
 
-// Remove this hold after verifying the published 1.4.1 artifacts and updating the static fallback.
-const pendingTag = 'v1.4.1';
-const validRelease = release => !release?.draft && !release?.prerelease && release?.tag_name !== pendingTag &&
+const validRelease = release => !release?.draft && !release?.prerelease &&
   /^v\d+\.\d+\.\d+$/.test(release?.tag_name) &&
   Array.isArray(release.assets) && release.assets.every(asset => typeof asset?.name === 'string');
 const releaseSummary = ({ tag_name, assets }) =>
@@ -448,7 +446,7 @@ async function github(path) {
   return response.json();
 }
 
-// All platforms share one fallback request, including during an upload hold.
+// All platforms share one fallback request.
 let releaseList;
 function eligibleReleases() {
   return releaseList ??= github('releases?per_page=20').then(releases => {
@@ -460,7 +458,6 @@ function eligibleReleases() {
 function latestRelease() {
   return cachedRelease('breezer.latest-release', async () => {
     const release = await github('releases/latest');
-    if (release?.tag_name === pendingTag) return (await eligibleReleases())[0] ?? null;
     if (!validRelease(release)) throw new Error('GitHub returned invalid release metadata');
     return releaseSummary(release);
   });

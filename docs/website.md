@@ -7,7 +7,7 @@ The homepage and download page use the latest verified Mac assets and look
 back through releases for a Windows build when the latest release is Mac-only.
 Each package needs a nonempty asset, a matching checksum file and a SHA-256
 digest. Both pages share a session cache. The static download page includes
-the verified Mac 1.4.0 link and checksum if GitHub’s API is unavailable.
+the verified Mac 1.4.1 link and checksum if GitHub’s API is unavailable.
 
 ## Pages and visual direction
 

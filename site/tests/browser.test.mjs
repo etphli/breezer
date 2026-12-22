@@ -245,8 +245,8 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
     await fallback.goto(`${origin}/download`);
     await incomplete;
     await fallback.waitForLoadState('networkidle');
-    assert.match(await fallback.locator('[data-download]').getAttribute('href'), /\/v1\.4\.0\//);
-    assert.equal(await fallback.locator('#sha').textContent(), '853430a3185e6863c8b85eab5b9adb974d349db8438245984785f93879c7fffc');
+    assert.match(await fallback.locator('[data-download]').getAttribute('href'), /\/v1\.4\.1\//);
+    assert.equal(await fallback.locator('#sha').textContent(), 'c87c63f75429e464273b9cd14b5467bc7dbeac9f1f6e8e52c0d9ecc600b5985b');
     await fallback.close();
     await page.getByRole('link', { name: 'Privacy policy', exact: true }).click();
     await page.getByRole('heading', { name: 'Your browsing. Your business.' }).waitFor();
