@@ -51,9 +51,11 @@ async function checkFiltering(cdp, page, port) {
   assert.ok(target, 'Missing built-in blocker');
   const session = await cdp.attach(target.targetId);
   assert.equal(await cdp.evaluate(session, `(async () => {
-    const {background} = await import(chrome.runtime.getURL('js/start.js'));
-    await background.default.isReadyPromise;
-    return background.default.readyToFilter;
+    // Only the bundled startup body exports the blocker's modules.
+    const start = await import(chrome.runtime.getURL('js/start.js'));
+    const { default: blocker } = start.background ?? await import(chrome.runtime.getURL('js/background.js'));
+    await blocker.isReadyPromise;
+    return blocker.readyToFilter;
   })()`), true);
   const ad = 'http://pagead2.googlesyndication.com:' + port + adPath;
   const [request] = await Promise.all([
@@ -85,6 +87,19 @@ async function checkWorkspace(page, version, seed, url) {
   assert.deepEqual(result, [version, 'linux', false, url]);
 }
 
+// First-run setup has the whole window until it is finished.
+async function finishSetup(context) {
+  const isSetup = page => page.url().endsWith('/first-run.html');
+  const setup = context.pages().find(isSetup) || await context.waitForEvent('page', { predicate: isSetup });
+  await setup.waitForLoadState();
+  await setup.evaluate(async () => {
+    const { saveSetup } = await import('./setup-state.js');
+    await saveSetup(chrome.storage.local, { step: 'ready', completed: true, skipped: true });
+  });
+  await context.newPage();
+  await setup.close();
+}
+
 async function launch(version, seed, stress = false) {
   const installed = execFileSync('dpkg-query', ['-W', '-f=${Status} ${Version} ${Architecture}', 'breezer'],
     { encoding: 'utf8' });
@@ -103,6 +118,7 @@ async function launch(version, seed, stress = false) {
   try {
     const [debugPort, path] = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).trim().split('\n');
     cdp = await CDP.connect('ws://127.0.0.1:' + debugPort + path);
+    if (seed) await finishSetup(context);
     const page = await context.newPage();
     await page.goto('http://127.0.0.1:' + port + '/');
     await page.getByRole('link', { name: 'Browse' }).click();

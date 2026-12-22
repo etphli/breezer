@@ -30,7 +30,7 @@ def fixture(build, platform=None):
     executables = {'helium', 'helium_crashpad_handler', 'chrome_sandbox'}
     for name in executables | {
         'chrome_100_percent.pak', 'chrome_200_percent.pak', 'icudtl.dat', 'resources.pak',
-        'locales/en-US.pak', 'locales/fr.pak', 'v8_context_snapshot.bin', 'libEGL.so',
+        'locales/en-US.pak', 'locales/fr.pak', 'locales/pt-BR_FEMININE.pak', 'v8_context_snapshot.bin', 'libEGL.so',
         'libGLESv2.so', 'libvulkan.so.1',
     }:
         target = build / name
@@ -96,6 +96,7 @@ class LinuxPackageTest(unittest.TestCase):
         self.assertEqual(modes['opt/breezer/helium'], 0o755)
         self.assertEqual(modes['opt/breezer/helium_crashpad_handler'], 0o755)
         self.assertIn('opt/breezer/locales/fr.pak', modes)
+        self.assertIn('opt/breezer/locales/pt-BR_FEMININE.pak', modes)
         self.assertIn('usr/share/icons/hicolor/128x128/apps/breezer.png', modes)
         self.assertFalse(any('Default' in path for path in modes))
         self.assertFalse((self.build / 'chrome_sandbox').stat().st_mode & 0o4000)
