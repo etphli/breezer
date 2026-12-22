@@ -127,6 +127,12 @@ def prepare(build_dir, core, platform, lock, expected):
     print(f"Prepared Linux sources in {source}", flush=True)
 
 
+def strip_symbols(source, output):
+    # The names of internal functions nearly double the size of the browser.
+    names = ["helium", "helium_crashpad_handler", "chrome_sandbox", *(path.name for path in output.glob("*.so*") if path.suffix != ".TOC")]
+    run(source / "third_party/llvm-build/Release+Asserts/bin/llvm-strip", "--strip-unneeded", *names, cwd=output)
+
+
 def build(build_dir, core, platform, expected, jobs, gen_only):
     source = build_dir / "src"
     read_marker(source / SOURCE_MARKER, expected)
@@ -146,6 +152,7 @@ def build(build_dir, core, platform, expected, jobs, gen_only):
     for limit in dict.fromkeys((jobs, max(1, jobs // 2), 1)):
         command = ["ninja", "-C", OUTPUT, f"-j{limit}", "-k0", "chrome", "chrome_sandbox"]
         if subprocess.run(command, cwd=source).returncode == 0:
+            strip_symbols(source, output)
             write_marker(output / ".breezer-linux-built.json", expected)
             return
     raise ValueError("Compilation failed. Ninja's output above names each failed step.")

@@ -81,8 +81,7 @@ def verify(deb, version, digest, *, previous=None, installed=False):
                 raise ValueError(f'Unexpected directory permissions: {name}')
             directories.add(name)
             return
-        if name not in allowed and not re.fullmatch(
-                r'opt/breezer/locales/[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*\.pak', name):
+        if name not in allowed and not re.fullmatch('opt/breezer/locales/' + linux.LOCALE, name):
             raise ValueError(f'Unexpected runtime file: {name}')
         if not item.size or item.mode != linux.file_mode(name):
             raise ValueError(f'Invalid payload size or permissions: {name}')
