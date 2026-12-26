@@ -22,8 +22,10 @@ async function fixture(t, html) {
     assert.equal(response.exceptionDetails?.exception?.description, undefined);
     return response.result.value;
   }
-  const inWorld = expression => cdp.send('Runtime.evaluate', { contextId: executionContextId, expression });
-  return { page, read, inWorld };
+  const inWorld = expression => cdp.send('Runtime.evaluate', {
+    contextId: executionContextId, expression, returnByValue: true,
+  });
+  return { page, read, inWorld, collectGarbage: () => cdp.send('HeapProfiler.collectGarbage') };
 }
 
 test('background tabs without animation frames still reject moving targets', { skip }, async t => {
@@ -54,6 +56,42 @@ test('stable refs, delta, unique replacement hint and obstruction', { skip }, as
   assert.match((await read('resolve', { ref: 'e3' })).message, /div#cover/);
   await page.evaluate(() => document.body.innerHTML = '<button>Juniper</button>'.repeat(2));
   assert.equal((await read()).data, undefined);
+});
+
+test('collected refs leave the reader while live and reattachable refs keep their IDs', { skip }, async t => {
+  const { page, read, inWorld, collectGarbage } = await fixture(t, '<button>Keep</button><section><button>Item</button></section>');
+  const keep = (await read('by-name', { name: 'Keep' })).ref;
+  const before = await read();
+  const first = before.text.match(/button "Item" \[(ref_\d+)\]/)[1];
+  await inWorld('globalThis.savedButton = document.querySelector("button"); savedButton.remove()');
+  assert.equal((await read('resolve', { ref: keep })).error, 'stale_ref');
+
+  for (let batch = 0; batch < 8; batch++) {
+    await page.locator('section').evaluate((section, batch) => {
+      section.innerHTML = '<button>Item</button>' +
+        Array.from({ length: 99 }, (_, i) => '<button>Item ' + batch + '-' + i + '</button>').join('');
+    }, batch);
+    await read('find', { query: 'Item' });
+  }
+
+  // GC and FinalizationRegistry cleanup are separate browser tasks.
+  let size;
+  const deadline = performance.now() + 3000;
+  do {
+    await collectGarbage();
+    size = (await inWorld('__breezerAgentReader.refs.size')).result.value;
+  } while (size !== 101 && performance.now() < deadline);
+  assert.equal(size, 101);
+  assert.equal((await inWorld('__breezerAgentReader.refs.has(' + Number(first.slice(4)) + ')')).result.value, false);
+  assert.equal((await read('resolve', { ref: first })).error, 'stale_ref');
+
+  await inWorld('document.body.prepend(savedButton); delete globalThis.savedButton');
+  assert.ok((await read('resolve', { ref: keep })).x > 0);
+  assert.equal((await read('by-name', { name: 'Keep' })).ref, keep);
+  const after = await read();
+  const replacement = after.text.match(/\+ button "Item" \[(ref_\d+)\]/)[1];
+  assert.notEqual(replacement, first);
+  assert.deepEqual(after.data.hints, [[first, replacement]]);
 });
 
 test('open shadows, same-origin frames, sensitive fields and fencing', { skip }, async t => {

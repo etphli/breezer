@@ -10,6 +10,16 @@ export async function agentReader(method, p = {}) {
     if (!state.ids.has(el)) state.ids.set(el, state.next++);
     return state.ids.get(el);
   };
+  const remember = el => {
+    const number = id(el);
+    if (!state.refs.has(number)) {
+      // A detached element can come back. Drop its entry only after GC.
+      state.collected ??= new FinalizationRegistry(state.refs.delete.bind(state.refs));
+      state.collected.register(el, number);
+      state.refs.set(number, new WeakRef(el));
+    }
+    return number;
+  };
   const ref = Number(p.ref?.replace(/^(ref_|@?e)/, ''));
   const target = state.refs.get(ref)?.deref();
   const parent = el => el.parentElement || el.getRootNode().host || el.ownerDocument.defaultView?.frameElement;
@@ -129,9 +139,7 @@ export async function agentReader(method, p = {}) {
       match = el;
     }
     if (!match || textWork < 0) return error('not_actionable', 'No unique control with this name.');
-    const number = id(match);
-    state.refs.set(number, new WeakRef(match));
-    return result({ ref: 'ref_' + number });
+    return result({ ref: 'ref_' + remember(match) });
   }
   if (method === 'resolve' || method === 'verify' || method === 'select') {
     let { x, y } = p;
@@ -262,8 +270,7 @@ export async function agentReader(method, p = {}) {
       (/^h\d$/.test(el.localName) ? 'heading' : el.localName === 'input' ?
         ({ submit: 'button', button: 'button', checkbox: 'checkbox', radio: 'radio', number: 'spinbutton' }[el.type] || 'textbox') : el.localName);
     const name = label(el);
-    const number = id(el);
-    state.refs.set(number, new WeakRef(el));
+    const number = remember(el);
     const key = JSON.stringify([id(el.parentNode), role, name, el.getAttribute('value'), el.getAttribute('href')]);
     const flags = [el.matches('a[download]') && 'download', (el.checked || el.ariaChecked === 'true') && 'checked', el.matches(':disabled,[aria-disabled=true]') && 'disabled',
       el.ariaExpanded === 'true' && 'expanded', el.value && !['checkbox', 'radio', 'file'].includes(el.type) && 'value=' + JSON.stringify(String(el.value).slice(0, 100))];
