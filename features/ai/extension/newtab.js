@@ -121,6 +121,8 @@ export function normalizeView(raw) {
   const todos = collect([{ value: source.todos }]);
   const todoIds = new Set(todos.map((item) => item.id).filter(Boolean));
   const work = (value) => (Array.isArray(value) ? value.filter((item) => item?.kind !== 'todo') : []);
+  const upcoming = collect([{ value: work(source.exams), exam: true }, { value: work(source.assignments) }], todoIds);
+  // The open tab only needs the visible rows for repaints and the full totals.
   return { topSites, organato: {
     enabled: true,
     connected: source.connected === true,
@@ -129,8 +131,9 @@ export function normalizeView(raw) {
     updatedAt: Number.isFinite(source.updatedAt) ? source.updatedAt : null,
     cached: source.cached === true,
     syncedAt: typeof source.syncedAt === 'string' && Number.isFinite(Date.parse(source.syncedAt)) ? source.syncedAt : null,
-    todos,
-    upcoming: collect([{ value: work(source.exams), exam: true }, { value: work(source.assignments) }], todoIds),
+    todos: todos.slice(0, MAX_ITEMS.todos),
+    upcoming: upcoming.slice(0, MAX_ITEMS.upcoming),
+    counts: { todos: todos.length, upcoming: upcoming.length },
   } };
 }
 
@@ -396,13 +399,13 @@ export function renderOrganato(root, organato, now = new Date(), problem = null)
   if (notice) status.textContent = notice;
   status.hidden = !notice;
   for (const list of LISTS) {
-    const items = organato[list], limit = MAX_ITEMS[list];
-    const rows = items.slice(0, limit).map((item) => itemRow(item, now, list));
-    if (!items.length) rows.push(el('li', 'item-empty', {}, EMPTY[list]));
-    else if (items.length > limit) rows.push(el('li', 'item-more', {}, `${items.length - limit} more in Organato`));
+    const items = organato[list], count = organato.counts[list];
+    const rows = items.map((item) => itemRow(item, now, list));
+    if (!count) rows.push(el('li', 'item-empty', {}, EMPTY[list]));
+    else if (count > items.length) rows.push(el('li', 'item-more', {}, `${count - items.length} more in Organato`));
     lanes.querySelector(`[data-list="${list}"]`).replaceChildren(...rows);
-    lanes.querySelector(`[data-count="${list}"]`).textContent = items.length ? String(items.length) : '';
-    lanes.querySelector(`button[data-lane="${list}"] .lane-count`).textContent = String(items.length);
+    lanes.querySelector(`[data-count="${list}"]`).textContent = count ? String(count) : '';
+    lanes.querySelector(`button[data-lane="${list}"] .lane-count`).textContent = String(count);
   }
 }
 
