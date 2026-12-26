@@ -4,6 +4,10 @@ import { browserSuite, collectErrors, skip } from './browser-test-utils.mjs';
 import { CONNECTED, installFixture } from './newtab-browser-fixture.mjs';
 
 const suite = browserSuite();
+const visibility = (page, hidden) => page.evaluate(value => {
+  Object.defineProperty(document, 'hidden', { value, configurable: true });
+  document.dispatchEvent(new Event('visibilitychange'));
+}, hidden);
 function fixture() {
   fx.actions = [];
   const record = name => async (...args) => { fx.actions.push([name, ...args]); };
@@ -301,6 +305,89 @@ test('plugin searches share one read until consent changes and stay idle while h
   await input.fill('> plugin');
   assert.equal(await page.evaluate(() => fx.reads), 3);
   assert.equal(await rows.filter({ hasText: 'Disabled' }).count(), 0);
+}));
+
+test('hiding drops streamed rows, restores the draft and refreshes typed results', { skip }, () => open(async (page, input, rows) => {
+  await page.evaluate(() => {
+    chrome.breezerPrivate.queryOmnibox = async ({ text }) => {
+      if (!text) fx.stopped = true;
+      return { revision: 1, done: !text, matches: text ? [
+        { kind: 'url', contents: 'Inbox completion', fillIntoEdit: 'inbox.test', isDefault: true, inlineAutocompletion: 'nbox.test' },
+      ] : [] };
+    };
+    chrome.breezerPrivate.nextOmniboxResult = () => new Promise(resolve => { fx.finish = resolve; });
+  });
+  await input.pressSequentially('i');
+  await page.waitForFunction(() => fx.finish && document.querySelector('#composer-input').value === 'inbox.test');
+  await visibility(page, true);
+  assert.equal(await rows.count(), 0);
+  assert.equal(await input.inputValue(), 'i');
+  assert.equal(await page.evaluate(() => fx.stopped), true);
+  await page.evaluate(() => fx.finish({ done: true, revision: 2, matches: [{ kind: 'search', contents: 'Stale reply' }] }));
+  assert.equal(await rows.count(), 0);
+
+  await page.evaluate(() => {
+    chrome.tabs.query = () => new Promise(resolve => { fx.restoreTabs = resolve; });
+    chrome.breezerPrivate.queryOmnibox = async ({ text }) => ({ done: true, revision: 3, matches: [{ kind: 'search', contents: text, fillIntoEdit: text }] });
+    chrome.breezerPrivate.openOmnibox = request => new Promise(resolve => {
+      fx.actions.push(['native', request]);
+      fx.finishOpen = resolve;
+    });
+    chrome.tabs.update = async (...args) => {
+      fx.actions.push(['tab', ...args]);
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+  });
+  await visibility(page, false);
+  await input.press('Enter');
+  assert.deepEqual(await page.evaluate(() => fx.actions), [['native', { text: 'i' }]]);
+  await page.evaluate(() => fx.restoreTabs([{ id: 12, windowId: 1, title: 'Incoming', url: 'https://fresh.test/' }]));
+  await rows.filter({ hasText: 'Incoming' }).waitFor();
+  assert.equal(await input.inputValue(), 'i');
+  await page.evaluate(() => fx.finishOpen());
+  await input.press('ArrowDown');
+  await input.press('Enter');
+  assert.deepEqual(await page.evaluate(() => fx.actions), [
+    ['native', { text: 'i' }], ['tab', 12, { active: true }],
+  ]);
+}));
+
+test('a selected folder resumes with fresh children after a failed workspace read', { skip }, () => open(async (page, input, rows) => {
+  await input.fill('> projects');
+  await input.press('Enter');
+  await input.fill('Inbox');
+  await rows.filter({ hasText: 'Save Inbox' }).waitFor();
+  await visibility(page, true);
+  assert.equal(await rows.count(), 0);
+  await page.evaluate(async () => {
+    await chrome.storage.local.set({ 'workspace.v1': { version: 1, spaces: [{ id: 'space', name: 'School', pinned: [
+      { kind: 'folder', name: 'New Projects', id: 'projects', children: [{ kind: 'entry', id: 'inbox', title: 'New Inbox', url: 'https://fresh.test/' }] },
+    ] }] } });
+    const get = chrome.storage.local.get;
+    fx.failWorkspace = true;
+    chrome.storage.local.get = async keys => {
+      if (fx.failWorkspace && keys.includes('workspace.v1')) {
+        fx.failedWorkspace = true;
+        throw new Error('Workspace unavailable');
+      }
+      return get(keys);
+    };
+  });
+  await visibility(page, false);
+  await page.waitForFunction(() => fx.failedWorkspace);
+  await input.press('Enter');
+  assert.deepEqual(await page.evaluate(() => fx.actions), []);
+  await page.evaluate(async () => {
+    fx.failWorkspace = false;
+    const key = 'workspace.v1';
+    await chrome.storage.local.set(await chrome.storage.local.get([key]));
+  });
+  await rows.filter({ hasText: 'New Inbox' }).waitFor();
+  assert.equal(await input.inputValue(), 'Inbox');
+  assert.match(await page.locator('#command-guide').textContent(), /New Projects/);
+  await input.press('Enter');
+  assert.deepEqual(await page.evaluate(() => fx.actions), [['tab', 7, { url: 'https://fresh.test/' }]]);
 }));
 
 test('Tab accepts path segments, Esc and Backspace cancel, Space enters keywords and blank Enter returns to the recent tab', { skip }, () => open(async (page, input, rows) => {

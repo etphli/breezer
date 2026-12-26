@@ -21,7 +21,7 @@ async function fixture(t, { enabled = true, hidden = false, initialPrefs, sync }
   };
   const counts = { queries: 0, current: 0, reads: 0 };
   const fx = {
-    counts, errors: [], settingsReads: [], store: defaultStore(),
+    counts, errors: [], settingsReads: [], store: defaultStore(), input, refreshes: 0,
     tabs: [{ id: 1 }, { id: 2, title: 'Old', lastAccessed: 1 }, { id: 3, title: 'Recent', lastAccessed: 2 }],
     fire: (event, ...args) => events.get(event)(...args),
     change: key => fx.fire('storage', { [key]: {} }, 'local'),
@@ -51,7 +51,7 @@ async function fixture(t, { enabled = true, hidden = false, initialPrefs, sync }
     } },
   };
   const bar = installCommandBar({
-    api, input, root, active: () => true, refresh() {}, say: message => fx.errors.push(message),
+    api, input, root, active: () => true, refresh() { fx.refreshes++; }, say: message => fx.errors.push(message),
     listen: (_, name, fn) => events.set(name, fn), subscribe: (event, fn) => events.set(event, fn),
   });
   fx.results = text => bar.results(text).merge([]).matches;
@@ -159,8 +159,8 @@ test('hide, disable and dispose invalidate pending work even after a restart', a
   assert.deepEqual(fx.counts, { queries: 0, current: 0, reads: 0 });
   fx.enable(true);
   await setImmediate();
-  for (const restart of [() => { fx.hide(true); fx.hide(false); },
-    () => { fx.enable(false); fx.enable(true); }, fx.dispose]) {
+  for (const restart of [() => { fx.hide(true); assert.deepEqual(fx.labels(), []); fx.hide(false); },
+    () => { fx.enable(false); fx.enable(true); }]) {
     const slow = Promise.withResolvers();
     fx.pending = slow.promise;
     fx.fire('create');
@@ -173,6 +173,31 @@ test('hide, disable and dispose invalidate pending work even after a restart', a
     assert.deepEqual(fx.errors, []);
     assert.deepEqual(fx.labels(), ['Recent', 'Old']);
   }
+  const slow = Promise.withResolvers();
+  fx.pending = slow.promise;
+  fx.fire('create');
+  await fx.flush();
+  fx.dispose();
+  slow.reject(Error('late rejection after dispose'));
+  await fx.flush();
+  assert.deepEqual(fx.errors, []);
+  assert.deepEqual(fx.labels(), []);
+});
+
+test('a typed search redraws when the first successful workspace read follows a failed resume', async t => {
+  const fx = await fixture(t);
+  fx.input.value = 'Manual';
+  fx.hide(true);
+  fx.failRead = true;
+  fx.hide(false);
+  await setImmediate();
+  const refreshes = fx.refreshes;
+  fx.failRead = false;
+  fx.store.spaces[0].pinned = [{ kind: 'entry', id: 'manual', title: 'Manual', url: 'https://manual.test/' }];
+  fx.change(STORE_KEY);
+  await fx.flush();
+  assert.equal(fx.refreshes, refreshes + 1);
+  assert.ok(fx.results('Manual').some(row => row.description === 'Saved'));
 });
 
 test('local-only command settings read both keys once and respect a keyword deletion during startup', async t => {
