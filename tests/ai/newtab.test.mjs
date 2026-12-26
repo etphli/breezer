@@ -153,6 +153,36 @@ test('Upcoming is chronological across exams and assignments with local all-day 
   assert.deepEqual([reading.due.getDate(), reading.due.getHours(), reading.allDay], [1, 0, true]);
 });
 
+test('Organato retains only visible rows and counts all valid unique items', () => {
+  const makeItems = (prefix) => Array.from({ length: 12 }, (_, i) => ({
+    id: `${prefix}${i + 1}`, title: `${prefix} ${i + 1}`, dueAt: `2026-11-${String(i + 1).padStart(2, '0')}`,
+  })).reverse();
+  const exams = makeItems('exam');
+  const todos = makeItems('todo');
+  const { organato } = normalizeView({ organato: {
+    exams, todos: [...todos, todos[0]],
+    assignments: [
+      { ...exams.at(-1), title: 'Duplicate exam' },
+      { ...todos[0], dueAt: '2026-10-01' },
+      { id: 'earliest', title: 'Earliest assignment', dueAt: '2026-10-31' },
+      { id: 'invalid', title: ' ' },
+    ],
+  } });
+  assert.deepEqual(organato.upcoming.map(item => item.id), ['earliest', 'exam1', 'exam2', 'exam3', 'exam4', 'exam5', 'exam6', 'exam7']);
+  assert.equal(organato.upcoming[1].title, 'exam 1');
+  assert.equal(organato.upcoming[1].exam, true);
+  assert.deepEqual(organato.todos.map(item => item.id), ['todo1', 'todo2', 'todo3', 'todo4', 'todo5', 'todo6']);
+  assert.deepEqual(organato.counts, { upcoming: 13, todos: 12 });
+
+  const h = newtabRenderer();
+  h.renderOrganato(h.root, organato);
+  for (const [list, count, more] of [['upcoming', '13', 5], ['todos', '12', 6]]) {
+    assert.equal(h.node(`[data-count="${list}"]`).textContent, count);
+    assert.equal(h.node(`button[data-lane="${list}"] .lane-count`).textContent, count);
+    assert.equal(h.node(`[data-list="${list}"]`).children.at(-1).textContent, `${more} more in Organato`);
+  }
+});
+
 test('organatoState covers every state the section can show', () => {
   const base = normalizeView({ organato: {} }).organato;
   assert.equal(organatoState(null), 'unavailable');
