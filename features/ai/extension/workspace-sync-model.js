@@ -6,11 +6,16 @@ export const MAX_SYNC_BYTES = 1024 * 1024;
 const MAX_RECORDS = 12000;
 const clientPattern = /^[a-zA-Z0-9_-]{8,64}$/;
 const fields = new Set(['alive', 'name', 'tone', 'url', 'title', 'customTitle', 'parent', 'index', 'newTabPosition', 'closeButton', 'appearance']);
-const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const equal = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const compare = (a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0);
 // A restored or copied profile can reuse its client ID and clocks. Equal
 // registers then resolve by value so every device converges on the same one.
-const order = (a, b) => compare(a, b) || (JSON.stringify(a[2]) < JSON.stringify(b[2]) ? -1 : JSON.stringify(a[2]) > JSON.stringify(b[2]) ? 1 : 0);
+function order(a, b) {
+  const clock = compare(a, b);
+  if (clock || a[2] === b[2]) return clock;
+  const left = JSON.stringify(a[2]), right = JSON.stringify(b[2]);
+  return left < right ? -1 : left > right ? 1 : 0;
+}
 // Native JSON parsing rejects lone surrogates; stores written by earlier builds
 // may hold them, so every projected string is made well-formed.
 const wellFormed = value => value.toWellFormed();
@@ -18,10 +23,12 @@ const wellFormed = value => value.toWellFormed();
 // Local recovery data written by earlier builds can hold lone surrogates in
 // any register, including fields kept on deleted records.
 export function wellFormedSyncModel(model) {
-  const result = structuredClone(model);
-  for (const record of Object.values(result.records || {})) {
-    for (const register of Object.values(record)) {
-      if (Array.isArray(register) && typeof register[2] === 'string') register[2] = wellFormed(register[2]);
+  let result = model;
+  for (const [key, record] of Object.entries(model.records || {})) {
+    for (const [field, register] of Object.entries(record)) {
+      if (!Array.isArray(register) || typeof register[2] !== 'string' || register[2].isWellFormed()) continue;
+      if (result === model) result = structuredClone(model);
+      result.records[key][field][2] = wellFormed(register[2]);
     }
   }
   return result;
@@ -117,24 +124,32 @@ export function validateSyncModel(model) {
 
 // Per-field logical clocks avoid wall-clock skew. Deletions are permanent for an
 // identity; a concurrent rename/move can never bring a removed item back.
-export function mergeSyncModels(left, right) {
+// Reconciliation may reuse an unchanged input as a read-only snapshot.
+// Other callers get an independent result even when no field changes.
+export function mergeSyncModels(left, right, { reuseUnchanged = false } = {}) {
   validateSyncModel(left); validateSyncModel(right);
-  const result = structuredClone(left);
+  let result = reuseUnchanged ? left : structuredClone(left);
   for (const [key, incoming] of Object.entries(right.records)) {
-    const record = result.records[key] ||= {};
+    if (!result.records[key]) {
+      if (result === left) result = structuredClone(left);
+      result.records[key] = {};
+    }
     for (const [field, value] of Object.entries(incoming)) {
-      const old = record[field];
+      const old = result.records[key][field];
       if (field === 'alive' && old?.[2] === false && value[2] !== false) continue;
-      if (!old || field === 'alive' && value[2] === false && old[2] !== false || order(value, old) > 0) record[field] = structuredClone(value);
+      if (!old || field === 'alive' && value[2] === false && old[2] !== false || order(value, old) > 0) {
+        if (result === left) result = structuredClone(left);
+        result.records[key][field] = structuredClone(value);
+      }
     }
   }
-  return validateSyncModel(result);
+  return result === left ? left : validateSyncModel(result);
 }
 
-export function recordWorkspaceChanges(model, before, after, client) {
+export function recordWorkspaceChanges(model, before, after, client, { reuseUnchanged = false } = {}) {
   validateSyncModel(model);
   if (!clientPattern.test(client)) throw new Error('Invalid sync client identity.');
-  const result = structuredClone(model);
+  let result = reuseUnchanged ? model : structuredClone(model);
   // Clock 1 is reserved for values seeded unchanged from the baseline, such as
   // a joining profile's untouched defaults. Every real edit starts at clock 2,
   // so a seeded default can never beat a value another device actually chose.
@@ -142,24 +157,22 @@ export function recordWorkspaceChanges(model, before, after, client) {
   for (const record of Object.values(model.records)) {
     for (const register of Object.values(record)) clock = Math.max(clock, register[0]);
   }
-  const write = (key, field, value) => {
-    if (clock >= Number.MAX_SAFE_INTEGER) throw new Error('Workspace sync clock is exhausted.');
-    (result.records[key] ||= {})[field] = [++clock, client, value];
+  const write = (key, field, value, untouched = false) => {
+    if (!untouched && clock >= Number.MAX_SAFE_INTEGER) throw new Error('Workspace sync clock is exhausted.');
+    if (result === model) result = structuredClone(model);
+    (result.records[key] ||= {})[field] = [untouched ? 1 : ++clock, client, value];
   };
   for (const [key, values] of Object.entries(after)) {
     if (result.records[key]?.alive?.[2] === false) continue;
     for (const [field, value] of Object.entries(values)) {
       const untouched = before[key] && equal(before[key][field], value);
-      if (!result.records[key]?.[field]) {
-        if (untouched) (result.records[key] ||= {})[field] = [1, client, value];
-        else write(key, field, value);
-      } else if (!untouched) write(key, field, value);
+      if (!result.records[key]?.[field] || !untouched) write(key, field, value, untouched);
     }
   }
   for (const key of Object.keys(before)) {
     if (!(key in after) && /^(space|folder|entry)\//.test(key)) write(key, 'alive', false);
   }
-  return validateSyncModel(result);
+  return result === model ? model : validateSyncModel(result);
 }
 
 export function syncModelValues(model) {
@@ -179,7 +192,6 @@ export function recoveredSpace(model) {
 }
 
 export function materializeWorkspace(model, localStore = defaultStore()) {
-  validateSyncModel(model);
   const values = syncModelValues(model);
   const ordered = (prefix) => Object.entries(values).filter(([key, value]) => key.startsWith(prefix) && value.alive === true).sort(([ak, a], [bk, b]) => (a.index || 0) - (b.index || 0) || (ak < bk ? -1 : 1));
   const localIcons = new Map(localStore.spaces.map(space => [space.id, space.icon]));
