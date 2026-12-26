@@ -301,17 +301,23 @@ jobs:
           omnibox=$!
           python script/check_ai_overlay.py &
           overlay=$!
+          python tests/mac_hover_card_default_test.py &
+          hover=$!
           python script/check_breezer_workspace.py
           wait "$overlay"
           BREEZER_WORKSPACE_PRISTINE="$(PYTHONPATH=script python -c 'import check_ai_overlay; print(check_ai_overlay.CACHE)')" \
             python tests/workspace_native_test.py
-          python script/check_breezer_sync.py --reuse-cache
+          python script/check_breezer_sync.py --reuse-cache &
+          sync_check=$!
+          python script/check_breezer_passwords.py &
+          passwords=$!
           python script/check_breezer_sidebar_frame.py
           python script/check_breezer_ai_ui.py
           python script/check_breezer_offline_retry.py
-          python script/check_breezer_passwords.py
+          wait "$passwords"
           python tests/passwords_overlay_regressions_test.py
-          python tests/mac_hover_card_default_test.py
+          wait "$sync_check"
+          wait "$hover"
           python tests/code_sign_clones_test.py
           wait "$branding"
           wait "$omnibox"
@@ -397,9 +403,17 @@ jobs:
       matrix:
         suite: ${{ fromJSON(needs.changes.outputs.browsers || '["setup-launch","setup-choices","setup-import","site","new-tab","desktop-routing","desktop-media","translation","sidebar-tabs","sidebar-folders","settings-appearance","settings-privacy","workspace-core","workspace-interactions","assistant-panel","assistant-chat","layout-and-whats-new"]') }}
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
+      # All browser fixtures use the public tree at the event SHA. Fetch it
+      # in one round trip, without credentials or a post-job cleanup action.
+      - name: Fetch browser fixtures
+        shell: bash
+        run: |
+          export GIT_TERMINAL_PROMPT=0
+          git init -q
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          fetch_tree() { git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"; }
+          fetch_tree || { sleep 3 && fetch_tree; } || { sleep 6 && fetch_tree; }
+          git -c checkout.workers=0 checkout -q --detach FETCH_HEAD
       - name: Select preinstalled Node 24
         id: runtime
         run: |
@@ -422,16 +436,11 @@ jobs:
             tests/ai/node_modules
           key: playwright-node24-v2-${{ runner.os }}-${{ runner.arch }}-${{ env.FULL_CHROMIUM == 'true' && 'full' || 'shell' }}-${{ hashFiles('tests/ai/package*.json') }}
       - name: Install and verify browser fixture dependencies
+        if: steps.playwright.outputs.cache-hit != 'true'
         working-directory: tests/ai
         env:
           BROWSER_INSTALL_OPTION: ${{ env.FULL_CHROMIUM != 'true' && '--only-shell' || '' }}
         run: |
-          # Verify imports on every runner so missing packages cannot turn
-          # real tests into skips. A cache hit already passed the launch probe.
-          if [[ "${{ steps.playwright.outputs.cache-hit }}" == true ]]; then
-            node --input-type=module -e "import { chromium } from 'playwright'; import 'pngjs'"
-            exit 0
-          fi
           npm ci --ignore-scripts --no-audit --no-fund
           node_modules/.bin/playwright install chromium ${BROWSER_INSTALL_OPTION:+"$BROWSER_INSTALL_OPTION"}
           if ! node --input-type=module <<'JS'
@@ -462,7 +471,13 @@ jobs:
           BREEZER_AI_EVIDENCE: ${{ runner.temp }}/breezer-ai-evidence
           BREEZER_TRANSLATION_REAL_IDLE: ${{ inputs.translation_real_idle && '1' || '' }}
           BREEZER_PASSKEY_EVIDENCE: ${{ runner.temp }}/breezer-passkey-evidence
-        run: node tests/run-node-tests.mjs "$BREEZER_TEST_SUITE"
+        run: |
+          # Check imports alongside the fixtures. Some local suites skip
+          # missing dependencies, which must always fail the hosted job.
+          (cd tests/ai && node --input-type=module -e "import { chromium } from 'playwright'; import 'pngjs'") &
+          imports=$!
+          node tests/run-node-tests.mjs "$BREEZER_TEST_SUITE"
+          wait "$imports"
       - name: Verify Login Enter in stock Chromium
         if: matrix.suite == 'settings-privacy'
         run: node tests/passwords/enter-browser.mjs --baseline
@@ -471,6 +486,7 @@ jobs:
         env:
           BREEZER_SITE_EVIDENCE: ${{ runner.temp }}/breezer-site-evidence
         run: |
+          # Both site browser tests import Playwright unconditionally.
           npm ci --ignore-scripts --no-audit --no-fund --prefix site
           npm test --prefix site
       - name: Upload verification screenshots
@@ -478,6 +494,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: browser-verification-${{ matrix.suite }}
+          compression-level: 0
           path: |
             ${{ runner.temp }}/breezer-ai-evidence/*.png
             ${{ runner.temp }}/breezer-passkey-evidence/
