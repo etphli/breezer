@@ -90,6 +90,29 @@ test('compact folder disclosure stays inside the rail at every sidebar font size
   }
 });
 
+test('closed folders release their rows and reveal existing pins together', { skip }, async () => {
+  const initial = seed();
+  initial.local['workspace.v1'].spaces[0].pinned[0].open = false;
+  const { page, errors } = await openSidebar({ seed: initial, contextOptions: { reducedMotion: 'no-preference' } });
+  const folder = page.locator('[data-key="f:f-design"]');
+  const children = folder.locator('.folder-children .row');
+  await folder.waitFor();
+  assert.equal(await children.count(), 0);
+  assert.equal(await folder.locator('.count').textContent(), '2');
+  for (let i = 0; i < 2; i++) {
+    await folder.press('ArrowRight');
+    await children.last().waitFor();
+    assert.deepEqual(await children.evaluateAll(rows => rows.map(row => row.dataset.key)), ['e:e-figma', 'e:e-spec']);
+    assert.equal(await children.and(page.locator('.entering')).count(), 0);
+    await folder.press('ArrowRight');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'e:e-figma');
+    await folder.press('ArrowLeft');
+    await children.first().waitFor({ state: 'detached' });
+    assert.equal(await folder.getAttribute('aria-expanded'), 'false');
+  }
+  assert.deepEqual(errors, []);
+});
+
 test('sidebar releases unused route markup and reloads Settings intact', { skip }, async () => {
   const { page, errors } = await openSidebar({ viewport: { width: 1000, height: 900 } });
   await page.locator('#today [data-key="t:3"]').waitFor();

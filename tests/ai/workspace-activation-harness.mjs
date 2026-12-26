@@ -164,7 +164,7 @@ export async function harness(source, sharedStorage, options = {} = {}) {
   context.createPeekOptions = createPeekOptions;
   const loaded = source.replace(/^import \{[\s\S]*?from '\.\/workspace-store.js';\n/, '').replace(/^export /gm, '').replace('void boot();', '')
     .replace('function draw() {', 'function draw() { globalThis.countDraw();')
-    .replace('function reconcile(container, items) {', 'function reconcile(container, items) { globalThis.countOp("reconciles");')
+    .replace(/(function reconcile\([^\n]*\) \{)/, '$1 globalThis.countOp("reconciles");')
     .replace('const existing = new Map();', 'globalThis.countOp("reconcileMaps"); const existing = new Map();')
     .replace('function updateRow(row, { title, tab, url, active, asleep, actionLabel, actionIcon, selected }) {', 'function updateRow(row, { title, tab, url, active, asleep, actionLabel, actionIcon, selected }) { globalThis.countOp("rowUpdates");')
     .replace("  const sidebar = $('sidebar');", "  globalThis.beforePaint(); const sidebar = $('sidebar');")

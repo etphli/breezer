@@ -8,7 +8,7 @@ import { harness } from './workspace-activation-harness.mjs';
 // This fixture has no layout or animation engine; packaged motion is a separate gate.
 const path = process.env.SIDEBAR_MOTION_SOURCE || new URL('../../features/ai/extension/workspace.js', import.meta.url);
 const source = await readFile(path, 'utf8');
-const start = source.indexOf('function reconcile(container, items) {');
+const start = source.indexOf('function reconcile(');
 const end = source.indexOf('\nfunction rowNode()', start);
 assert.ok(start >= 0 && end > start, 'production reconcile extraction');
 
