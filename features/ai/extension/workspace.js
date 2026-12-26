@@ -890,7 +890,7 @@ function visibleRow(tab) {
   if (!tab || !state.drawn || queryDrawDirty || state.model?.space.id !== state.activeSpaceId) return null;
   const entryId = state.records[tab.id]?.e;
   if (entryId) {
-    // A collapsed group also needs its preview or active child reconciled.
+    // A closed folder still needs its preview and active indicator refreshed.
     const key = `e:${entryId}`;
     const item = state.items.get(key);
     const row = pinnedRows.get(key);
@@ -962,9 +962,9 @@ function syncPeekSources(model) {
 }
 
 // Keyed reconcile: reuses nodes so focus, hover and transitions survive re-renders.
-function reconcile(container, items) {
+function reconcile(container, items, { instant = false } = {}) {
   const unseen = globalThis.innerWidth === 0 || document.visibilityState === 'hidden';
-  const still = state.instant || reducedMotion.matches || !state.drawn
+  const still = instant || state.instant || reducedMotion.matches || !state.drawn
     || unseen;
   const existing = new Map();
   for (const child of unseen ? [...container.children] : container.children) {
@@ -1287,13 +1287,25 @@ function paintSidebar() {
         const title = head.querySelector('.title');
         if (state.renaming?.key !== key && title.textContent !== node.folder.name) title.textContent = node.folder.name;
         paintFolderPreview(head, node.children, open);
-        head.classList.toggle('contains-active', !open && node.children.some((child) => child.tab?.active));
-        group.hidden = !open;
-        reconcile(group, node.children.map((child) => {
+        const containsActive = !open && node.children.some((child) => child.tab?.active);
+        head.classList.toggle('contains-active', containsActive);
+        if (containsActive) activePinned = folder;
+        // Preview actions still need the latest saved and live entries when closed.
+        const childRows = [];
+        for (const child of node.children) {
           const childKey = `e:${child.entry.id}`;
           state.items.set(childKey, { type: 'entry', entry: child.entry, tab: child.tab, folder: node.folder });
-          return entryRow(child, childKey);
-        }));
+          if (open) childRows.push(entryRow(child, childKey));
+        }
+        if (!open) {
+          group.hidden = true;
+          if (group.firstChild) group.replaceChildren();
+          return;
+        }
+        // Disclosure reveals existing pins together. Keep row animations for
+        // entries added to or removed from an already open folder.
+        reconcile(group, childRows, { instant: group.hidden });
+        group.hidden = false;
       },
     });
   }
@@ -1561,13 +1573,16 @@ function startRename(target) {
     return;
   }
   {
-    const host = document.querySelector(`[data-key="${CSS.escape(target.key)}"]`);
-    if (!host) return;
-    const label = host.querySelector('.title');
+    const host = target.returnFocus || document.querySelector(`[data-key="${CSS.escape(target.key)}"]`);
     const found = findNode(state.store, target.id);
-    const initial = target.kind === 'folder' ? found?.node.name
-      : target.key.startsWith('v:') && found ? favoriteTitle(found.node)
-      : displayTitle(found?.node, state.items.get(target.key)?.tab);
+    if (!host || !found) return;
+    // Another window can move a pin while its preview menu is open.
+    if (target.returnFocus && (!host.isConnected || host.classList.contains('leaving')
+        || host.dataset.key !== `f:${found.folder?.id}`)) return;
+    const label = host.querySelector('.title');
+    const initial = target.kind === 'folder' ? found.node.name
+      : target.key.startsWith('v:') ? favoriteTitle(found.node)
+      : displayTitle(found.node, state.items.get(target.key)?.tab);
     const popup = !!target.returnFocus || !label || globalThis.innerWidth <= 150;
     state.renaming = target;
     const input = el('input', 'rename', { type: 'text', 'aria-label': 'Name', maxlength: '120', spellcheck: 'false' });
