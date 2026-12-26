@@ -104,12 +104,27 @@ test('delayed query is invalidated and recovery preserves activation', async () 
   assert.deepEqual(both.map(h => Array.from(h.versions())), [[1, 2], [1, 2]]);
 });
 
-test('saved tabs, cross-space, missing tab and pending close retain full path', async () => {
-  for (const id of [1, 2, 6, 8, 99]) {
-    const both = await pair();
+test('visible pins and Today share fast activation, including focus and active marker transitions', async () => {
+  const both = await pair();
+  for (const id of [1, 2, 3, 1, 4, 5, 2, 1]) {
     for (const h of both) activate(h, id);
     flush(both); equivalent(both);
-    assert.equal(both[1].counters.drawn, 1, `tab ${id}`);
+  }
+  assert.equal(both[0].counters.drawn, 8);
+  assert.equal(both[1].counters.drawn, 0);
+  assert.equal(both[1].counters.rowUpdates, 16);
+});
+
+test('closed folders, favorites, cross-space, missing tab and pending close retain full path', async () => {
+  for (const id of [2, 6, 8, 99]) {
+    const both = await pair();
+    for (const h of both) {
+      h.state.store.spaces[0].pinned[0].open = false;
+      h.draw();
+      activate(h, id);
+    }
+    flush(both); equivalent(both);
+    assert.equal(both[1].counters.drawn, 2, `tab ${id}`);
   }
   const both = await pair();
   for (const h of both) { h.onRemoved(3, { windowId: 7, isWindowClosing: false }); activate(h, 4); }
