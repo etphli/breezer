@@ -1,6 +1,6 @@
 // Run from the checkout with the tests/ai Playwright dependency installed.
 import { chromium } from '../tests/ai/node_modules/playwright/index.mjs';
-import { readFile } from 'node:fs/promises';
+import { fixtures, sitePaintHandler } from './site_paint_fixtures.mjs';
 import { basename } from 'node:path';
 import { createServer } from 'node:http';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -8,35 +8,9 @@ import { setTimeout as wait } from 'node:timers/promises';
 const workloads = process.argv[2] === '--workloads';
 const browsers = process.argv.slice(workloads ? 3 : 2);
 if (!browsers.length) throw Error('Pass the path to the Breezer executable');
-const fixtures = {
-  article: '<article><h1>Field notes</h1>' + '<p>On the last ferry the sky turned amber and the harbour fell quiet.</p>'.repeat(100) + '</article>',
-  gallery: '<main style="display:grid;grid-template-columns:repeat(4,1fr)">' +
-    Array.from({length: 12}, (_, i) => `<img width="240" height="150" src="/photo/${i}">`).join('') + '</main>',
-  table: '<table>' + Array.from({length: 1000}, (_, i) =>
-    `<tr><td>Order ${i}</td><td>In transit</td><td>${i * 17}</td><td>December</td></tr>`).join('') + '</table>',
-  list: `<main></main><script>
-    const entries = Array.from({length: 500}, (_, i) => (i * 133) % 503);
-    document.querySelector('main').innerHTML = entries.sort((a,b) => a-b)
-      .map(n => '<section><b>Record ' + n + '</b> · Ready for review</section>').join('');
-  </script>`,
-};
-const photos = workloads ? await Promise.all(['coast', 'fjord', 'amber'].map(name =>
-  readFile(new URL('../site/shots/' + name + '.webp', import.meta.url)))) : [];
+const serve = workloads && await sitePaintHandler();
 const server = createServer((req, res) => {
-  if (workloads) {
-    res.setHeader('Cache-Control', 'no-store');
-    const [, kind, index] = req.url.split('/');
-    if (kind === 'photo') {
-      res.setHeader('Content-Type', 'image/webp');
-      res.end(photos[Number(index) % photos.length]);
-      return;
-    }
-    if (Object.hasOwn(fixtures, kind)) {
-      res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.end('<!doctype html><title>Page fixture</title>' + fixtures[kind]);
-      return;
-    }
-  }
+  if (serve && serve(req, res)) return;
   res.setHeader('Content-Type', 'text/html');
   res.end('<!doctype html><title>Paint fixture</title><h1>Breezer</h1><p>A local page without external requests.</p>');
 });
