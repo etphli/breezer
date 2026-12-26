@@ -21,6 +21,9 @@ export function installAddressSuggestions({ api, root, input, list, favicon = ()
   const available = typeof bridge?.queryOmnibox === 'function' && typeof bridge.openOmnibox === 'function';
   let typed = '', matches = [], revision = null, answered = null;
   let active = 0, moved = false, preventInline = false, token = 0, querying = false;
+  // Keep command rows with the active query so stopping it releases them
+  // immediately, even while a native provider is still answering.
+  let mergeCommands;
 
   const caretAtEnd = () => input.selectionStart === input.value.length && input.selectionEnd === input.value.length;
   const setText = (value, start = value.length, end = start) => { input.value = value; input.setSelectionRange(start, end); };
@@ -43,6 +46,7 @@ export function installAddressSuggestions({ api, root, input, list, favicon = ()
     if (restore && (moved || showing(completion()))) setText(typed);
     const stop = querying;
     querying = false;
+    mergeCommands = undefined;
     matches = []; revision = null; answered = null; active = 0; moved = false;
     hide();
     if (stop) void Promise.resolve(bridge.queryOmnibox({ text: '', preventInline: true })).catch(() => {});
@@ -118,8 +122,9 @@ export function installAddressSuggestions({ api, root, input, list, favicon = ()
     render();
   };
 
-  const query = async () => {
+  const query = () => {
     const mine = ++token;
+    mergeCommands = undefined;
     const source = commands?.enabled ? commands.results(typed, preventInline) : null;
     if (source) {
       preventInline ||= source.preventInline === true;
@@ -133,21 +138,29 @@ export function installAddressSuggestions({ api, root, input, list, favicon = ()
         return;
       }
     }
+    mergeCommands = source?.merge;
     querying = true;
+    void queryNative(mine);
+  };
+
+  const queryNative = async (mine) => {
     try {
       let result = await bridge.queryOmnibox({ text: oneLine(typed), preventInline });
       while (mine === token) {
-        accept(source ? { ...source.merge(result.matches || []), revision: result.revision } : result);
+        accept(mergeCommands ? { ...mergeCommands(result.matches || []), revision: result.revision } : result);
         if (result.done || typeof bridge.nextOmniboxResult !== 'function') { querying = false; return; }
         result = await bridge.nextOmniboxResult(result.revision);
       }
     } catch {
-      if (mine === token) { querying = false; if (!source) close(); }
+      if (mine === token) { querying = false; if (!mergeCommands) close(); }
+    } finally {
+      if (mine === token) mergeCommands = undefined;
     }
   };
 
   const update = (event) => {
     if (!available && !commands?.enabled) return;
+    if (root.hidden && commands?.enabled) return;
     if (!isActive() || (!input.value.trim() && !commands?.enabled) || !fitsAddressText(oneLine(input.value))) { close(); return; }
     commands?.cancel();
     typed = input.value;
@@ -157,7 +170,7 @@ export function installAddressSuggestions({ api, root, input, list, favicon = ()
     // Deleting, pasting or editing in the middle must not add text back.
     const kind = event?.inputType ?? '';
     preventInline = !(kind.startsWith('insert') && kind !== 'insertFromPaste' && kind !== 'insertFromDrop' && caretAtEnd()) || /[\r\n]/.test(typed);
-    void query();
+    query();
   };
 
   input.addEventListener('input', (event) => { if (!event.isComposing) update(event); });
@@ -193,8 +206,10 @@ export function installAddressSuggestions({ api, root, input, list, favicon = ()
       if (fresh && (moved || unchanged)) Object.assign(request, { revision, index: matches[active].nativeIndex ?? active });
       token += 1;
       querying = false;
+      mergeCommands = undefined;
+      matches = []; answered = null; moved = false;
       hide();
-      try { await bridge.openOmnibox(request); } finally { matches = []; answered = null; moved = false; }
+      await bridge.openOmnibox(request);
     },
   };
 }

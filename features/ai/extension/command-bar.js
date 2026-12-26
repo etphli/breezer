@@ -42,12 +42,17 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
   };
   // One index per visible session. A fixed window batches notifications without
   // waiting for a quiet period, and an in-flight read gets at most one follow-up.
-  function resetIndex() {
+  function resetIndex(resume = false) {
     clearTimeout(index?.timer);
+    if (index) index.allTabs = index.current = index.state = undefined;
     index = null;
+    tabs = [];
+    folders = [];
+    saved = [];
+    current = undefined;
     search = {};
     if (!disposed && root.documentElement.dataset.commands === 'on' && !root.hidden) {
-      index = { tabsDirty: true, storeDirty: true };
+      index = { tabsDirty: true, storeDirty: true, resume };
       void load(index);
     }
   }
@@ -69,36 +74,48 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
     if (session !== index || root.hidden) return;
     session.loading = true;
     const { tabsDirty, storeDirty } = session;
-    let retryTabs = false, retryStore = false;
+    let retryTabs = false, retryStore = false, finished = false;
     session.tabsDirty = session.storeDirty = false;
+    // Keep completed reads in the session so hiding can release them while
+    // another browser or storage request is still pending.
+    const collect = async (key, read) => {
+      const value = await read();
+      if (!finished && session === index && !root.hidden) session[key] = value;
+    };
     try {
-      const [snapshot, state] = await Promise.all([
-        tabsDirty ? Promise.all([api.tabs.query({}), currentTab()]) : session.snapshot,
-        storeDirty ? workspace.read().catch(() => null) : session.state,
+      await Promise.all([
+        tabsDirty ? collect('allTabs', () => api.tabs.query({})) : undefined,
+        tabsDirty ? collect('current', currentTab) : undefined,
+        storeDirty ? collect('state', () => workspace.read().catch(() => {
+          // Keep the last good workspace and retry on the next event.
+          retryStore = true;
+          return session.state;
+        })) : undefined,
       ]);
       if (session !== index || root.hidden) return;
-      session.snapshot = snapshot;
-      // Keep the last good workspace on transient failures, retry on the next event.
-      session.state = state ?? session.state;
-      retryStore = !state;
       if (session.tabsDirty || session.storeDirty) return;
-      const [all, here] = snapshot;
       const workspaceState = session.state ?? { store: defaultStore(), members: { tabs: {} } };
       search = {};
-      current = here;
-      tabs = tabIndex(all, here?.id, workspaceState);
+      current = session.current;
+      tabs = tabIndex(session.allTabs, current?.id, workspaceState);
       const { store } = workspaceState;
       saved = [...store.favorites, ...store.spaces.flatMap(entriesOf)];
       folders = store.spaces.flatMap(space => space.pinned.filter(node => node.kind === 'folder')
         .map(node => ({ ...node, spaceId: space.id, space: space.name })));
-      folder = folders.find(item => item.id === folder?.id);
-      if (!input.value) redraw();
+      if (folder && session.state) {
+        const target = folders.find(item => item.id === folder.id);
+        folder = target ? { id: target.id, name: target.name } : null;
+      }
+      const restore = session.resume;
+      session.resume &&= !session.state;
+      if (restore || !input.value) redraw();
     } catch {
       if (session !== index) return;
       retryTabs = true;
       retryStore = storeDirty;
       if (!session.tabsDirty && !session.storeDirty) say('Couldn’t load open tabs.', 'error');
     } finally {
+      finished = true;
       session.loading = false;
       const queued = session.tabsDirty || session.storeDirty;
       session.tabsDirty ||= retryTabs;
@@ -188,7 +205,7 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
     else {
       delete root.documentElement.dataset.commands;
       delete input.dataset.keyword;
-      tabs = []; folders = []; saved = []; folder = null; current = undefined;
+      folder = null;
       cancel();
     }
     if (enabled.checked !== wasEnabled) resetIndex();
@@ -285,14 +302,12 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
   subscribe(api.tabs.onUpdated, (_, change) => {
     if ('url' in change || 'title' in change || 'pinned' in change || 'splitViewId' in change) tabsChanged();
   });
-  let resumeLinks = false;
   listen(root, 'visibilitychange', () => {
+    resetIndex(true);
     if (root.hidden) {
-      resumeLinks = pluginQuery !== undefined;
       cancel();
+      if (enabled.checked) refresh();
     }
-    resetIndex();
-    if (index && resumeLinks) redraw();
   });
   listen(input, 'focus', () => { if (enabled.checked) redraw(); });
 
@@ -341,8 +356,9 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
   const navigate = url => popup ? popup.createTab({ url })
     : current ? api.tabs.update(current.id, { url }) : api.tabs.update({ url });
   async function switchTo(tab) {
+    const windowId = current?.windowId;
     await api.tabs.update(tab.id, { active: true });
-    if (tab.windowId !== current?.windowId) await api.windows.update(tab.windowId, { focused: true });
+    if (tab.windowId !== windowId) await api.windows.update(tab.windowId, { focused: true });
   }
 
   // Cached callbacks close over the tab or destination only. Bind the
@@ -381,7 +397,8 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
     }
     const findTabs = (needle, limit) => matching(search.tabs ??= tabs.map(tabRow), needle, limit).map(forInput);
     if (folder) {
-      const target = folder;
+      const target = folders.find(item => item.id === folder.id);
+      if (!target) return local([]);
       const existing = new Set(target.children.map(entry => entry.url));
       const file = tabs.filter(tab => webUrl(tab.url) && !existing.has(tab.url)).map(tab => row('save-' + tab.id, 'Save ' + tab.label,
         target.name, async () => {
@@ -397,7 +414,7 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
       row('extensions', 'Manage extensions', 'Options', () => navigate('chrome://extensions/'), null, '›', 'extension settings'),
     ];
     const folderRow = item => row('folder-' + item.id, item.name, 'Folder in ' + item.space, () => {
-      folder = item;
+      folder = { id: item.id, name: item.name };
       input.value = '';
       redraw(false);
     }, null, '›', 'folder save file ' + item.space);
@@ -551,6 +568,6 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
       }
       return false;
     },
-    dispose() { disposed = true; resetIndex(); cancel(); },
+    dispose() { disposed = true; folder = null; resetIndex(); cancel(); },
   };
 }
