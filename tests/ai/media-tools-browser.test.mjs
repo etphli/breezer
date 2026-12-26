@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, copyFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, copyFile, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { captureScreenshot, chromium, evidenceDir, extensionRoot, serve, skip } from './browser-test-utils.mjs';
+import { captureScreenshot, chromium, evidenceDir, extensionRoot, launch, serve, skip } from './browser-test-utils.mjs';
 
 test('media tools require a context action and respect the selected document', { skip, timeout: 60000 }, async t => {
   const folder = await mkdtemp(join(tmpdir(), 'breezer-media-'));
@@ -770,4 +770,129 @@ test('approved sites float on every visit, keep playing when dismissed and retur
   await click('breezer-media-autopip', false);
   await until(registered, []);
   await until(stored, []);
+});
+
+async function autoPipFixture(t) {
+  const browser = await launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('https://video.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><body>' }));
+  await page.goto('https://video.test/');
+  const cdp = await page.context().newCDPSession(page);
+  const { frameTree } = await cdp.send('Page.getFrameTree');
+  const { executionContextId } = await cdp.send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'auto-pip-test' });
+  async function run(expression) {
+    const { result, exceptionDetails } = await cdp.send('Runtime.evaluate', {
+      contextId: executionContextId, expression, returnByValue: true, awaitPromise: true,
+    });
+    assert.equal(exceptionDetails, undefined, exceptionDetails?.exception?.description);
+    return result.value;
+  }
+
+  // Control the ordering of Chrome's close and pause events in the same world
+  // as the content script. Keep only the floating ID in the fixture.
+  await run(`
+    let clock = 1000;
+    let floatingId = '';
+    const reports = [];
+    const chrome = {
+      runtime: { async sendMessage({ active }) { reports.push(active); } },
+      storage: { local: { async get(key) { return { [key]: true }; }, onChanged: { addListener() {} } } },
+    };
+    Object.defineProperties(document, {
+      hidden: { value: true },
+      pictureInPictureEnabled: { value: true },
+      pictureInPictureElement: { get: () => document.getElementById(floatingId) },
+    });
+    performance.now = () => clock;
+    const proto = HTMLVideoElement.prototype;
+    Object.defineProperties(proto, {
+      paused: { get() { return this.dataset.paused === 'true'; } },
+      readyState: { get: () => 4 },
+      videoWidth: { get: () => 720 },
+      requestPictureInPicture: { value: async function () { floatingId = this.id; } },
+      play: { value: async function () { delete this.dataset.paused; } },
+    });
+    function player(id, siblings = 0) {
+      const section = document.createElement('section');
+      section.innerHTML = '<video id="' + id + '"></video>' + '<article><p>Related clip</p></article>'.repeat(siblings);
+      document.body.append(section);
+      return section.firstChild;
+    }
+    async function enter() {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
+      return floatingId;
+    }
+    function close(id) {
+      floatingId = '';
+      document.getElementById(id).dispatchEvent(new Event('leavepictureinpicture'));
+    }
+    function pause(id) {
+      const video = document.getElementById(id);
+      video.dataset.paused = 'true';
+      video.dispatchEvent(new Event('pause'));
+      return video.paused;
+    }
+    void 0;
+  `);
+  await run(await readFile(join(extensionRoot, 'media-tools-autopip.js'), 'utf8'));
+  return { cdp, run };
+}
+
+test('automatic PiP releases a removed player and its surrounding DOM', { skip }, async t => {
+  const { cdp, run } = await autoPipFixture(t);
+  const counters = async () => {
+    await cdp.send('HeapProfiler.collectGarbage');
+    await cdp.send('HeapProfiler.collectGarbage');
+    return (await cdp.send('Memory.getDOMCounters')).nodes;
+  };
+  const empty = await counters();
+  await run('const removed = new WeakRef(player("clip", 1000)); void 0');
+  assert.equal(await run('enter()'), 'clip');
+  await run('close("clip"); document.getElementById("clip").parentElement.remove(); clock += 750');
+  const after = await counters();
+  t.diagnostic(`DOM nodes after GC: empty ${empty}, after detaching player ${after}`);
+  assert.deepEqual(await run('reports'), [true, false]);
+  assert.equal(await run('Boolean(removed.deref())'), false, 'the isolated world can collect the detached video wrapper');
+  assert.ok(after <= empty + 10, 'the detached section and its siblings can also be collected');
+});
+
+test('automatic PiP resumes only the pending close and keeps earlier pauses', { skip }, async t => {
+  const { cdp, run } = await autoPipFixture(t);
+  await run('player("first"); void 0');
+  assert.equal(await run('enter()'), 'first');
+  await run('close("first")');
+  await cdp.send('HeapProfiler.collectGarbage');
+  assert.equal(await run('pause("first")'), false, 'the first pause after closing resumes an attached video');
+  assert.equal(await run('pause("first")'), true, 'the next pause stays paused');
+
+  await run('document.getElementById("first").play()');
+  assert.equal(await run('enter()'), 'first');
+  await run('close("first")');
+  assert.equal(await run('enter()'), 'first');
+  assert.equal(await run('pause("first")'), true, 'rapid re-entry cancels the previous close');
+  await run('clock += 500; close("first")');
+  assert.equal(await run('document.getElementById("first").paused'), true, 'closing keeps a video paused earlier');
+
+  await run('document.getElementById("first").play()');
+  assert.equal(await run('enter()'), 'first');
+  await run('close("first"); document.getElementById("first").muted = true; player("second"); void 0');
+  assert.equal(await run('enter()'), 'second');
+  assert.equal(await run('pause("second")'), true, 'a pending close cannot resume another video');
+  assert.equal(await run('pause("first")'), false, 'the pending pause still resumes its own video');
+  await run('close("second")');
+  assert.equal(await run('document.getElementById("second").paused'), false, 'a pause immediately before closing resumes too');
+
+  await run('document.getElementById("first").muted = false');
+  assert.equal(await run('enter()'), 'first');
+  await run('close("first"); document.getElementById("first").muted = true');
+  assert.equal(await run('enter()'), 'second');
+  await run('close("second")');
+  assert.equal(await run('pause("first")'), false, 'a second close preserves the first video’s resume window');
+  assert.equal(await run('pause("second")'), false, 'each close resumes its own video');
+
+  assert.equal(await run('enter()'), 'second');
+  await run('close("second"); clock += 500');
+  assert.equal(await run('pause("second")'), true, 'a pause beyond the resume window stays paused');
 });
