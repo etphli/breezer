@@ -3,8 +3,12 @@ import json
 import os
 import subprocess
 
-BROWSERS = ('assistant-panel', 'assistant-chat', 'workspace-core', 'workspace-interactions',
-            'sidebar-tools', 'desktop-extensions', 'settings-core', 'onboarding', 'new-tab', 'layout-and-whats-new', 'translation', 'site')
+BROWSERS = (
+    'setup-launch', 'setup-choices', 'setup-import', 'site', 'new-tab',
+    'desktop-routing', 'desktop-media', 'translation', 'sidebar-tabs', 'sidebar-folders',
+    'settings-appearance', 'settings-privacy', 'workspace-core', 'workspace-interactions',
+    'assistant-panel', 'assistant-chat', 'layout-and-whats-new',
+)
 FULL = {'unit', 'upstream', 'tooling', 'overlays', 'native', 'windows', *BROWSERS}
 
 

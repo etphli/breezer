@@ -112,7 +112,11 @@ jobs:
   unit:
     needs: changes
     if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.unit != 'false' }}
-    name: JavaScript unit tests
+    name: JavaScript unit tests (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -130,7 +134,7 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - run: node tests/run-node-tests.mjs unit-js
+      - run: node tests/run-node-tests.mjs unit-js --test-shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   rust:
     needs: changes
@@ -384,12 +388,14 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.browsers != '[]' }}
     name: Browser tests (${{ matrix.suite }})
+    env:
+      FULL_CHROMIUM: ${{ matrix.suite == 'translation' || startsWith(matrix.suite, 'desktop-') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(needs.changes.outputs.browsers || '["assistant-panel","assistant-chat","workspace-core","workspace-interactions","sidebar-tools","desktop-extensions","settings-core","onboarding","new-tab","layout-and-whats-new","translation","site"]') }}
+        suite: ${{ fromJSON(needs.changes.outputs.browsers || '["setup-launch","setup-choices","setup-import","site","new-tab","desktop-routing","desktop-media","translation","sidebar-tabs","sidebar-folders","settings-appearance","settings-privacy","workspace-core","workspace-interactions","assistant-panel","assistant-chat","layout-and-whats-new"]') }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -414,11 +420,11 @@ jobs:
           path: |
             ~/.cache/ms-playwright
             tests/ai/node_modules
-          key: playwright-node24-v2-${{ runner.os }}-${{ runner.arch }}-${{ (matrix.suite == 'translation' || matrix.suite == 'desktop-extensions') && 'full' || 'shell' }}-${{ hashFiles('tests/ai/package*.json') }}
+          key: playwright-node24-v2-${{ runner.os }}-${{ runner.arch }}-${{ env.FULL_CHROMIUM == 'true' && 'full' || 'shell' }}-${{ hashFiles('tests/ai/package*.json') }}
       - name: Install and verify browser fixture dependencies
         working-directory: tests/ai
         env:
-          BROWSER_INSTALL_OPTION: ${{ matrix.suite != 'translation' && matrix.suite != 'desktop-extensions' && '--only-shell' || '' }}
+          BROWSER_INSTALL_OPTION: ${{ env.FULL_CHROMIUM != 'true' && '--only-shell' || '' }}
         run: |
           # Verify imports on every runner so missing packages cannot turn
           # real tests into skips. A cache hit already passed the launch probe.
@@ -458,7 +464,7 @@ jobs:
           BREEZER_PASSKEY_EVIDENCE: ${{ runner.temp }}/breezer-passkey-evidence
         run: node tests/run-node-tests.mjs "$BREEZER_TEST_SUITE"
       - name: Verify Login Enter in stock Chromium
-        if: matrix.suite == 'settings-core'
+        if: matrix.suite == 'settings-privacy'
         run: node tests/passwords/enter-browser.mjs --baseline
       - name: Verify website and dashboard
         if: matrix.suite == 'site'
@@ -468,7 +474,7 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund --prefix site
           npm test --prefix site
       - name: Upload verification screenshots
-        if: ${{ !cancelled() && (inputs.capture_evidence || failure() || matrix.suite == 'site' || matrix.suite == 'settings-core') }}
+        if: ${{ !cancelled() && (inputs.capture_evidence || failure() || matrix.suite == 'site' || matrix.suite == 'settings-privacy') }}
         uses: actions/upload-artifact@v7
         with:
           name: browser-verification-${{ matrix.suite }}
