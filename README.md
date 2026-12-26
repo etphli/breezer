@@ -84,7 +84,11 @@ npm ci --ignore-scripts --prefix tests/ai
 node tests/run-node-tests.mjs workspace
 ```
 
-Choose `assistant`, `workspace`, `settings`, `pages`, `whats-new`, or `translation` for the browser suite. Use `pages-and-whats-new` to run those two suites together. CI distributes the larger suites across separate runners. Add `--list` to see its files. Set `BREEZER_TEST_TIMINGS=/tmp/suite.jsonl` to record per-file durations. Evidence screenshots are optional: set `BREEZER_TEST_EVIDENCE=1`, or select `capture_evidence` in the workflow dispatch. Screenshots used by pixel assertions always run. The workflow's manual dispatch can also run the translation fixture across Chromium's real worker idle deadline.
+Choose `assistant`, `workspace`, `settings`, `pages`, `whats-new`, or `translation` for the browser suite. Use `pages-and-whats-new` to run those two suites together. Add `--list` to see the files in a suite.
+
+CI splits JavaScript unit tests across two runners. To reproduce one half, run `node tests/run-node-tests.mjs unit-js --test-shard=1/2` or use `2/2`. Run individual browser groups by name with the same script. For example, `setup-launch`, `setup-choices` and `setup-import` together cover `onboarding`. The `site` job runs `npm test --prefix site`.
+
+Set `BREEZER_TEST_TIMINGS=/tmp/suite.jsonl` to record per-file durations. Evidence screenshots are optional: set `BREEZER_TEST_EVIDENCE=1`, or select `capture_evidence` in the workflow dispatch. Screenshots used by pixel assertions always run. The workflow's manual dispatch can also run the translation fixture across Chromium's real worker idle deadline.
 
 Compiled Breezer browser tests and tests with live providers or signed packages need the corresponding build or test environment.
 

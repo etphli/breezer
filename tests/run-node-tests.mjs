@@ -118,8 +118,9 @@ if (!Object.hasOwn(suites, suite) || (option !== undefined && option !== '--list
 if (option === '--list') {
   console.log(suites[suite].join('\n'));
 } else {
-  // Browser fixtures each launch Chromium. Limit simultaneous launches.
-  const concurrency = suite === 'unit' || suite === 'unit-js' ? 4 : 2;
+  // Let New Tab start as soon as the short floating bar fixture finishes,
+  // without waiting for one of the two longer command bar files.
+  const concurrency = { unit: 4, 'unit-js': 4, 'new-tab': 3 }[suite] ?? 2;
   const reporters = process.env.BREEZER_TEST_TIMINGS ? [
     '--test-reporter=tap', '--test-reporter-destination=stdout',
     '--test-reporter=./tests/file-timing-reporter.mjs',

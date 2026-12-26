@@ -62,7 +62,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs:
       unit: ${{ steps.plan.outputs.unit }}
@@ -117,20 +117,21 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            tests
-            script
-            features
-            assets
-            upstream
-            /upstream.lock.json
-          sparse-checkout-cone-mode: false
+      # Shallow jobs use the public tree at the event SHA. Fetch it
+      # in one round trip, without credentials or a post-job cleanup action.
+      - &fetch-tree
+        name: Fetch source tree
+        shell: bash
+        run: |
+          export GIT_TERMINAL_PROMPT=0
+          git init -q
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          fetch_tree() { git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"; }
+          fetch_tree || { sleep 3 && fetch_tree; } || { sleep 6 && fetch_tree; }
+          git -c checkout.workers=0 checkout -q --detach FETCH_HEAD
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -140,7 +141,7 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.unit != 'false' }}
     name: Rust compiler and native host handoff
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
@@ -194,18 +195,10 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.tooling != 'false' }}
     name: Packaging and tooling
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/advertising/
-            !/site/videos/
-            !/docs/evidence/*
+      - *fetch-tree
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -252,18 +245,10 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.overlays != 'false' }}
     name: Pinned Chromium source overlays
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/advertising/
-            !/site/videos/
-            !/docs/evidence/
+      - *fetch-tree
       - uses: actions/setup-python@v6
         with:
           python-version-file: upstream/helium-macos/helium-chromium/.python-version
@@ -329,15 +314,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/advertising/
-            !/site/videos/
-            !/docs/evidence/
+      - *fetch-tree
       - name: Verify saved-frame preparation, scrollbars and failure controls
         run: |
           python3 script/check_breezer_frame_budget.py --fixture-source tests/fixtures/frame-budget/base --work-dir build/frame-budget-fixture-check &
@@ -357,15 +334,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/advertising/
-            !/site/videos/
-            !/docs/evidence/
+      - *fetch-tree
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -403,17 +372,7 @@ jobs:
       matrix:
         suite: ${{ fromJSON(needs.changes.outputs.browsers || '["setup-launch","setup-choices","setup-import","site","new-tab","desktop-routing","desktop-media","translation","sidebar-tabs","sidebar-folders","settings-appearance","settings-privacy","workspace-core","workspace-interactions","assistant-panel","assistant-chat","layout-and-whats-new"]') }}
     steps:
-      # All browser fixtures use the public tree at the event SHA. Fetch it
-      # in one round trip, without credentials or a post-job cleanup action.
-      - name: Fetch browser fixtures
-        shell: bash
-        run: |
-          export GIT_TERMINAL_PROMPT=0
-          git init -q
-          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
-          fetch_tree() { git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"; }
-          fetch_tree || { sleep 3 && fetch_tree; } || { sleep 6 && fetch_tree; }
-          git -c checkout.workers=0 checkout -q --detach FETCH_HEAD
+      - *fetch-tree
       - name: Select preinstalled Node 24
         id: runtime
         run: |
