@@ -1,6 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { desktopResults } from '../script/summarize_desktop.mjs';
+import { pinnedPage } from '../script/benchmark_pinned_tabs.mjs';
+
+test('pin measurements stay separate from animation frames and require every transition', () => {
+  const entry = (label, ms) => ({
+    label, name: 'Breezer', version: '1.4.1', product: 'Chrome', windowMs: 400,
+    pinnedTabs: { samples: Array(40).fill(ms), mutations: 0 },
+  });
+  const a = entry('a', 6), b = entry('b', 4);
+  const { metrics } = desktopResults([a, b]);
+  assert.equal(metrics.pinSelectionMs.leader, 'b');
+  assert.equal(metrics.pinSelectionMs.results.a.count, 40);
+  assert.equal(metrics.switchMs, undefined);
+  assert.match(pinnedPage('/Revised'), /<title>Revised<\/title>/);
+  assert.equal(pinnedPage('/<anything>'), '');
+  a.pinnedTabs.samples.pop();
+  assert.throws(() => desktopResults([a, b]));
+});
 
 function sample(label, ms) {
   const page = { paintMs: ms, loadMs: ms + 10 };
@@ -22,6 +39,21 @@ test('desktop comparisons pool timings, rank lower latency and higher throughput
   assert.equal(metrics.speedometer.leader, 'b');
   assert.equal(metrics.speedometer.results.b.count, 2);
   assert.equal(desktopResults([a, sample('b', 2)]).metrics.windowMs.leader, null);
+});
+
+test('Speedometer phase times favor lower values and remain optional in old reports', () => {
+  const a = sample('a', 20), b = sample('b', 25);
+  a.speedometer.phaseMs = { Sync: 550, Async: 200 };
+  const old = desktopResults([a, b]).metrics;
+  assert.equal(old['speedometer.SyncMs'].leader, null);
+  assert.equal(old.speedometer.leader, 'b');
+  b.speedometer.phaseMs = { Sync: 450, Async: 230 };
+  const { metrics } = desktopResults([a, b]);
+  assert.equal(metrics['speedometer.SyncMs'].leader, 'b');
+  assert.equal(metrics['speedometer.AsyncMs'].leader, 'a');
+  assert.equal(metrics.speedometer.higher, true);
+  delete b.speedometer.phaseMs.Async;
+  assert.throws(() => desktopResults([a, b]), /Invalid sample/);
 });
 
 test('missing visibility transitions, scores or unbalanced samples never declare a winner', () => {

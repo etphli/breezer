@@ -9,6 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { CDP, compileWindowProbe, fixtureHtml, initializeBreezerProfile, until } from './benchmark_browsers.mjs';
 import { sitePaintHandler } from './site_paint_fixtures.mjs';
+import { pinnedPage, samplePinnedTabs } from './benchmark_pinned_tabs.mjs';
 
 const clock = () => performance.timeOrigin + performance.now();
 const run = promisify(execFile);
@@ -177,12 +178,22 @@ async function sample(cdp, url, round) {
         // Top-level suites have children and no parent. Keep their measured
         // times separate from the suite's own aggregate throughput score.
         const suites = Object.values(metrics).filter(m => !m.parent && m.children?.length);
-        resolve({ ...metrics.Score, suiteMs: Object.fromEntries(suites.map(m => [m.name, m.mean])) });
+        // Sum mean test times in each Speedometer 3.1 phase only after
+        // scoring. The async interval includes forced layout.
+        const phaseMs = Object.fromEntries(['Sync', 'Async'].map(phase => [
+          phase, Object.values(metrics).filter(m => m.name.endsWith('/' + phase))
+            .reduce((total, m) => total + m.mean, 0),
+        ]));
+        resolve({ ...metrics.Score, phaseMs, suiteMs: Object.fromEntries(suites.map(m => [m.name, m.mean])) });
       };
       client.handleError = error => reject(String(error));
       client.start();
     })`, 240000);
     assert.ok(result.speedometer.mean > 0 && result.speedometer.values.length === 10);
+    const { phaseMs, suiteMs } = result.speedometer;
+    const total = Object.values(suiteMs).reduce((sum, ms) => sum + ms, 0);
+    assert.ok(phaseMs.Sync > 0 && phaseMs.Async > 0 && Math.abs(total - phaseMs.Sync - phaseMs.Async) < 0.001,
+      'Speedometer phase times must account for the measured workloads');
   }
   return result;
 }
@@ -198,23 +209,28 @@ function application(arg) {
 }
 
 assert.equal(process.platform, 'darwin', 'Requires macOS');
-const apps = process.argv.slice(2).map(application);
+const pins = process.argv[2] === '--pinned-tabs';
+const apps = process.argv.slice(pins ? 3 : 2).map(application);
 assert.ok(apps.length, 'Supply label=/path/to/Browser.app for each browser');
 assert.equal(new Set(apps.map(app => app.label)).size, apps.length, 'Use distinct browser labels');
 const repeats = Number(process.env.NAVIGATION_REPEATS || 0);
 assert.ok(Number.isSafeInteger(repeats) && repeats >= 0);
+if (pins) {
+  assert.ok(apps.every(app => app.name === 'Breezer'), 'Pinned tab comparison requires Breezer copies');
+  assert.ok(!repeats && !process.env.SPEEDOMETER_PORT, 'Run pinned tab checks separately');
+}
 const rounds = Number(process.env.ROUNDS || apps.length);
 const startRound = Number(process.env.START_ROUND || 0);
 assert.ok(Number.isSafeInteger(startRound) && startRound >= 0);
 assert.ok(Number.isSafeInteger(rounds) && rounds > 0);
 await mkdir('build', { recursive: true });
-const serve = await sitePaintHandler();
+const serve = pins ? null : await sitePaintHandler();
 const work = await mkdtemp(resolve('build', 'desktop-bench-'));
 const html = fixtureHtml();
 const server = createServer((req, res) => {
-  if (serve(req, res)) return;
+  if (serve?.(req, res)) return;
   res.writeHead(200, { 'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-store' });
-  res.end(html);
+  res.end(pins ? pinnedPage(req.url) : html);
 });
 try {
   const probe = await compileWindowProbe(work);
@@ -238,7 +254,7 @@ try {
       const result = await launch(app, home, probe, async (cdp, windowMs) => {
         const { product, jsVersion } = await cdp.send('Browser.getVersion');
         await sleep(3000);
-        const measurements = await sample(cdp, url, round);
+        const measurements = pins ? await samplePinnedTabs(cdp, url) : await sample(cdp, url, round);
         const info = await cdp.send('SystemInfo.getInfo', {}, undefined, 3000).catch(() => null);
         return { label, name, version, product, jsVersion, round, windowMs, ...measurements,
           graphics: info?.gpu?.featureStatus ?? null };

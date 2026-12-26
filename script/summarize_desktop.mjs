@@ -18,7 +18,7 @@ export function desktopResults(runs) {
     }
     const app = apps.get(label);
     assert.deepEqual(app.identity, identity, 'Browser version changed for ' + label);
-    app.viewports.push(viewport);
+    if (viewport) app.viewports.push(viewport);
     const samples = rows.get(label);
     const record = (key, value) => {
       assert.ok(value === null || (Number.isFinite(value) && value > 0), 'Invalid sample for ' + key);
@@ -30,6 +30,13 @@ export function desktopResults(runs) {
       record(key + '.loadMs', loadMs);
     };
     record('windowMs', windowMs);
+    if (run.pinnedTabs) {
+      const { samples, mutations } = run.pinnedTabs;
+      assert.equal(samples.length, 40);
+      assert.ok(Number.isSafeInteger(mutations) && mutations >= 0);
+      for (const ms of samples) record('pinSelectionMs', ms);
+      continue;
+    }
     assert.equal(events.length, 5);
     for (const { open, nav, switches } of events) {
       timing('open', open);
@@ -45,6 +52,9 @@ export function desktopResults(runs) {
     if (speedometer) {
       assert.equal(speedometer.values.length, 10);
       record('speedometer', speedometer.mean);
+      if (speedometer.phaseMs) {
+        for (const phase of ['Sync', 'Async']) record('speedometer.' + phase + 'Ms', speedometer.phaseMs[phase]);
+      }
     }
   }
   assert.ok(apps.size, 'No desktop runs');
