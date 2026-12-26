@@ -77,6 +77,7 @@ export function mountContainers({ api, windowId }) {
   for (const value of Object.keys(COLORS)) color.add(new Option(value, value));
   let snapshot;
   let items = [];
+  let labelsCurrent = false;
   let revision = 0;
   let busy = false;
   let saving;
@@ -112,11 +113,17 @@ export function mountContainers({ api, windowId }) {
     button.removeAttribute('title');
     button.removeAttribute('aria-label');
     button.style.removeProperty('--container-color');
-    controls();
+    if (dialog.open) controls();
     try {
-      const [tab, saved] = await Promise.all([call('getTabContainer'), read()]);
+      // Only names and colours survive a switch. Always ask native code for
+      // identity, and read fresh settings on a gesture or external change.
+      const reload = open || !labelsCurrent;
+      const [tab, saved] = await Promise.all([call('getTabContainer'), reload ? read() : null]);
       if (current !== revision) return;
-      items = [DEFAULT, ...saved];
+      if (reload) {
+        items = [DEFAULT, ...saved];
+        labelsCurrent = true;
+      }
       const active = items.find(item => item.id === tab.containerId);
       const label = active?.name || 'Unlisted container';
       button.textContent = tab.containerId ? label : 'Tab containers';
@@ -136,7 +143,10 @@ export function mountContainers({ api, windowId }) {
         (saved.length ? destination : name).focus();
       }
     } catch {
-      if (current === revision) button.hidden = true;
+      if (current === revision) {
+        labelsCurrent = false;
+        button.hidden = true;
+      }
     }
   }
   button.onclick = () => void refresh(true);
@@ -210,10 +220,11 @@ export function mountContainers({ api, windowId }) {
     // Chrome can deliver our own storage event after the save promise.
     // Leave the new destination selected, but invalidate external changes.
     const next = changes[KEY].newValue;
-    const expected = saving ?? items.slice(1);
-    if (Array.isArray(next) && next.length === expected.length &&
+    const expected = dialog.open && saving ? saving : items.slice(1);
+    if (labelsCurrent && Array.isArray(next) && next.length === expected.length &&
         next.every((item, i) => item?.id === expected[i].id &&
           item.name === expected[i].name && item.color === expected[i].color)) return;
+    labelsCurrent = false;
     changed();
   });
   void refresh();

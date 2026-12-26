@@ -19,6 +19,14 @@ class Node {
     this.classList = { contains: c => this.classes.has(c), add: c => this.classes.add(c),
       remove: c => this.classes.delete(c), toggle: (c, on = !this.classes.has(c)) => on ? this.classes.add(c) : this.classes.delete(c) };
   }
+  cloneNode(deep) {
+    const node = new Node(this.tag);
+    node.attrs = { ...this.attrs };
+    node.dataset = { ...this.dataset };
+    node.classes = new Set(this.classes);
+    if (deep) node.append(...this.children.map(child => child.cloneNode(true)));
+    return node;
+  }
   set className(value) { this.classes = new Set(value.split(' ').filter(Boolean)); }
   get textContent() { return this.text + this.children.map(n => n.textContent).join(''); }
   set textContent(value) { this.text = String(value); this.replaceChildren(); }

@@ -271,6 +271,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round
   border-radius: var(--radius-row);
   color: var(--ink);
 }
+/* Keep the first screen (40 rows at the smallest font) readable in the
+   same frame as a space switch. Fixed heights preserve the scroll range
+   while distant rows wait for the viewport. */
+.row[role="treeitem"]:nth-child(n + 41):not(.active, :focus-within) {
+  content-visibility: auto;
+}
 .row:hover { background: var(--hover); }
 .row:active { background: var(--press); }
 .row.active, .row.active:hover {

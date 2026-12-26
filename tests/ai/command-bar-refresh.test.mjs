@@ -54,6 +54,7 @@ async function fixture(t, { enabled = true, hidden = false, initialPrefs, sync }
     api, input, root, active: () => true, refresh() {}, say: message => fx.errors.push(message),
     listen: (_, name, fn) => events.set(name, fn), subscribe: (event, fn) => events.set(event, fn),
   });
+  fx.results = text => bar.results(text).merge([]).matches;
   fx.dispose = bar.dispose;
   fx.keyword = keyword => {
     input.value = keyword;
@@ -208,4 +209,17 @@ test('a late startup snapshot cannot re-enable a disabled command bar', async t 
   fx.fire('activate');
   await fx.flush();
   assert.deepEqual(fx.counts, { queries: 0, current: 0, reads: 0 });
+});
+
+test('cached tab matches use the latest input without changing older replies', async t => {
+  const fx = await fixture(t);
+  const [before] = fx.results('@rec');
+  const [after] = fx.results('@Recent');
+  assert.equal(before.fillIntoEdit, '@rec');
+  assert.equal(after.fillIntoEdit, '@Recent');
+  assert.equal(before.id, after.id);
+  fx.tabs.pop();
+  fx.fire('remove', 3);
+  await fx.flush();
+  assert.deepEqual(fx.results('@rec'), []);
 });

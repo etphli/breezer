@@ -26,6 +26,9 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
   let sites = [], tabs = [], folders = [], saved = [], current, folder, index, pending, timer;
   let disposed = false, ready = false, remoteAllowed = false;
 
+  // Lazily build reusable row data for this exact tab/workspace snapshot.
+  // The query text belongs to an individual request, including streaming replies.
+  let search = {};
   let pluginKeys, pluginQuery;
   function cancel() {
     pluginQuery = undefined;
@@ -42,6 +45,7 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
   function resetIndex() {
     clearTimeout(index?.timer);
     index = null;
+    search = {};
     if (!disposed && root.documentElement.dataset.commands === 'on' && !root.hidden) {
       index = { tabsDirty: true, storeDirty: true };
       void load(index);
@@ -80,6 +84,7 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
       if (session.tabsDirty || session.storeDirty) return;
       const [all, here] = snapshot;
       const workspaceState = session.state ?? { store: defaultStore(), members: { tabs: {} } };
+      search = {};
       current = here;
       tabs = tabIndex(all, here?.id, workspaceState);
       const { store } = workspaceState;
@@ -340,12 +345,24 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
     if (tab.windowId !== current?.windowId) await api.windows.update(tab.windowId, { focused: true });
   }
 
+  // Cached callbacks close over the tab or destination only. Bind the
+  // current text after ranking so the index never retains a typed query.
+  const command = (id, contents, description, run, url, symbol = '›', aliases = '') =>
+    ({ id, contents, description, run, url, symbol, aliases, kind: 'command' });
+  const tabRow = tab => command('tab-' + tab.id, tab.label, 'Switch to tab', () => switchTo(tab),
+    webUrl(tab.url), '⇥', tab.title);
+  const entryRow = entry => command(entry.url, entry.customTitle || entry.title || entry.url, 'Saved',
+    () => navigate(entry.url), entry.url, '↗');
+  const splitRow = tab => command('split-' + tab.id,
+    (tab.splitViewId >= 0 ? 'Exit split view for ' : 'Split view with ') + tab.label,
+    'Split view', () => bridge.toggleSplitView(tab.id), null, '◫');
+
   function results(text, preventInline) {
     const query = text.trim(), site = !folder && siteQuery(text.trimStart(), sites);
     if (site) input.dataset.keyword = site.keyword;
     else delete input.dataset.keyword;
-    const row = (id, contents, description, run, url, symbol = '›', aliases = '') =>
-      ({ id, contents, description, run, url, symbol, aliases, kind: 'command', fillIntoEdit: text });
+    const forInput = item => ({ ...item, fillIntoEdit: text });
+    const row = (...args) => forInput(command(...args));
     const link = (url, label, detail) => row(url, label, detail, () => navigate(url), url, '↗');
     const local = (rows, extra) => ({ extra, merge: (more = []) => ({ matches: [...rows, ...more], limit: 100 }) });
     if (site) {
@@ -362,9 +379,7 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
       })) : null;
       return local([link(site.url, site.query || site.keyword, new URL(site.url).host)], extra);
     }
-    const entryRow = entry => link(entry.url, entry.customTitle || entry.title || entry.url, 'Saved');
-    const tabRows = tabs.map(tab => row('tab-' + tab.id, tab.label, 'Switch to tab', () => switchTo(tab),
-      webUrl(tab.url), '⇥', tab.title));
+    const findTabs = (needle, limit) => matching(search.tabs ??= tabs.map(tabRow), needle, limit).map(forInput);
     if (folder) {
       const target = folder;
       const existing = new Set(target.children.map(entry => entry.url));
@@ -381,6 +396,21 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
       row('profile', 'Profile settings', 'Manage your profile', () => navigate('chrome://settings/manageProfile'), null, '›', 'account'),
       row('extensions', 'Manage extensions', 'Options', () => navigate('chrome://extensions/'), null, '›', 'extension settings'),
     ];
+    const folderRow = item => row('folder-' + item.id, item.name, 'Folder in ' + item.space, () => {
+      folder = item;
+      input.value = '';
+      redraw(false);
+    }, null, '›', 'folder save file ' + item.space);
+    if (!query) {
+      const recent = [];
+      for (const tab of tabs) {
+        if (pins.checked || !tab.pinned) recent.push(forInput(tabRow(tab)));
+        if (recent.length === 5) break;
+      }
+      return local([...recent, ...folders.slice(0, 1).map(folderRow), ...actions.slice(0, 2)]);
+    }
+    if (query.startsWith('@')) return local(findTabs(query.slice(1), 100));
+    const folderRows = folders.map(folderRow);
     if (canOpenProfileChooser(api)) actions.push(row('chooser', 'Switch profile', 'Open profile chooser',
       () => openProfileChooser(api), null, '›', 'switch accounts'));
     if (canSwitchProfile(api) && /profile/i.test(query)) {
@@ -398,9 +428,9 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
     if (askable?.() && api.sidePanel?.open && current) actions.push(row('panel', 'Open Breezer side panel', 'Ask Breezer', () => api.sidePanel.open({ windowId: current.windowId }), null, '›', 'assistant'));
     if (bridge?.setAppearance) for (const layout of ['sidebar', 'top']) actions.push(row(layout,
       layout === 'top' ? 'Use top tabs' : 'Use sidebar tabs', 'Tab layout', () => bridge.setAppearance({ layout }), null, '›', 'switch layout ' + (layout === 'top' ? 'horizontal' : 'vertical')));
-    if (bridge?.toggleSplitView) for (const tab of tabs.filter(item => item.windowId === current?.windowId)) {
-      actions.push(row('split-' + tab.id, (tab.splitViewId >= 0 ? 'Exit split view for ' : 'Split view with ') + tab.label,
-        'Split view', () => bridge.toggleSplitView(tab.id), null, '◫'));
+    if (bridge?.toggleSplitView) {
+      search.split ??= tabs.filter(item => item.windowId === current?.windowId).map(splitRow);
+      for (const item of search.split) actions.push(item);
     }
     // Keep potentially destructive actions out of ordinary searches. Recheck
     // the target because results can outlive a navigation or window change.
@@ -429,17 +459,6 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
         ? row('close-' + tab.id, 'Close ' + tab.label, 'Close tab', run, null, '×', 'close tab ' + (tab.title || ''))
         : row('move-' + tab.id, 'Move ' + tab.label + ' here', 'Bring tab to this window', run, null, '⇤', 'bring move tab window ' + (tab.title || '')));
     }
-    const folderRows = folders.map(item => row('folder-' + item.id, item.name, 'Folder in ' + item.space, () => {
-      folder = item;
-      input.value = '';
-      redraw(false);
-    }, null, '›', 'folder save file ' + item.space));
-    if (!query) return local([
-      ...tabRows.filter((_, i) => pins.checked || !tabs[i].pinned).slice(0, 5),
-      ...folderRows.slice(0, 1), ...actions.slice(0, 2),
-    ]);
-    if (query.startsWith('@')) return local(matching(tabRows, query.slice(1)));
-
     const commandsOnly = query.startsWith('>');
     pluginQuery = commandsOnly ? query.slice(1) : query;
     if (index && api.management?.getAll) {
@@ -461,15 +480,17 @@ export function installCommandBar({ api, root, input, listen, subscribe, say, re
         actions.push(row(item.id, item.contents, item.description, item.run, item.url, '↗', item.aliases));
       }
     }
-    if (commandsOnly) return local(matching([...folderRows, ...actions], pluginQuery));
+    if (commandsOnly) return local(matching([...folderRows, ...actions], pluginQuery, 100).map(forInput));
 
     const domain = emailDomain(query);
-    const found = matching(tabRows, query);
+    const found = findTabs(query, 4);
     const custom = customRows(query, sites);
     const fixedRows = custom.fixed.map(item => link(item.url, item.site.name, new URL(item.url).host));
     const templateRows = custom.templates.map(item => link(item.url, item.site.name + ': ' + query, new URL(item.url).host));
-    const others = [...fixedRows, ...matching([...folderRows, ...actions, ...saved.filter(entry => webUrl(entry.url)).map(entryRow)], query)];
-    const completion = !preventInline && pathCompletion(text, [...tabs, ...saved].map(item => item.url));
+    search.saved ??= saved.filter(entry => webUrl(entry.url)).map(entryRow);
+    const others = [...fixedRows, ...matching([...folderRows, ...actions, ...search.saved], query, 4).map(forInput)];
+    const completion = !preventInline && text.includes('/') &&
+      pathCompletion(text, search.urls ??= [...tabs, ...saved].map(item => item.url));
     const path = completion && link(completion.url, text + completion.suffix, 'Complete path');
     if (path) Object.assign(path, { inlineAutocompletion: completion.suffix, isDefault: true, segment: true });
     const priority = domain ? link(domain, new URL(domain).host, 'Open domain') : path || (first.checked && found.shift());

@@ -39,17 +39,17 @@ test('sidebar offers explicit choices and rechecks the active native identity', 
     if (document.querySelector('#tab-containers')) throw Error('Unbacked controls');
     const events = {};
     const listener = name => ({ addListener: callback => { events[name] = callback; } });
-    const state = window.state = { events, calls: [], local: {}, tab: {
+    const state = window.state = { events, calls: [], reads: 0, identities: 0, local: {}, tab: {
       tabId: 9, documentId: 'D1', containerId: '', url: 'https://example.test/account',
     } };
     const runtime = {};
     mountContainers({ windowId: 4, api: {
       runtime,
-      storage: { local: { get: async () => state.local, set: async obj => Object.assign(state.local, obj) },
+      storage: { local: { get: async () => { state.reads++; return state.local; }, set: async obj => Object.assign(state.local, obj) },
         onChanged: listener('storage') },
       tabs: { onActivated: listener('active'), onReplaced: listener('replace'), onUpdated: listener('update') },
       breezerPrivate: {
-        getTabContainer: done => done({ ...state.tab }),
+        getTabContainer(done) { state.identities++; done({ ...state.tab }); },
         openTabContainer(...args) {
           const done = args.pop();
           state.calls.push(args);
@@ -65,7 +65,13 @@ test('sidebar offers explicit choices and rechecks the active native identity', 
   const move = page.locator('[data-action=move]');
   const dialog = page.locator('dialog');
   const save = page.getByText('Save container', { exact: true });
+  await launcher.waitFor();
+  await page.evaluate(() => {
+    for (let i = 0; i < 100; i++) state.events.update(9, { status: 'complete' }, { windowId: 4, active: true });
+  });
+  assert.deepEqual(await page.evaluate(() => [state.reads, state.identities]), [1, 101]);
   await launcher.click();
+  assert.equal(await page.evaluate(() => state.reads), 2, 'opening the picker always revalidates labels');
   assert.ok(await blank.isDisabled());
   await page.fill('#container-name', 'Work');
   await page.selectOption('#container-color', 'Mint');
@@ -132,5 +138,13 @@ test('sidebar offers explicit choices and rechecks the active native identity', 
   assert.ok(!await move.isVisible());
   await page.keyboard.press('Escape');
   assert.ok(!await dialog.isVisible());
+  await page.evaluate(() => {
+    const key = 'breezer.tab-containers.v1';
+    const [saved] = state.local[key];
+    state.tab.containerId = saved.id;
+    state.local[key] = [{ ...saved, name: 'Updated elsewhere' }];
+    state.events.storage({ [key]: { newValue: state.local[key] } }, 'local');
+  });
+  await page.getByText('Updated elsewhere', { exact: true }).waitFor();
   assert.deepEqual(errors, []);
 });

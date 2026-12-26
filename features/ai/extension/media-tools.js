@@ -54,10 +54,14 @@ function registerAutoPip(api) {
   // undefined: this worker has not updated the menu since it started, and the
   // browser's own scoping is the only record. null: the last update failed.
   let shown;
-  let syncing = 0;
+  let syncing = 0, queuedSync;
   const sync = () => {
+    // Each job reads the active tab when it starts. Share a queued job, but
+    // allow one more after a read starts so a switch cannot leave a stale menu.
+    if (queuedSync) return queuedSync;
     syncing++;
-    return run(() => new Promise(resolve => {
+    queuedSync = run(() => new Promise(resolve => {
+      queuedSync = undefined;
       (async () => {
         const [tab] = await api.tabs.query({ active: true, lastFocusedWindow: true });
         const site = (!tab?.incognito && autoPipSite(tab?.url)) || null;
@@ -74,6 +78,7 @@ function registerAutoPip(api) {
         });
       })().catch(() => { shown = null; resolve(); });
     })).finally(() => { syncing--; });
+    return queuedSync;
   };
   api.runtime.onStartup?.addListener(() => { refresh(); sync(); });
   api.runtime.onInstalled?.addListener(refresh);

@@ -368,6 +368,29 @@ function sameTabPresentation(tabs) {
   return true;
 }
 
+// Chromium sends one move event per tab in a group. Invalidate the in-flight
+// snapshot immediately, but request the new strip order only once it returns.
+let readingMoves = false, movedAgain = false;
+async function onMoved(_id, info) {
+  if (!belongsHere(info.windowId)) return;
+  if (readingMoves) {
+    ++tabQueryVersion;
+    movedAgain = true;
+    return;
+  }
+  readingMoves = true;
+  try {
+    do {
+      movedAgain = false;
+      await refreshTabs();
+    } while (movedAgain);
+  } catch {
+    scheduleRefresh();
+  } finally {
+    readingMoves = false;
+  }
+}
+
 // Chromium shifts other tabs' indices without events on create, close and pin; re-read them once.
 let refreshTimer = 0;
 function scheduleRefresh() {
@@ -896,7 +919,7 @@ function updateFavicon(holder, tab, url, title, src = faviconFor(tab, url)) {
   }
   let img = holder.querySelector('img');
   if (!img) {
-    img = el('img', '', { alt: '', width: '16', height: '16', draggable: 'false' });
+    img = el('img', '', { alt: '', width: '16', height: '16', draggable: 'false', loading: 'lazy' });
     holder.replaceChildren(img);
   }
   holder.classList.remove('blank');
@@ -969,14 +992,20 @@ function reconcile(container, items) {
   }
 }
 
+// Clone only the static structure. Live state and listeners stay on each row.
+let rowTemplate;
 function rowNode() {
+  if (rowTemplate) return rowTemplate.cloneNode(true);
   const row = el('div', 'row', { role: 'treeitem', tabindex: '-1' });
   const favicon = el('span', 'favicon', { 'aria-hidden': 'true' });
   const title = el('span', 'title');
   const sound = el('button', 'row-sound', { tabindex: '-1', type: 'button' });
   const action = el('button', 'row-action', { tabindex: '-1', type: 'button' });
+  action.append(icon('close'));
+  action.dataset.icon = 'close';
   row.append(favicon, title, sound, action);
-  return row;
+  rowTemplate = row;
+  return rowTemplate.cloneNode(true);
 }
 
 // Keep both native tab targets in the tree for keyboard, drag and close.
@@ -3178,7 +3207,7 @@ function bindSidebar() {
   api.tabs.onUpdated.addListener(onUpdated);
   api.tabs.onRemoved.addListener(onRemoved);
   api.tabs.onActivated.addListener(onActivated);
-  api.tabs.onMoved.addListener((_id, info) => { if (belongsHere(info.windowId)) void refreshTabs(); });
+  api.tabs.onMoved.addListener(onMoved);
   api.tabs.onAttached.addListener(onAttached);
   api.tabs.onDetached.addListener(onDetached);
   api.tabs.onReplaced?.addListener(onReplaced);

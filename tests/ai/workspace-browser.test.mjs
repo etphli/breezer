@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { browserSuite, captureScreenshot, collectErrors, evidenceDir, skip } from './browser-test-utils.mjs';
+import { browserSuite, captureScreenshot, collectErrors, evidenceDir, serveFavicons, skip } from './browser-test-utils.mjs';
 import { seed, installFixture } from './workspace-browser-fixture.mjs';
 
 // Drives the shipped workspace.html in a real browser against a deterministic
@@ -27,8 +27,9 @@ const WINDOW_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
   <div class="ai"><strong style="color:#182c31">Breezer AI</strong><div class="bar"></div><div class="bar" style="width:60%"></div></div>
 </div></body></html>`;
 
-const suite = browserSuite({ handle({ pathname }, response) {
-  return pathname === '/__window.html' && response.writeHead(200, { 'Content-Type': 'text/html' }).end(WINDOW_HTML);
+const suite = browserSuite({ handle(url, response) {
+  if (serveFavicons(url, response)) return true;
+  return url.pathname === '/__window.html' && response.writeHead(200, { 'Content-Type': 'text/html' }).end(WINDOW_HTML);
 } });
 
 // Opens the sidebar document for window `w` in a fresh context.
@@ -1325,5 +1326,51 @@ test('the sidebar keeps Mute site distinct from Mute tab across reloads', { skip
   await row.click({ button: 'right' });
   await action('Unmute site').click();
   await page.waitForFunction(() => !fx.local['breezer.media.mutedSites']);
+  assert.deepEqual(errors, []);
+});
+
+test('distant sidebar icons wait for scrolling and load when their rows appear', { skip }, async t => {
+  const initial = seed();
+  initial.tabs = Array.from({ length: 500 }, (_, index) => ({
+    id: index + 1, windowId: 7, index, active: !index, pinned: false, status: 'complete',
+    title: 'Document ' + index, url: 'https://example.test/' + index,
+  }));
+  const store = initial.local['workspace.v1'];
+  store.favorites = [];
+  store.spaces[0].pinned = [];
+  initial.local['workspace.members.v1'].tabs = Object.fromEntries(
+    initial.tabs.map(tab => [tab.id, { s: 'space-work', u: tab.url, k: 'S1' }]));
+  const { page, errors } = await openSidebar({ seed: initial, favicon: true, viewport: { width: 300, height: 500 } });
+  t.after(() => page.close());
+  const icons = page.locator('#today .row img');
+  await page.waitForFunction(() => document.querySelector('#today .row img')?.naturalWidth > 0);
+  assert.equal(await icons.count(), 500);
+  const loaded = () => icons.evaluateAll(images => images.filter(image => image.naturalWidth).length);
+  const initialIcons = await loaded();
+  t.diagnostic(initialIcons + ' icons loaded before scrolling');
+  assert.ok(initialIcons > 0 && initialIcons < 500);
+  assert.equal(await icons.last().evaluate(icon => icon.naturalWidth), 0);
+  await page.locator('#today .row').last().scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => document.querySelector('#today .row:last-child img')?.naturalWidth > 0);
+  assert.ok(await loaded() > initialIcons);
+  assert.deepEqual(errors, []);
+});
+
+test('the first rows have readable titles as soon as a space switches', { skip }, async t => {
+  const { page, errors } = await openSidebar({ contextOptions: { reducedMotion: 'reduce' } });
+  t.after(() => page.close());
+  await page.locator('#today .row.active').waitFor();
+  await page.evaluate(() => {
+    const today = document.getElementById('today');
+    const observer = new MutationObserver(() => {
+      if (!today.textContent.includes('Miso glazed aubergine')) return;
+      window.firstTitles = [...today.querySelectorAll('.row')].map(row => row.innerText);
+      observer.disconnect();
+    });
+    observer.observe(today, { childList: true, subtree: true });
+  });
+  await page.getByRole('tab', { name: /Personal/ }).click();
+  await page.waitForFunction(() => window.firstTitles);
+  assert.deepEqual(await page.evaluate(() => window.firstTitles), ['Miso glazed aubergine', 'Late night radio']);
   assert.deepEqual(errors, []);
 });

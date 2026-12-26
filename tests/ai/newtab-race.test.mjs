@@ -19,8 +19,10 @@ test('a pre-response shortcut filter cannot overwrite the loaded sites', async (
   const digestStarted = new Promise(resolve => { digestReady = resolve; });
   let digests = 0;
   const api = { storage: { local: { onChanged: { addListener(fn) { callbacks.set('storage', fn); }, removeListener() {} }, async get(key) {
-    if (key === 'newtab.hiddenSites.v1') return { [key]: ['00'.repeat(32)] };
-    if (key === 'newtab.customSites.v1') return { [key]: [{ url: 'https://hidden.example/', title: 'Hidden' }] };
+    if (Array.isArray(key)) return {
+      'newtab.hiddenSites.v1': ['00'.repeat(32)],
+      'newtab.customSites.v1': [{ url: 'https://hidden.example/', title: 'Hidden' }],
+    };
     return {};
   } } } };
   const context = vm.createContext({ localStorageChanges, HAS_NATIVE_HELPER, URL, Intl, Date, TextEncoder, root, api, observed, innerWidth: 1000,
