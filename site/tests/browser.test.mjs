@@ -34,9 +34,16 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
   const origin = `http://127.0.0.1:${server.address().port}`;
   const executablePath = process.env.BREEZER_TEST_BROWSER || (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : undefined);
   let browser;
-  try {
-    browser = await chromium.launch({ executablePath, headless: true });
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1050 } });
+  const viewport = { width: 1440, height: 1050 };
+  const errors = [];
+  const apiURL = 'https://api.github.com/repos/etphli/breezer/releases/latest';
+  const version = '1.3.99';
+  const tag = `v${version}`;
+  const filename = `Breezer-${tag}-arm64.dmg`;
+  const sha = 'b'.repeat(64);
+
+  async function openHome() {
+    const page = await browser.newPage({ viewport });
     await page.addInitScript(() => {
       const stroke = CanvasRenderingContext2D.prototype.stroke;
       CanvasRenderingContext2D.prototype.stroke = function (...args) {
@@ -47,12 +54,8 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
         return stroke.apply(this, args);
       };
     });
-    const errors = []; page.on('pageerror', error => errors.push(error.message));
-    const version = '1.3.99';
-    const tag = `v${version}`;
-    const filename = `Breezer-${tag}-arm64.dmg`;
-    const sha = 'b'.repeat(64);
-    const apiURL = 'https://api.github.com/repos/etphli/breezer/releases/latest';
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route(/^https:\/\/api\.github\.com\/repos\/etphli\/breezer\/releases\?/, route => route.fulfill({ json: [] }));
     let requests = 0;
     await page.route(apiURL, route => {
       requests++;
@@ -68,10 +71,15 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
     assert.equal(await page.locator('video, a[href="#videos"]').count(), 0);
     assert.equal((await page.request.get(`${origin}/videos/breezer-01-blink.mp4`)).status(), 404);
     const demo = page.getByRole('region', { name: 'Live Breezer demo' });
-    const clickDemo = name => demo.getByRole('button', { name, exact: true }).click();
     await demo.locator('.nt-clock').waitFor();
     await page.evaluate(() => document.fonts.ready);
     await page.waitForFunction(() => !document.querySelector('.intro') && window.windPaints > 0);
+    return { page, demo, requests: () => requests };
+  }
+
+  async function checkDemo() {
+    const { page, demo } = await openHome();
+    const clickDemo = name => demo.getByRole('button', { name, exact: true }).click();
     const paints = await page.evaluate(() => window.windPaints);
     await page.waitForFunction(count => window.windPaints > count, paints);
     await page.locator('.finale-icon img').evaluate(img => {
@@ -153,8 +161,11 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
         assert.ok(bounds.y >= 96 && bounds.y + bounds.height <= height, `${guide} at 390×${height}: ${JSON.stringify(bounds)}`);
       }
     }
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await page.setViewportSize({ width: 1440, height: 1050 });
+    await page.close();
+  }
+
+  async function checkPages() {
+    const { page, demo, requests } = await openHome();
     const agent = page.locator('#agent-cli');
     await page.getByRole('link', { name: 'Agent CLI', exact: true }).click();
     await agent.locator('#agent-title.in').waitFor();
@@ -263,7 +274,7 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
     assert.equal(await page.getByRole('link', { name: 'Release notes', exact: true }).getAttribute('href'),
       `https://github.com/etphli/breezer/releases/tag/${tag}`);
     assert.equal(await page.locator('#sha').textContent(), sha);
-    assert.equal(requests, 1, 'homepage and download reuse the same validated release');
+    assert.equal(requests(), 1, 'homepage and download reuse the same validated release');
     await page.getByRole('link', { name: 'Features', exact: true }).click();
     await page.waitForURL(`${origin}/#tour`);
     assert.equal(await page.evaluate(() => document.querySelector(':target')?.id), 'tour');
@@ -305,6 +316,12 @@ test('homepage, privacy, dashboard, responsive layout, errors, and the actual us
     assert.equal(await control.isChecked(), true); await control.focus(); await page.keyboard.press('Space');
     await page.waitForFunction(() => window.saved['breezer.usage.enabled'] === false); assert.equal(await control.isChecked(), false);
     await page.keyboard.press('Space'); await page.waitForFunction(() => window.saved['breezer.usage.enabled'] === true);
+  }
+
+  try {
+    browser = await chromium.launch({ executablePath, headless: true });
+    // Separate contexts keep the demo's theme, viewport and session storage local.
+    await Promise.all([checkDemo(), checkPages()]);
     assert.deepEqual(errors, []);
   } finally {
     try { await browser?.close(); } finally {
