@@ -526,3 +526,31 @@ test('Settings places former experiments in their categories, keeps the clock in
     await rename(path, join(evidence, 'settings-experiments.webm'));
   }
 });
+
+test('a hidden New Tab defers chat updates and reads the latest conversations once on return', { skip }, async t => {
+  const { page, context, errors } = await openNewTab(await suite.browser(), await suite.base(),
+    { experiments: ALL_ON, conversations: CHATS });
+  t.after(() => context.close());
+  await page.locator('.recent-chat').first().waitFor();
+  await page.evaluate(async () => {
+    const getAll = chrome.windows.getAll;
+    fx.scans = 0;
+    chrome.windows.getAll = (...args) => { fx.scans++; return getAll(...args); };
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    for (const text of ['First change', 'Latest change']) {
+      await chrome.storage.session.set({ 'breezer-conversation-1': [{ role: 'user', text }] });
+    }
+    // Wait for both storage notifications in the fixture.
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  assert.equal(await page.evaluate(() => fx.scans), 0);
+  assert.equal(await page.locator('.recent-chat').count(), 0);
+  await page.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.getByText('Latest change', { exact: true }).first().waitFor({ timeout: 4000 });
+  assert.equal(await page.evaluate(() => fx.scans), 1);
+  assert.deepEqual(errors, []);
+});

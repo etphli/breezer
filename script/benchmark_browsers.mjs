@@ -358,7 +358,7 @@ const command = (file, args = []) => {
   try { return execFileSync(file, args, { encoding: 'utf8', timeout: 20000 }).trim(); }
   catch (error) { return { error: error.message }; }
 };
-async function until(label, probe, timeout = 30000, interval = 25) {
+export async function until(label, probe, timeout = 30000, interval = 25) {
   const start = performance.now();
   let last;
   while (performance.now() - start < timeout) {
@@ -473,7 +473,7 @@ while ProcessInfo.processInfo.systemUptime < deadline {
 fputs("Native window readiness failed for owned browser PID\\n", stderr)
 exit(1)
 `;
-function fixtureHtml() {
+export function fixtureHtml() {
   return `<!doctype html><meta charset="utf-8"><title>Breezer benchmark fixture</title>
 <style>body{margin:32px;font:16px system-ui;background:#fafafa;color:#172126}main{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}article{border:1px solid #cdd4d8;background:white;padding:16px;border-radius:8px}svg{width:100%;height:54px}</style>
 <h1>Identical local browser benchmark</h1><p>No external requests. 128 deterministic cards.</p><main>${Array.from({ length: 128 }, (_, i) => `<article><h2>Card ${i + 1}</h2><svg viewBox="0 0 100 30"><path d="M0 25L20 ${i % 20}L40 16L70 4L100 11" fill="none" stroke="#327a8e" stroke-width="2"/></svg><p>Rendering, layout and local navigation fixture ${i + 1}.</p></article>`).join('')}</main><script>window.fixtureReady=true</script>`;

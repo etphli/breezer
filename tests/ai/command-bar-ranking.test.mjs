@@ -46,3 +46,17 @@ test('private contexts never read synced keywords or register command listeners'
   const root = { getElementById: () => ({ showModal: assert.fail }) };
   assert.equal(installCommandBar({ root, api, listen: assert.fail, subscribe: assert.fail }), null);
 });
+
+test('bounded results promote later exact matches and keep ties in source order', () => {
+  const rows = [
+    { contents: 'Elsewhere', aliases: 'Notes' }, { contents: 'My notes' },
+    ...Array.from({ length: 150 }, (_, i) => ({ contents: 'Notes ' + i })),
+    { contents: 'Notes' }, { contents: 'NOTES' },
+  ];
+  const ranked = matching(rows, 'notes');
+  assert.deepEqual(ranked, [...rows.slice(-2), ...rows.slice(2, -2), rows[1], rows[0]]);
+  for (const limit of [1, 3, 4, 100]) {
+    assert.deepEqual(matching(rows, 'notes', limit), ranked.slice(0, limit));
+    assert.deepEqual(matching(rows, '', limit), rows.slice(0, limit));
+  }
+});

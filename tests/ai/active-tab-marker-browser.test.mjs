@@ -5,14 +5,14 @@ import { installFixture, seed } from './workspace-browser-fixture.mjs';
 
 const suite = browserSuite();
 
-async function sidebar(width = 240) {
+async function sidebar(width = 240, openFolder = false) {
   const page = await (await suite.browser()).newPage({
     viewport: { width, height: 420 }, reducedMotion: 'reduce',
   });
   page.setDefaultTimeout(4000);
   const errors = collectErrors(page);
   const data = seed();
-  data.local['workspace.v1'].spaces[0].pinned[0].open = false;
+  data.local['workspace.v1'].spaces[0].pinned[0].open = openFolder;
   for (let id = 10; id <= 50; id++) {
     const url = `https://example.com/${id}`;
     data.tabs.push({ ...data.tabs[3], id, url, title: `Tab ${id}`, index: data.tabs.length });
@@ -88,5 +88,36 @@ test('resizing the pane and revealing a pin preserve the active selection', { sk
   await marker.waitFor({ state: 'hidden' });
   await page.locator('#pinned .row.active:focus').waitFor();
   assert.equal(await page.evaluate(() => fx.tabs.find(tab => tab.active).id), 1);
+  assert.deepEqual(errors, []);
+});
+
+test('switching visible pins updates the keyboard stop and keeps unrelated rows intact', { skip }, async () => {
+  const { page, activate, errors } = await sidebar(240, true);
+  const selected = page.locator('#pinned .row.active[aria-selected="true"][tabindex="0"]');
+  await activate(1);
+  await selected.waitFor();
+  await page.evaluate(() => {
+    window.changes = [];
+    new MutationObserver(records => changes.push(...records.map(record => record.attributeName)))
+      .observe(document.querySelector('#spaces'), { attributes: true, subtree: true });
+  });
+  await activate(2);
+  await page.waitForFunction(() => document.querySelector('#pinned .row.active')?.dataset.key === 'e:e-figma');
+  assert.equal(await selected.getAttribute('data-key'), 'e:e-figma');
+  await page.evaluate(() => {
+    const tab = fx.tabs.find(tab => tab.id === 2);
+    tab.title = 'Updated document';
+    fx.fire('tabs.onUpdated', tab.id, { title: tab.title }, tab);
+  });
+  await selected.getByText('Updated document').waitFor();
+  assert.deepEqual(await page.evaluate(() => changes), []);
+  await activate(3);
+  await page.locator('#today .row.active[tabindex="0"]').waitFor();
+  assert.equal(await page.locator('#pinned [tabindex="0"]').count(), 1);
+  // A deliberate keyboard selection takes priority over the activated tab.
+  await page.locator('#pinned .folder').press('ArrowDown');
+  await activate(1);
+  await page.locator('#pinned .row.active[data-key="e:e-linear"]').waitFor();
+  assert.equal(await page.locator('#pinned [tabindex="0"]').getAttribute('data-key'), 'e:e-figma');
   assert.deepEqual(errors, []);
 });

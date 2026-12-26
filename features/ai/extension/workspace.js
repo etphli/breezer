@@ -368,6 +368,29 @@ function sameTabPresentation(tabs) {
   return true;
 }
 
+// Chromium sends one move event per tab in a group. Invalidate the in-flight
+// snapshot immediately, but request the new strip order only once it returns.
+let readingMoves = false, movedAgain = false;
+async function onMoved(_id, info) {
+  if (!belongsHere(info.windowId)) return;
+  if (readingMoves) {
+    ++tabQueryVersion;
+    movedAgain = true;
+    return;
+  }
+  readingMoves = true;
+  try {
+    do {
+      movedAgain = false;
+      await refreshTabs();
+    } while (movedAgain);
+  } catch {
+    scheduleRefresh();
+  } finally {
+    readingMoves = false;
+  }
+}
+
 // Chromium shifts other tabs' indices without events on create, close and pin; re-read them once.
 let refreshTimer = 0;
 function scheduleRefresh() {
@@ -832,7 +855,7 @@ export async function openSettings() {
 // ---------------------------------------------------------------- rendering
 
 let frame = 0;
-// null means a full draw; a Set contains only Today tab IDs needing presentation.
+// null means a full draw. Otherwise revalidate every queued tab before painting.
 let pendingRows = null;
 function render(tabId) {
   if (tabId === undefined) pendingRows = null;
@@ -844,13 +867,13 @@ function render(tabId) {
       frame = 0;
       const rows = pendingRows && [...pendingRows].map(id => {
         const tab = state.tabs.get(id);
-        return { tab, row: todayRow(tab) };
+        return { tab, row: visibleRow(tab) };
       });
       pendingRows = null;
       if (!rows || rows.some(({ row }) => !row)) { draw(); return; }
-      for (const { row, tab } of rows) updateToday(row, tab);
+      for (const { row, tab } of rows) updateLiveRow(row, tab);
       compactLabels();
-      syncRovingFocus();
+      syncRowFocus();
     } catch (error) {
       queryDrawDirty = true;
       throw error;
@@ -859,20 +882,34 @@ function render(tabId) {
 }
 
 const todayRows = new Map();
+const pinnedRows = new Map();
 let activeToday, focusedToday;
 let activePinned, markActiveTab;
 
-function todayRow(tab) {
-  if (!tab || !state.drawn || state.records[tab.id]?.e
-      || state.model?.space.id !== state.activeSpaceId
-      || spaceOfTab(state.store, state.records, tab.id) !== state.activeSpaceId
-      || queryDrawDirty) return null;
+function visibleRow(tab) {
+  if (!tab || !state.drawn || queryDrawDirty || state.model?.space.id !== state.activeSpaceId) return null;
+  const entryId = state.records[tab.id]?.e;
+  if (entryId) {
+    // A collapsed group also needs its preview or active child reconciled.
+    const key = `e:${entryId}`;
+    const item = state.items.get(key);
+    const row = pinnedRows.get(key);
+    if (!row || item?.tab !== tab || (item.folder && !item.folder.open)
+        || collapsedPins.has(state.activeSpaceId) || row.closest('.leaving')
+        || !$('pinned').contains(row)) return null;
+    return row;
+  }
+  if (spaceOfTab(state.store, state.records, tab.id) !== state.activeSpaceId) return null;
   const key = `t:${tab.id}`;
   const row = todayRows.get(key);
   return row && state.items.get(key)?.tab === tab && $('today').contains(row) && !row.classList.contains('leaving') ? row : null;
 }
 
-function updateToday(row, tab) {
+function updateLiveRow(row, tab) {
+  if (row.dataset.kind === 'entry') {
+    updateEntry(row, state.items.get(row.dataset.key).entry, tab);
+    return;
+  }
   if (tab.active) activeToday = row;
   updateRow(row, { title: displayTitle(null, tab), tab, active: tab.active, selected: tab.active, actionLabel: 'Close tab', actionIcon: 'close' });
 }
@@ -896,7 +933,7 @@ function updateFavicon(holder, tab, url, title, src = faviconFor(tab, url)) {
   }
   let img = holder.querySelector('img');
   if (!img) {
-    img = el('img', '', { alt: '', width: '16', height: '16', draggable: 'false' });
+    img = el('img', '', { alt: '', width: '16', height: '16', draggable: 'false', loading: 'lazy' });
     holder.replaceChildren(img);
   }
   holder.classList.remove('blank');
@@ -969,14 +1006,20 @@ function reconcile(container, items) {
   }
 }
 
+// Clone only the static structure. Live state and listeners stay on each row.
+let rowTemplate;
 function rowNode() {
+  if (rowTemplate) return rowTemplate.cloneNode(true);
   const row = el('div', 'row', { role: 'treeitem', tabindex: '-1' });
   const favicon = el('span', 'favicon', { 'aria-hidden': 'true' });
   const title = el('span', 'title');
   const sound = el('button', 'row-sound', { tabindex: '-1', type: 'button' });
   const action = el('button', 'row-action', { tabindex: '-1', type: 'button' });
+  action.append(icon('close'));
+  action.dataset.icon = 'close';
   row.append(favicon, title, sound, action);
-  return row;
+  rowTemplate = row;
+  return rowTemplate.cloneNode(true);
 }
 
 // Keep both native tab targets in the tree for keyboard, drag and close.
@@ -1042,6 +1085,14 @@ function updateRow(row, { title, tab, url, active, asleep, actionLabel, actionIc
   action.title = actionLabel;
 }
 
+function updateEntry(row, entry, tab) {
+  updateRow(row, {
+    title: displayTitle(entry, tab), tab, url: entry.url, active: tab?.active, selected: tab?.active, asleep: !tab,
+    actionLabel: tab ? 'Close tab (stays pinned)' : 'Unpin', actionIcon: tab ? 'close' : 'minus',
+  });
+  if (tab?.active) activePinned = row;
+}
+
 function entryRow(item, key) {
   const { entry, tab } = item;
   return {
@@ -1049,11 +1100,8 @@ function entryRow(item, key) {
     kind: 'entry', tab,
     create: rowNode,
     update(row) {
-      updateRow(row, {
-        title: displayTitle(entry, tab), tab, url: entry.url, active: tab?.active, selected: tab?.active, asleep: !tab,
-        actionLabel: tab ? 'Close tab (stays pinned)' : 'Unpin', actionIcon: tab ? 'close' : 'minus',
-      });
-      if (tab?.active) activePinned = row;
+      if (tab) pinnedRows.set(key, row);
+      updateEntry(row, entry, tab);
     },
   };
 }
@@ -1250,6 +1298,7 @@ function paintSidebar() {
     });
   }
   activePinned = null;
+  pinnedRows.clear();
   reconcile($('pinned'), pinnedItems);
   $('pinned').classList.toggle('empty', !pinnedItems.length);
 
@@ -1262,7 +1311,7 @@ function paintSidebar() {
       update(row) {
         state.items.set(key, { type: 'tab', tab });
         todayRows.set(key, row);
-        updateToday(row, tab);
+        updateLiveRow(row, tab);
       },
     });
   }
@@ -1319,7 +1368,26 @@ function syncTodayFocus() {
   }
 }
 
-let syncedFavoriteKey, pinnedTabStop;
+let syncedFavoriteKey, syncedPinnedKey, pinnedTabStop;
+function syncRowFocus(previousPin = activePinned) {
+  // A favorite click may have moved focus before activation. A folder exit
+  // animation may have removed the pinned tab stop after the last draw.
+  if (state.drag || state.renaming || state.focus.favorites !== syncedFavoriteKey
+      || state.focus.pinned !== syncedPinnedKey
+      || (pinnedTabStop && !$('pinned').contains(pinnedTabStop))) {
+    return syncRovingFocus();
+  }
+  if (previousPin !== activePinned) {
+    // Keep an explicit keyboard selection. When leaving the pins, let the
+    // full focus pass find the first visible item (which could be a folder).
+    if (state.focus.pinned || !activePinned) return syncRovingFocus();
+    if (pinnedTabStop) pinnedTabStop.tabIndex = -1;
+    pinnedTabStop = activePinned;
+    pinnedTabStop.tabIndex = 0;
+  }
+  syncTodayFocus();
+}
+
 function syncRovingFocus() {
   syncTodayFocus();
   const pinned = treeItems($('pinned'));
@@ -1334,6 +1402,7 @@ function syncRovingFocus() {
     }
   }
   syncedFavoriteKey = state.focus.favorites;
+  syncedPinnedKey = state.focus.pinned;
 }
 
 function focusItem(node) {
@@ -2852,20 +2921,20 @@ function onlyTabFieldsChanged(previous, change, tab, fields) {
   });
 }
 
-const TODAY_ROW_FIELDS = ['title', 'status', 'favIconUrl', 'discarded', 'audible', 'autoDiscardable', 'url', 'pendingUrl'];
+const ROW_FIELDS = ['title', 'status', 'favIconUrl', 'discarded', 'audible', 'autoDiscardable', 'url', 'pendingUrl'];
 
 function onUpdated(tabId, change, tab) {
   if (!belongsHere(tab.windowId)) return;
   ++tabEventVersion;
   const previous = state.tabs.get(tabId);
   const unchanged = onlyTabFieldsChanged(previous, change, tab, ['autoDiscardable']);
-  // Ordinary Today presentation changes cannot alter membership or ordering.
-  // Saved rows and any pending full draw still take the complete model path.
+  // Presentation fields cannot change membership or order. Never downgrade
+  // a pending full draw, including a retry after a failed Peek update.
   const presentation = !unchanged && (!frame || pendingRows)
     && !(typeof api.breezerPrivate?.setPeekSources === 'function' && state.peekKey === null)
     && Object.keys(change).some(key => key !== 'autoDiscardable')
-    && onlyTabFieldsChanged(previous, change, tab, TODAY_ROW_FIELDS);
-  const row = presentation ? todayRow(previous) : null;
+    && onlyTabFieldsChanged(previous, change, tab, ROW_FIELDS);
+  const row = presentation ? visibleRow(previous) : null;
   // An ordinary tab in another space contributes only to its tab count.
   // Keep its latest snapshot and URL for reveal without touching this tree.
   const offscreen = presentation && !row && state.drawn && !queryDrawDirty
@@ -2875,7 +2944,7 @@ function onUpdated(tabId, change, tab) {
   if (unchanged || row) {
     // The rendered model still refers to previous. Keep one snapshot per tab
     // while preserving every field and its exact presence in the snapshot.
-    for (const key of row ? TODAY_ROW_FIELDS : ['autoDiscardable']) {
+    for (const key of row ? ROW_FIELDS : ['autoDiscardable']) {
       if (Object.hasOwn(tab, key)) previous[key] = tab[key];
       else delete previous[key];
     }
@@ -2925,20 +2994,16 @@ function onActivated({ tabId, windowId }) {
   const next = state.tabs.get(tabId);
   const space = spaceOfTab(state.store, state.records, tabId);
   placement.activated(tabId, active, space);
-  // Only reuse the last model when both rows are ordinary Today tabs and no
-  // other change is waiting to be drawn. Other activations need reconciliation.
+  // Both rows must still be visible in the last complete model.
   const rows = active && !multiple && next && !frame && state.drawn && space === state.activeSpaceId
-    ? [todayRow(active), todayRow(next)] : null;
+    ? [visibleRow(active), visibleRow(next)] : null;
   if (next) next.active = true;
   if (rows?.every(Boolean)) {
-    updateToday(rows[0], active);
-    updateToday(rows[1], next);
-    // A favorite click can change its focus key before activation finishes.
-    // A folder exit animation can also remove the pinned tab stop after draw.
-    if (state.drag || state.renaming || state.focus.favorites !== syncedFavoriteKey
-        || (pinnedTabStop && !$('pinned').contains(pinnedTabStop))) {
-      syncRovingFocus();
-    } else syncTodayFocus();
+    const previousPin = activePinned;
+    activeToday = activePinned = null;
+    updateLiveRow(rows[0], active);
+    updateLiveRow(rows[1], next);
+    syncRowFocus(previousPin);
   } else render();
   if (!space || space === state.activeSpaceId) {
     if (space) { state.lastActive[space] = tabId; saveWindowState(); }
@@ -3178,7 +3243,7 @@ function bindSidebar() {
   api.tabs.onUpdated.addListener(onUpdated);
   api.tabs.onRemoved.addListener(onRemoved);
   api.tabs.onActivated.addListener(onActivated);
-  api.tabs.onMoved.addListener((_id, info) => { if (belongsHere(info.windowId)) void refreshTabs(); });
+  api.tabs.onMoved.addListener(onMoved);
   api.tabs.onAttached.addListener(onAttached);
   api.tabs.onDetached.addListener(onDetached);
   api.tabs.onReplaced?.addListener(onReplaced);

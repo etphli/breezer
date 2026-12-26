@@ -3,6 +3,12 @@
 This work preserves the installed Breezer app, user profiles, passwords and
 existing native build outputs. No release or installation has been made.
 
+The [26 December desktop comparison](desktop-performance.md) measures Breezer
+1.4.1 and a test copy against Ardia and Edge. It includes raw timings,
+Speedometer 3.1 results and separate measurements of sidebar and search work.
+The [three-round follow-up](desktop-performance-followup.md) measures the revised
+sidebar, compares real pin switches and breaks down the remaining engine gap.
+
 ## Verified component improvements
 
 Measured on this M1 Mac using Node 22.14.0. These are component measurements,

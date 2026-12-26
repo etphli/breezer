@@ -9,7 +9,12 @@ import argparse
 from pathlib import Path
 
 
-PROFILES = ("upstream", "development", "release-performance", "pgo-performance")
+PERFORMANCE_OUTPUTS = {
+    "release-performance": "out/ReleasePerformance",
+    "pgo-performance": "out/PGOPerformance",
+    "thinlto-performance": "out/ThinLTOPerformance",
+}
+PROFILES = ("upstream", "development", *PERFORMANCE_OUTPUTS)
 DEVELOPMENT_ARGS = """is_official_build = false
 chrome_pgo_phase = 0
 symbol_level = 0
@@ -22,7 +27,7 @@ def gn_overrides(profile):
         return ""
     if profile == "development":
         return DEVELOPMENT_ARGS
-    if profile in ("release-performance", "pgo-performance"):
+    if profile in PERFORMANCE_OUTPUTS:
         # V8 debug code, cppgc API checks and allocator DCHECKs derive from
         # dcheck_always_on. Keep their release defaults instead of overriding
         # individual subsystems or security settings.
@@ -30,7 +35,19 @@ def gn_overrides(profile):
 dcheck_always_on = false
 enable_expensive_dchecks = false
 """
-        return overrides + ("chrome_pgo_phase = 2\n" if profile == "pgo-performance" else "")
+        if profile in ("pgo-performance", "thinlto-performance"):
+            overrides += "chrome_pgo_phase = 2\n"
+        if profile == "thinlto-performance":
+            # Non-official Chromium defaults to no optimization at link time
+            # even when LLVM bitcode is emitted. Enable both stages together.
+            # -1 restores Chromium's automatic linker pool. ThinLTO rejects
+            # an explicit slot count, including the cross-build default of 1.
+            overrides += """use_lld = true
+use_thin_lto = true
+thin_lto_enable_optimizations = true
+concurrent_links = -1
+"""
+        return overrides
     raise ValueError(f"Unknown build profile: {profile}")
 
 
@@ -38,7 +55,7 @@ def output_directory(source, profile, requested=None):
     gn_overrides(profile)
     source = Path(source).resolve()
     output_root = (source / "out").resolve()
-    default = {"release-performance": "out/ReleasePerformance", "pgo-performance": "out/PGOPerformance"}.get(profile, "out/Default")
+    default = PERFORMANCE_OUTPUTS.get(profile, "out/Default")
     output = Path(requested or default)
     if not output.is_absolute():
         output = source / output
@@ -46,9 +63,11 @@ def output_directory(source, profile, requested=None):
     if not output.is_relative_to(output_root) or output == output_root:
         raise ValueError("BREEZER_OUT_DIR must be a subdirectory of the prepared source's out directory.")
     preserved = ["out/Default"]
-    if profile == "pgo-performance":
-        preserved.append("out/ReleasePerformance")
-    if profile in ("release-performance", "pgo-performance") and any(output.is_relative_to((source / path).resolve()) for path in preserved):
+    if profile in ("pgo-performance", "thinlto-performance"):
+        preserved.append(PERFORMANCE_OUTPUTS["release-performance"])
+    if profile == "thinlto-performance":
+        preserved.extend((PERFORMANCE_OUTPUTS["pgo-performance"], "out/PCMacPerformance"))
+    if profile in PERFORMANCE_OUTPUTS and any(output.is_relative_to((source / path).resolve()) for path in preserved):
         raise ValueError(f"The {profile} profile requires a separate output; existing compiled outputs are preserved.")
     return output
 

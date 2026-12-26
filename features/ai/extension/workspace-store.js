@@ -611,6 +611,11 @@ export function reconcileWindowTabs({ members, store, tabs, session, fallbackSpa
   }
   let lookupPin;
   for (const tab of pending) {
+    // Without a previous session only pinned tabs need URL matching.
+    if (!tab.pinned && !byExact.size) {
+      accept(tab, { s: fallback });
+      continue;
+    }
     const keys = urlKeys(urlOf(tab));
     const record = urlOf(tab) && previousRecord(keys);
     if (record) { accept(tab, record); continue; }
@@ -802,19 +807,27 @@ export class WorkspaceStore {
     return this.locks.request(LOCK_NAME, async () => {
       const values = await this.storage.local.get([MEMBERS_KEY]);
       const members = normalizeMembers(values[MEMBERS_KEY]);
-      const beforeMembers = JSON.stringify(members);
       const session = await this.sessionToken();
-      rollSession(members, session);
+      let changed = rollSession(members, session);
+      // A close can race its pending creation. Compare only the final state
+      // of touched records, without serializing every other tab in the profile.
+      const removed = new Set(Array.from(remove, String));
       const handed = new Set(handoff.map(String));
       for (const [id, record] of Object.entries(set)) {
         const stored = members.tabs[id];
         const next = handed.has(id) && stored ? { ...stored } : { ...record, k: session };
         if (!('e' in record)) { if (stored?.e) next.e = stored.e; } else if (record.e) next.e = record.e;
         else delete next.e;
+        if (removed.has(id)) continue;
+        changed ||= !stored || JSON.stringify(stored) !== JSON.stringify(next);
         members.tabs[id] = next;
       }
-      for (const id of remove) delete members.tabs[id];
-      if (JSON.stringify(members) !== beforeMembers) await this.storage.local.set({ [MEMBERS_KEY]: members });
+      for (const id of removed) {
+        if (!Object.hasOwn(members.tabs, id)) continue;
+        changed = true;
+        delete members.tabs[id];
+      }
+      if (changed) await this.storage.local.set({ [MEMBERS_KEY]: members });
     });
   }
 

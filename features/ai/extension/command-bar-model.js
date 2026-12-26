@@ -84,17 +84,30 @@ export function tabIndex(tabs, currentId, { store, members }) {
     });
 }
 
-export function matching(rows, query) {
+// Only the visible prefix is needed. Each rank retains the original order,
+// including recency ties, without sorting or allocating a wrapper per match.
+export function matching(rows, query, limit = Infinity) {
   const needle = query.trim().toLowerCase();
-  if (!needle) return rows;
+  if (!needle) return rows.length <= limit ? rows : rows.slice(0, limit);
   const terms = needle.split(/\s+/);
-  return rows.map(row => {
+  const exact = [], prefix = [], partial = [], related = [];
+  for (const row of rows) {
     const title = row.contents.toLowerCase();
-    const words = [title, row.aliases, row.url].join(' ').toLowerCase();
-    const score = title === needle ? 4 : title.startsWith(needle) ? 3 : title.includes(needle) ? 2
-      : terms.every(word => words.includes(word)) ? 1 : 0;
-    return { row, score };
-  }).filter(item => item.score).sort((a, b) => b.score - a.score).map(item => item.row);
+    if (title === needle) {
+      exact.push(row);
+      if (exact.length === limit) break;
+    } else if (title.startsWith(needle)) {
+      if (prefix.length < limit) prefix.push(row);
+    } else if (title.includes(needle)) {
+      if (partial.length < limit) partial.push(row);
+    } else if (related.length < limit) {
+      const words = [title, row.aliases, row.url].join(' ').toLowerCase();
+      if (terms.every(word => words.includes(word))) related.push(row);
+    }
+  }
+  const ranked = exact.concat(prefix, partial, related);
+  if (ranked.length > limit) ranked.length = limit;
+  return ranked;
 }
 
 export function emailDomain(text) {
