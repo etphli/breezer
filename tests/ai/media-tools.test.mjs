@@ -257,3 +257,22 @@ test('a stale page-menu checkbox after fast cross-site switches never requests t
   assert.deepEqual(requests, ['https://second.test/*']);
   assert.deepEqual(fixture.menus.at(-1)[2].documentUrlPatterns, ['https://first.test/*']);
 });
+
+test('rapid switches queue one trailing video menu read and preserve the gesture guard', async () => {
+  const fixture = menuFixture();
+  let queries = 0;
+  fixture.api.tabs.query = async () => { queries++; return [fixture.active]; };
+  await fixture.switchTo('https://pending.test/');
+  for (let i = 0; i < 100; i++) {
+    fixture.active = { ...fixture.active, id: i + 3, url: 'https://video' + i + '.test/' };
+    fixture.api.tabs.onActivated.fire({ tabId: i + 3 });
+  }
+  const stale = fixture.click();
+  assert.deepEqual(fixture.requests, []);
+  await fixture.release();
+  await stale;
+  assert.equal(queries, 2);
+  assert.deepEqual(fixture.menus.at(-1)[2].documentUrlPatterns, ['https://video99.test/*']);
+  await fixture.click();
+  assert.deepEqual(fixture.requests, ['https://video99.test/*']);
+});

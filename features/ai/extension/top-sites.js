@@ -21,10 +21,10 @@ export async function shortcutKey(value) {
 export class ShortcutPreferences {
   constructor(api) { this.storage = api?.storage?.local; this.hidden = new Set(); this.custom = []; this.queue = Promise.resolve(); }
   async load() {
-    const [values, saved] = await Promise.all([this.storage?.get(HIDDEN_SITES_KEY), this.storage?.get(CUSTOM_SITES_KEY)]);
+    const values = await this.storage?.get([HIDDEN_SITES_KEY, CUSTOM_SITES_KEY]);
     this.hidden = new Set(Array.isArray(values?.[HIDDEN_SITES_KEY]) ? values[HIDDEN_SITES_KEY].filter(validKey).slice(-500) : []);
     const seen = new Set();
-    this.custom = (Array.isArray(saved?.[CUSTOM_SITES_KEY]) ? saved[CUSTOM_SITES_KEY] : []).flatMap(site => {
+    this.custom = (Array.isArray(values?.[CUSTOM_SITES_KEY]) ? values[CUSTOM_SITES_KEY] : []).flatMap(site => {
       try {
         const url = shortcutUrl(site.url);
         if (seen.has(url)) return [];
@@ -62,6 +62,19 @@ export class ShortcutPreferences {
   }
   async filter(sites, limit = Infinity) {
     const customUrls = new Set(this.custom.map(site => site.url));
+    // With no exclusions, saved shortcuts are already validated by load().
+    // Stop reading recommendations as soon as the remaining slots are full.
+    if (!this.hidden.size) {
+      const saved = this.custom.slice(-limit);
+      const visible = [];
+      for (const site of Array.isArray(sites) ? sites : []) {
+        if (visible.length + saved.length >= limit) break;
+        try {
+          if (!customUrls.has(site.url) && HTTP.includes(new URL(site.url).protocol)) visible.push(site);
+        } catch { /* Ignore malformed recommendations. */ }
+      }
+      return visible.concat(saved);
+    }
     const combined = [...(Array.isArray(sites) ? sites : []).filter(site => !customUrls.has(site.url)), ...this.custom];
     const checked = await Promise.all(combined.map(async site => {
       try {

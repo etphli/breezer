@@ -56,6 +56,8 @@
       return; // Chrome allows an automatic float only when it offers one.
     }
     automatic = video;
+    pausedAt = -Infinity;
+    resumeDeadlines.delete(video);
     report();
     if (!enabled || (!session && !document.hidden)) exit();
   }
@@ -72,15 +74,19 @@
 
   // Chrome pauses a video whose floating window is closed. Closing the window
   // only dismisses it; a pause the user made earlier is kept.
+  const resumeWindow = 500;
   let pausedAt = -Infinity;
-  let resumeUntil = 0;
-  let resumeTarget = null;
+  // A player can disappear before its pause event arrives.
+  const resumeDeadlines = new WeakMap();
   document.addEventListener('pause', event => {
-    if (event.target !== automatic && event.target !== resumeTarget) return;
-    if (performance.now() < resumeUntil) {
-      resumeUntil = 0;
-      event.target.play().catch(() => {});
-    } else pausedAt = performance.now();
+    if (event.target === automatic) {
+      pausedAt = performance.now();
+      return;
+    }
+    const until = resumeDeadlines.get(event.target);
+    if (until === undefined) return;
+    resumeDeadlines.delete(event.target);
+    if (performance.now() < until) event.target.play().catch(() => {});
   }, true);
   document.addEventListener('leavepictureinpicture', event => {
     if (event.target !== automatic) return;
@@ -91,10 +97,9 @@
     report();
     if (ours || video.ended) return;
     if (video.paused) {
-      if (performance.now() - pausedAt < 500) video.play().catch(() => {});
+      if (performance.now() - pausedAt < resumeWindow) video.play().catch(() => {});
     } else {
-      resumeTarget = video;
-      resumeUntil = performance.now() + 500;
+      resumeDeadlines.set(video, performance.now() + resumeWindow);
     }
   }, true);
 

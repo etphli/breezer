@@ -131,7 +131,7 @@ test('New Tab keeps search, sites and Organato and follows installation live', {
   await input.press('Tab');
   assert.ok(await page.locator('#composer-modes').isHidden());
   assert.ok(await page.locator('#recent-chats').isHidden());
-  assert.ok(await page.locator('.site-name').count());
+  await page.locator('a.composer-site[href="https://mail.example.com/"]').waitFor({ timeout: 4000 });
   assert.equal(await page.evaluate(() => fx.requests.some(r => r.name === 'breezer-ask')), false);
   await input.focus();
   await captureScreenshot(page, { path: join(evidenceDir(), 'optional-ai-search.png') });

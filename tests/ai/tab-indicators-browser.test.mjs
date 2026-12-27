@@ -288,7 +288,8 @@ test('split markers follow both panes, multiple splits, favorites and exit', { s
   await checkPair();
   await captureScreenshot(page, { path: evidenceDir() + '/breezer-split-compact.png' });
   await setSplit([3, 4], -1);
-  await first.locator('.split-marker').waitFor({ state: 'detached' });
+  // The two tab updates can render separately. Wait for both panes to exit.
+  await page.locator('[data-key="t:3"][data-split], [data-key="t:4"][data-split]').first().waitFor({ state: 'detached' });
   assert.doesNotMatch(await second.getAttribute('aria-label'), /Split View/);
   assert.ok((await second.boundingBox()).y > (await first.boundingBox()).y);
   await setSplit([1, 8], -1);

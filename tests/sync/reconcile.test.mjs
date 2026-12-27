@@ -68,15 +68,32 @@ test('offline changes survive capture, worker restart and remote deletion', asyn
   assert.deepEqual(a.saved[SYNC_LOCAL_KEY].model, b.saved[SYNC_LOCAL_KEY].model);
 });
 
-test('unchanged sync cycles preserve durable recovery data without rewriting storage', async () => {
+test('unchanged sync cycles preserve recovery data without copying the model or serializing the envelope', async t => {
   const remote = server(), a = fixture(remote, 'client_alpha');
   await cycle(a);
+  const recovery = a.saved[SYNC_LOCAL_KEY];
+  // Storage can return both entity keys and field keys in a different order.
+  recovery.baseline = Object.fromEntries(Object.entries(recovery.baseline).reverse().map(([key, fields]) => [
+    key, Object.fromEntries(Object.entries(fields).reverse()),
+  ]));
   const before = structuredClone(a.saved), writes = [];
   const set = a.storage.local.set;
   a.storage.local.set = async patch => { writes.push(structuredClone(patch)); return set(patch); };
+  let modelCopies = 0, recoverySerializations = 0;
+  const clone = structuredClone, stringify = JSON.stringify;
+  t.mock.method(globalThis, 'structuredClone', (value, ...args) => {
+    if (value?.records) modelCopies++;
+    return clone(value, ...args);
+  });
+  t.mock.method(JSON, 'stringify', (value, ...args) => {
+    if (value?.model?.records && value?.baseline) recoverySerializations++;
+    return stringify(value, ...args);
+  });
   await cycle(a); await cycle(a);
   assert.deepEqual(a.saved, before);
   assert.deepEqual(writes, []);
+  assert.equal(modelCopies, 0);
+  assert.equal(recoverySerializations, 0);
 });
 
 test('changed local recovery data reaches storage before a failing exchange', async () => {

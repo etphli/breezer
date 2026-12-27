@@ -102,3 +102,37 @@ test('animation-enabled startup and structural updates retain entering and leavi
   assert.ok(!h.nodes.get('today').children.some(node => node.classList.contains('leaving')));
 });
 
+
+test('a move burst discards stale order and asks once more for the final strip', async () => {
+  const h = await harness();
+  const moved = windowId => h.emit('tabs.onMoved', 3, {windowId});
+  moved(8);
+  assert.equal(h.counters.queries, 0);
+  h.holdQuery();
+  moved(7);
+  const index = h.browserTabs.findIndex(tab => tab.id === 3);
+  h.browserTabs.push(...h.browserTabs.splice(index, 1));
+  h.browserTabs.forEach((tab, i) => { tab.index = i; });
+  for (let i = 1; i < 300; i++) moved(7);
+  assert.equal(h.counters.queries, 1);
+  h.releaseQuery();
+  await new Promise(resolve => setImmediate(resolve));
+  h.flushFrames();
+  await h.timers(50);
+  assert.equal(h.counters.queries, 2);
+  assert.deepEqual([...h.state.tabs.keys()], h.browserTabs.map(tab => tab.id));
+  assert.equal(h.state.tabs.get(3).index, h.browserTabs.length - 1);
+  moved(7);
+  assert.equal(h.counters.queries, 3);
+});
+
+test('a failed move query retries and subsequent moves still refresh', async () => {
+  const h = await harness();
+  h.rejectNextQuery();
+  h.emit('tabs.onMoved', 3, {windowId: 7});
+  await new Promise(resolve => setImmediate(resolve));
+  await h.timers(50);
+  assert.equal(h.counters.queries, 2);
+  h.emit('tabs.onMoved', 4, {windowId: 7});
+  assert.equal(h.counters.queries, 3);
+});

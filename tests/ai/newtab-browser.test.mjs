@@ -634,3 +634,30 @@ test('Organato off removes the whole section and follows the switch live', { ski
     await other.close();
   });
 });
+
+test('one theme read and one shortcut filter serve early, cached and final views', { skip }, async t => {
+  const context = await (await suite.browser()).newContext();
+  t.after(() => context.close());
+  await context.addInitScript(installFixture, { view: CONNECTED, cachedView: CONNECTED, delay: 100 });
+  await context.addInitScript(() => document.addEventListener('readystatechange', () => {
+    if (document.readyState !== 'interactive') return;
+    const get = chrome.storage.local.get;
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    fx.themeReads = fx.preferenceReads = fx.digests = 0;
+    chrome.storage.local.get = async keys => {
+      const values = await get(keys);
+      if ([keys].flat().includes('theme.artwork.v1')) fx.themeReads++;
+      if ([keys].flat().includes('newtab.hiddenSites.v1')) {
+        fx.preferenceReads++;
+        values['newtab.hiddenSites.v1'] = ['00'.repeat(32)];
+      }
+      return values;
+    };
+    crypto.subtle.digest = (...args) => { fx.digests++; return digest(...args); };
+  }));
+  const page = await context.newPage();
+  await page.goto((await suite.base()) + '/newtab.html');
+  await page.waitForFunction(() => document.documentElement.dataset.loaded === 'true');
+  assert.deepEqual(await page.evaluate(() => [fx.themeReads, fx.preferenceReads, fx.digests]), [1, 1, SITES.length]);
+  assert.equal(await page.locator('#composer-sites a').count(), 8);
+});

@@ -100,7 +100,7 @@ async function readThemeRecord(api) {
   } catch { return null; }
 }
 
-export function startPanelTheme({ api = globalThis.chrome, root = document.documentElement, darkQuery = matchMedia('(prefers-color-scheme: dark)'), timeoutMs } = {}) {
+export function startPanelTheme({ api = globalThis.chrome, root = document.documentElement, darkQuery = matchMedia('(prefers-color-scheme: dark)'), timeoutMs, initialRecord } = {}) {
   let appearance = { ...DEFAULT_APPEARANCE };
   let record = null;
   let bridged = false;
@@ -113,12 +113,13 @@ export function startPanelTheme({ api = globalThis.chrome, root = document.docum
       try { pageStorage(root)?.setItem(MIRROR_KEY, JSON.stringify({ theme: appearance.theme, colorMode: appearance.colorMode, look })); } catch { /* a convenience only */ }
     }
   };
-  const refresh = async () => {
+  const refresh = async recordPromise => {
     const id = ++request;
-    const [value, stored] = await Promise.all([readAppearance(api, timeoutMs), readThemeRecord(api)]);
+    const [value, stored] = await Promise.all([readAppearance(api, timeoutMs), recordPromise ?? readThemeRecord(api)]);
     // A slower, older read must not overwrite a newer one; a failed read keeps the last good value.
     if (id !== request) return;
-    record = stored;
+    // Only the look identifiers are needed when the system colour changes.
+    record = stored && { preset: stored.preset, theme: stored.theme };
     if (value) {
       appearance = normalizeAppearance(value);
       bridged = true;
@@ -139,5 +140,5 @@ export function startPanelTheme({ api = globalThis.chrome, root = document.docum
     if (message?.type === THEME_REFRESH_MESSAGE) void refresh();
   });
   root.ownerDocument?.defaultView?.addEventListener?.(THEME_REFRESH_MESSAGE, () => void refresh());
-  return refresh();
+  return refresh(initialRecord);
 }

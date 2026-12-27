@@ -34,7 +34,10 @@ export function review(text, saved) {
       continue;
     }
     keys.add(key);
-    const title = typeof entry.title === 'string' ? entry.title.slice(0, 512) : '';
+    let title = typeof entry.title === 'string' ? entry.title : '';
+    // A substring can keep the entire original title alive in V8. Copy
+    // truncated titles while preserving their exact UTF-16 code units.
+    if (title.length > 512) title = JSON.parse(JSON.stringify(title.slice(0, 512)));
     characters += url.length + title.length;
     if (characters > maxCharacters || keys.size > maxVisits) throw new RangeError();
     items.push({ url, title, usec, time: Math.floor(usec / 1000) });
@@ -43,6 +46,32 @@ export function review(text, saved) {
 }
 
 const newest = (a, b) => b.usec - a.usec;
+
+export function visitPage(items, { needle, from }, offset, size) {
+  if (!needle && !from) {
+    return { items: items.slice(offset, offset + size), hasOlder: offset + size < items.length };
+  }
+  const page = [];
+  let skipped = 0;
+  for (const item of items) {
+    if (item.time < from || (needle && !item.title.toLowerCase().includes(needle) &&
+        !item.url.toLowerCase().includes(needle))) continue;
+    if (skipped < offset) {
+      skipped++;
+      continue;
+    }
+    if (page.length === size) return { items: page, hasOlder: true };
+    page.push(item);
+  }
+  return { items: page, hasOlder: false };
+}
+
+// The existing archive is one IndexedDB value. Keep its full read local to
+// this request, and return only the page and metadata needed by the view.
+export async function readArchivePage(filters, offset, size) {
+  const { revision, items } = await archive();
+  return { revision, count: items.length, ...visitPage(items, filters, offset, size) };
+}
 
 // Check the reviewed revision and mutate the dedicated snapshot in one
 // transaction. A stale review cannot restore cleared visits or erase new ones.

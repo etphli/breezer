@@ -62,7 +62,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs:
       unit: ${{ steps.plan.outputs.unit }}
@@ -112,31 +112,36 @@ jobs:
   unit:
     needs: changes
     if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.unit != 'false' }}
-    name: JavaScript unit tests
-    runs-on: ubuntu-latest
+    name: JavaScript unit tests (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          sparse-checkout: |
-            tests
-            script
-            features
-            assets
-            upstream
-            /upstream.lock.json
-          sparse-checkout-cone-mode: false
+      # Shallow jobs use the public tree at the event SHA. Fetch it
+      # in one round trip, without credentials or a post-job cleanup action.
+      - &fetch-tree
+        name: Fetch source tree
+        shell: bash
+        run: |
+          export GIT_TERMINAL_PROMPT=0
+          git init -q
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          fetch_tree() { git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA"; }
+          fetch_tree || { sleep 3 && fetch_tree; } || { sleep 6 && fetch_tree; }
+          git -c checkout.workers=0 checkout -q --detach FETCH_HEAD
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-      - run: node tests/run-node-tests.mjs unit-js
+      - run: node tests/run-node-tests.mjs unit-js --test-shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
   rust:
     needs: changes
     if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.unit != 'false' }}
     name: Rust compiler and native host handoff
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
@@ -190,18 +195,10 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.tooling != 'false' }}
     name: Packaging and tooling
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/advertising/
-            !/site/videos/
-            !/docs/evidence/*
+      - *fetch-tree
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -248,18 +245,10 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.overlays != 'false' }}
     name: Pinned Chromium source overlays
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/advertising/
-            !/site/videos/
-            !/docs/evidence/
+      - *fetch-tree
       - uses: actions/setup-python@v6
         with:
           python-version-file: upstream/helium-macos/helium-chromium/.python-version
@@ -297,17 +286,23 @@ jobs:
           omnibox=$!
           python script/check_ai_overlay.py &
           overlay=$!
+          python tests/mac_hover_card_default_test.py &
+          hover=$!
           python script/check_breezer_workspace.py
           wait "$overlay"
           BREEZER_WORKSPACE_PRISTINE="$(PYTHONPATH=script python -c 'import check_ai_overlay; print(check_ai_overlay.CACHE)')" \
             python tests/workspace_native_test.py
-          python script/check_breezer_sync.py --reuse-cache
+          python script/check_breezer_sync.py --reuse-cache &
+          sync_check=$!
+          python script/check_breezer_passwords.py &
+          passwords=$!
           python script/check_breezer_sidebar_frame.py
           python script/check_breezer_ai_ui.py
           python script/check_breezer_offline_retry.py
-          python script/check_breezer_passwords.py
+          wait "$passwords"
           python tests/passwords_overlay_regressions_test.py
-          python tests/mac_hover_card_default_test.py
+          wait "$sync_check"
+          wait "$hover"
           python tests/code_sign_clones_test.py
           wait "$branding"
           wait "$omnibox"
@@ -319,15 +314,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/advertising/
-            !/site/videos/
-            !/docs/evidence/
+      - *fetch-tree
       - name: Verify saved-frame preparation, scrollbars and failure controls
         run: |
           python3 script/check_breezer_frame_budget.py --fixture-source tests/fixtures/frame-budget/base --work-dir build/frame-budget-fixture-check &
@@ -347,15 +334,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/advertising/
-            !/site/videos/
-            !/docs/evidence/
+      - *fetch-tree
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
@@ -384,16 +363,16 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && !startsWith(inputs.suite, 'benchmark-') && needs.changes.outputs.browsers != '[]' }}
     name: Browser tests (${{ matrix.suite }})
+    env:
+      FULL_CHROMIUM: ${{ matrix.suite == 'translation' || startsWith(matrix.suite, 'desktop-') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
-        suite: ${{ fromJSON(needs.changes.outputs.browsers || '["assistant-panel","assistant-chat","workspace-core","workspace-interactions","sidebar-tools","desktop-extensions","settings-core","onboarding","new-tab","layout-and-whats-new","translation","site"]') }}
+        suite: ${{ fromJSON(needs.changes.outputs.browsers || '["setup-launch","setup-choices","setup-import","site","new-tab","desktop-routing","desktop-media","translation","sidebar-tabs","sidebar-folders","settings-appearance","settings-privacy","workspace-core","workspace-interactions","assistant-panel","assistant-chat","layout-and-whats-new"]') }}
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
+      - *fetch-tree
       - name: Select preinstalled Node 24
         id: runtime
         run: |
@@ -414,18 +393,13 @@ jobs:
           path: |
             ~/.cache/ms-playwright
             tests/ai/node_modules
-          key: playwright-node24-v2-${{ runner.os }}-${{ runner.arch }}-${{ (matrix.suite == 'translation' || matrix.suite == 'desktop-extensions') && 'full' || 'shell' }}-${{ hashFiles('tests/ai/package*.json') }}
+          key: playwright-node24-v2-${{ runner.os }}-${{ runner.arch }}-${{ env.FULL_CHROMIUM == 'true' && 'full' || 'shell' }}-${{ hashFiles('tests/ai/package*.json') }}
       - name: Install and verify browser fixture dependencies
+        if: steps.playwright.outputs.cache-hit != 'true'
         working-directory: tests/ai
         env:
-          BROWSER_INSTALL_OPTION: ${{ matrix.suite != 'translation' && matrix.suite != 'desktop-extensions' && '--only-shell' || '' }}
+          BROWSER_INSTALL_OPTION: ${{ env.FULL_CHROMIUM != 'true' && '--only-shell' || '' }}
         run: |
-          # Verify imports on every runner so missing packages cannot turn
-          # real tests into skips. A cache hit already passed the launch probe.
-          if [[ "${{ steps.playwright.outputs.cache-hit }}" == true ]]; then
-            node --input-type=module -e "import { chromium } from 'playwright'; import 'pngjs'"
-            exit 0
-          fi
           npm ci --ignore-scripts --no-audit --no-fund
           node_modules/.bin/playwright install chromium ${BROWSER_INSTALL_OPTION:+"$BROWSER_INSTALL_OPTION"}
           if ! node --input-type=module <<'JS'
@@ -456,22 +430,30 @@ jobs:
           BREEZER_AI_EVIDENCE: ${{ runner.temp }}/breezer-ai-evidence
           BREEZER_TRANSLATION_REAL_IDLE: ${{ inputs.translation_real_idle && '1' || '' }}
           BREEZER_PASSKEY_EVIDENCE: ${{ runner.temp }}/breezer-passkey-evidence
-        run: node tests/run-node-tests.mjs "$BREEZER_TEST_SUITE"
+        run: |
+          # Check imports alongside the fixtures. Some local suites skip
+          # missing dependencies, which must always fail the hosted job.
+          (cd tests/ai && node --input-type=module -e "import { chromium } from 'playwright'; import 'pngjs'") &
+          imports=$!
+          node tests/run-node-tests.mjs "$BREEZER_TEST_SUITE"
+          wait "$imports"
       - name: Verify Login Enter in stock Chromium
-        if: matrix.suite == 'settings-core'
+        if: matrix.suite == 'settings-privacy'
         run: node tests/passwords/enter-browser.mjs --baseline
       - name: Verify website and dashboard
         if: matrix.suite == 'site'
         env:
           BREEZER_SITE_EVIDENCE: ${{ runner.temp }}/breezer-site-evidence
         run: |
+          # Both site browser tests import Playwright unconditionally.
           npm ci --ignore-scripts --no-audit --no-fund --prefix site
           npm test --prefix site
       - name: Upload verification screenshots
-        if: ${{ !cancelled() && (inputs.capture_evidence || failure() || matrix.suite == 'site' || matrix.suite == 'settings-core') }}
+        if: ${{ !cancelled() && (inputs.capture_evidence || failure() || matrix.suite == 'site' || matrix.suite == 'settings-privacy') }}
         uses: actions/upload-artifact@v7
         with:
           name: browser-verification-${{ matrix.suite }}
+          compression-level: 0
           path: |
             ${{ runner.temp }}/breezer-ai-evidence/*.png
             ${{ runner.temp }}/breezer-passkey-evidence/

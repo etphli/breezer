@@ -9,7 +9,7 @@ const day = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
 const clock = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
 let closed = false;
 let imported = false;
-let snapshot, pending, channel;
+let archiveState, pending, channel;
 let archiveGeneration = 0;
 let generation = 0;
 let timer;
@@ -159,7 +159,7 @@ async function loadPage(query, current) {
   return query.items.slice(offset, offset + pageSize);
 }
 
-async function refresh(delay = 0, pageOffset = null) {
+async function refresh(delay = 0, pageOffset = null, archiveMessage = '') {
   if (pageOffset === null) historyQuery = null;
   offset = pageOffset ?? 0;
   $('paging').hidden = true;
@@ -173,7 +173,7 @@ async function refresh(delay = 0, pageOffset = null) {
   rows = [];
   clearSelection();
   $('retry').hidden = $('allow').hidden = true;
-  $('status').textContent = 'Loading…';
+  $('status').textContent = imported && !archiveState ? 'Loading imported visits…' : 'Loading…';
   if (delay) {
     timer = setTimeout(refresh, delay);
     return;
@@ -190,27 +190,45 @@ async function refresh(delay = 0, pageOffset = null) {
         return;
       }
     }
-    $('filters').hidden = false;
+    if (!imported) $('filters').hidden = false;
     $('range').hidden = closed;
     const text = $('query').value.trim();
-    if (imported && !historyQuery) {
-      const needle = text.toLowerCase();
-      const from = startTime();
-      historyQuery = { items: (pending ?? snapshot.items).filter(item => item.time >= from &&
-        (!needle || item.title.toLowerCase().includes(needle) || item.url.toLowerCase().includes(needle))) };
-    } else if (!closed) {
+    let items, hasOlder;
+    if (imported) {
+      if (!channel) {
+        channel = new BroadcastChannel('breezer-imported-history');
+        channel.onmessage = archiveChanged;
+      }
+      historyQuery ??= { needle: text.toLowerCase(), from: startTime() };
+      const filters = historyQuery;
+      const { readArchivePage, visitPage } = await import('./history-view-import.js');
+      if (current !== generation) return;
+      const page = pending ? visitPage(pending, filters, offset, pageSize)
+        : await readArchivePage(filters, offset, pageSize);
+      if (current !== generation) return;
+      if (!pending) {
+        const { revision, count } = page;
+        if (archiveState && archiveState.revision !== revision) return archiveChanged();
+        if (!archiveState) {
+          archiveState = { revision, count };
+          $('summary').textContent = archiveMessage || counted(count, 'imported visit');
+          archiveControls(false);
+        }
+      }
+      ({ items, hasOlder } = page);
+    } else if (closed) {
+      items = (await chrome.sessions.getRecentlyClosed({ maxResults: 25 }))
+        .filter(({ tab }) => tab && (tab.title + ' ' + tab.url).toLowerCase().includes(text.toLowerCase()))
+        .map(({ tab, lastModified }) => ({ ...tab, time: lastModified * 1000 }));
+    } else {
       historyQuery ??= {
         filters: { text, startTime: startTime(), endTime: Date.now() + 1 },
         items: [], seen: new Set(),
       };
+      items = await loadPage(historyQuery, current);
     }
-    const items = closed
-      ? (await chrome.sessions.getRecentlyClosed({ maxResults: 25 }))
-        .filter(({ tab }) => tab && (tab.title + ' ' + tab.url).toLowerCase().includes(text.toLowerCase()))
-        .map(({ tab, lastModified }) => ({ ...tab, time: lastModified * 1000 }))
-      : imported ? historyQuery.items.slice(offset, offset + pageSize)
-      : await loadPage(historyQuery, current);
     if (current !== generation) return;
+    if (imported) $('filters').hidden = false;
     render(items);
     $('clearClosed').hidden = !closed || !chrome.breezerPrivate?.getRecentlyClosedIds ||
       !chrome.breezerPrivate?.clearRecentlyClosed;
@@ -219,10 +237,10 @@ async function refresh(delay = 0, pageOffset = null) {
     if (rows[0]?.box) message += ' Press Space to select or Shift-click a checkbox to select a range.';
     if (!rows.length) message = text ? 'No matches. Try another search.' :
       closed ? 'No recently closed web tabs.' : 'No web pages in this time range.';
-    if (imported && !pending && !snapshot.items.length) message = 'No imported visits yet.';
+    if (imported && !pending && !archiveState.count) message = 'No imported visits yet.';
     if (!closed) {
       $('newer').disabled = offset === 0;
-      $('older').disabled = offset + rows.length >= historyQuery.items.length;
+      $('older').disabled = imported ? !hasOlder : offset + rows.length >= historyQuery.items.length;
       $('paging').hidden = $('newer').disabled && $('older').disabled;
       $('position').textContent = (offset + 1) + '–' + (offset + rows.length);
       if (!$('paging').hidden) {
@@ -235,7 +253,8 @@ async function refresh(delay = 0, pageOffset = null) {
     $('status').textContent = message;
   } catch {
     if (current !== generation) return;
-    $('status').textContent = closed ? 'Couldn’t load recently closed tabs.' : 'Couldn’t load history.';
+    $('status').textContent = imported ? 'Couldn’t read imported history. Check local storage and try again.'
+      : closed ? 'Couldn’t load recently closed tabs.' : 'Couldn’t load history.';
     $('retry').hidden = false;
   }
 }
@@ -244,7 +263,7 @@ function switchView(next) {
   archiveGeneration++;
   $('clearClosed').hidden = true;
   $('closedDialog').close();
-  snapshot = pending = null;
+  archiveState = pending = null;
   $('eraseDialog').close();
   closed = next === 'closed';
   imported = next === 'imported';
@@ -266,59 +285,41 @@ function counted(n, label) {
 
 function archiveControls(busy) {
   $('choose').hidden = $('instructions').hidden = !!pending;
-  $('erase').hidden = !!pending || !snapshot?.items.length;
+  $('erase').hidden = !!pending || !archiveState?.count;
   $('discard').hidden = $('save').hidden = !pending;
   for (const id of ['choose', 'erase', 'discard', 'save', 'remove']) $(id).disabled = busy;
 }
 
-async function loadArchive(message = '') {
-  const current = ++archiveGeneration;
-  generation++;
-  clearTimeout(timer);
-  rows = [];
-  historyQuery = pending = snapshot = null;
-  clearSelection();
+function archiveChanged() {
+  if (imported) return loadArchive('Imported history changed in another tab. Review any file again.');
+}
+
+function loadArchive(message = '') {
+  archiveGeneration++;
+  pending = archiveState = null;
   $('eraseDialog').close();
-  dialog.close();
-  $('results').replaceChildren();
-  $('filters').hidden = $('paging').hidden = $('allow').hidden = $('retry').hidden = true;
+  $('filters').hidden = true;
   $('summary').textContent = '';
-  $('status').textContent = 'Loading imported visits…';
   archiveControls(true);
-  try {
-    if (!channel) {
-      channel = new BroadcastChannel('breezer-imported-history');
-      channel.onmessage = () => {
-        if (imported) loadArchive('Imported history changed in another tab. Review any file again.');
-      };
-    }
-    const { archive } = await import('./history-view-import.js');
-    const saved = await archive();
-    if (current !== archiveGeneration) return;
-    snapshot = saved;
-    $('summary').textContent = message || counted(saved.items.length, 'imported visit');
-    archiveControls(false);
-    refresh();
-  } catch {
-    if (current !== archiveGeneration) return;
-    $('status').textContent = 'Couldn’t read imported history. Check local storage and try again.';
-    $('retry').hidden = false;
-  }
+  return refresh(0, null, message);
 }
 
 async function reviewFile() {
   const file = $('file').files[0];
   $('file').value = '';
-  if (!file || !imported || !snapshot || pending) return;
+  if (!file || !imported || !archiveState || pending) return;
   const current = ++archiveGeneration;
   archiveControls(true);
   $('summary').textContent = 'Checking file…';
   try {
-    const { maxBytes, review } = await import('./history-view-import.js');
+    const { archive, maxBytes, review } = await import('./history-view-import.js');
     if (file.size > maxBytes) throw new RangeError();
     const text = await file.text();
     if (current !== archiveGeneration) return;
-    const { items, invalid, duplicates } = review(text, snapshot.items);
+    const saved = await archive();
+    if (current !== archiveGeneration) return;
+    if (saved.revision !== archiveState.revision) return archiveChanged();
+    const { items, invalid, duplicates } = review(text, saved.items);
     $('summary').textContent = [counted(items.length, 'new visit'), counted(duplicates, 'duplicate'), invalid + ' unsupported'].join(' · ');
     if (!items.length) return;
     pending = items;
@@ -337,7 +338,7 @@ async function reviewFile() {
 
 async function changeArchive(change) {
   const current = ++archiveGeneration;
-  const revision = snapshot.revision;
+  const revision = archiveState.revision;
   archiveControls(true);
   let message;
   try {

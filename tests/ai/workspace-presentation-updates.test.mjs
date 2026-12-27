@@ -26,7 +26,7 @@ test('coalesce one tab burst into one scheduled row batch with full-draw equival
   assert.deepEqual(Array.from(both[1].pending().rows), [3]);
   assert.deepEqual(both[1].snapshot().dom, both[0].snapshot().dom, 'both defer presentation until the next frame');
   flush(both); equal(both);
-  assert.equal(both[1].counters.rowUpdates, 1); assert.equal(both[1].counters.focusSyncs, 1);
+  assert.equal(both[1].counters.rowUpdates, 1); assert.equal(both[1].counters.focusSyncs, 0);
   assert.equal(both[0].counters.models, 1, 'the comparison executes the unchanged complete draw');
   assert.equal(both[1].counters.models, 0); assert.equal(both[1].pending().rows, null);
   assert.equal(both[1].framesPending(), 0);
@@ -35,10 +35,10 @@ test('coalesce one tab burst into one scheduled row batch with full-draw equival
 test('many tabs each update once per frame; later frames cannot reuse stale queued IDs', async () => {
   const both = await pair(); both.forEach(h => burst(h, [3, 4, 5], 150));
   flush(both); equal(both);
-  assert.equal(both[1].counters.rowUpdates, 3); assert.equal(both[1].counters.focusSyncs, 1);
+  assert.equal(both[1].counters.rowUpdates, 3); assert.equal(both[1].counters.focusSyncs, 0);
   both.forEach(h => h.update(4, { title: 'Next frame' }));
   flush(both); equal(both);
-  assert.equal(both[1].counters.rowUpdates, 4); assert.equal(both[1].counters.focusSyncs, 2);
+  assert.equal(both[1].counters.rowUpdates, 4); assert.equal(both[1].counters.focusSyncs, 0);
   assert.equal(both[1].counters.models, 0);
 });
 
@@ -183,11 +183,11 @@ test('rename flush cancels the queued callback, draws current fields and release
   assert.equal(both[1].nodes.get('pinned').querySelector('.title input').tag, 'input');
 });
 
-test('roving focus is synchronized once and survives a burst', async () => {
+test('Today focus survives a burst without scanning the saved rows', async () => {
   const both = await pair();
   for (const h of both) { h.state.focus.today = 't:5'; burst(h, [3, 4]); }
   flush(both); equal(both);
-  assert.equal(row(both[1], 5).tabIndex, 0); assert.equal(both[1].counters.focusSyncs, 1);
+  assert.equal(row(both[1], 5).tabIndex, 0); assert.equal(both[1].counters.focusSyncs, 0);
 });
 
 test('row bursts invalidate in-flight query snapshots and preserve exact recovery versions', async () => {
@@ -243,8 +243,38 @@ test('background updates leave a visible row queued and preserve pending full dr
   assert.equal(both[1].counters.models, 1);
 });
 
-test('saved rows, unknown fields and mutable aliases keep complete reconciliation', async () => {
-  for (const [id, change, extra] of [[1, { title: 'Saved' }], [2, { status: 'loading' }], [8, { audible: true }],
+test('visible pins, open folder children and Today batch together without rebuilding the tree', async () => {
+  const both = await pair();
+  for (const h of both) {
+    burst(h, [1, 2, 3]);
+    h.update(1, { url: 'https://linear.app/other', title: 'Another task' });
+    h.update(2, { discarded: true, status: 'complete' });
+    h.flushFrames();
+    await h.timers(150);
+  }
+  equal(both);
+  assert.deepEqual(both.map(h => h.counters.models), [1, 0]);
+  assert.equal(both[1].counters.rowUpdates, 3);
+  assert.equal(both[1].state.records[1].e, 'e-linear');
+});
+
+test('closed folder previews and changes to a queued pin binding require a full draw', async () => {
+  const both = await pair();
+  for (const h of both) {
+    h.state.store.spaces[0].pinned[0].open = false;
+    h.draw();
+    h.update(2, { title: 'Hidden child', favIconUrl: 'data:image/png;base64,new' });
+    h.flushFrames();
+    h.update(1, { title: 'Rebound' });
+    delete h.state.records[1].e;
+    h.flushFrames();
+  }
+  equal(both);
+  assert.equal(both[1].counters.models, 3);
+});
+
+test('favorites, unknown fields and mutable aliases keep complete reconciliation', async () => {
+  for (const [id, change, extra] of [[8, { audible: true }], [1, { title: 'Saved' }, { index: 17 }],
     [6, { title: 'Hidden' }, { index: 21 }], [3, { title: 'Incomplete snapshot' }, { index: 20 }],
     [3, { autoDiscardable: false }, { title: 'Unreported presentation' }],
     [3, { title: 'Unknown nested' }, { future: { nested: true } }]]) {
