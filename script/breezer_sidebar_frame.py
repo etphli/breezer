@@ -503,7 +503,33 @@ def _region_header_replacements():
 
 
 def _region_replacements():
+    hover_decision = """  const bool should_expand =
+      !suppress_expand_on_hover_ &&
+"""
     return [
+        (
+            '#include "components/tabs/public/tab_interface.h"\n',
+            '#include "components/tabs/public/tab_interface.h"\n'
+            '#include "content/public/browser/web_contents.h"\n',
+        ),
+        (
+            hover_decision,
+            """#if BUILDFLAG(ENABLE_EXTENSIONS)
+  // With the frame visible, the strip itself handles auto-hide. On pointer
+  // exit, a clicked button must not hold the strip open like an editor does.
+  if (hovered == false && is_expanded_on_hover_ && IsBreezerAutoHideSidebar() &&
+      browser_view()->UsesBreezerSidebarAddress()) {
+    auto* workspace = FindBreezerWorkspace(this);
+    auto* contents = browser_view()->GetActiveWebContents();
+    if (workspace && contents && workspace->GetFocusableView()->HasFocus() &&
+        !workspace->IsEditingText()) {
+      contents->Focus();
+    }
+  }
+#endif
+
+""" + hover_decision,
+        ),
         (
             '#include "base/time/time.h"\n',
             '#include "base/location.h"\n'
