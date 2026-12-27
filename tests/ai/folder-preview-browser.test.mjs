@@ -130,6 +130,25 @@ test('right-click targets the pointed pin without opening it or expanding its fo
   assert.equal(await folder.getAttribute('aria-expanded'), 'false');
 });
 
+test('preview Rename ignores a pin removed while its menu is open', { skip }, async t => {
+  const { page, folder, search } = await sidebar(t);
+  await folder.press('/');
+  await search.fill('/spec');
+  await search.press('Shift+F10');
+  const rename = page.getByRole('menuitem', { name: 'Rename', exact: true });
+  await rename.waitFor();
+  await page.evaluate(() => {
+    const store = fx.local['workspace.v1'];
+    const folder = store.spaces[0].pinned[0];
+    folder.children = folder.children.filter(entry => entry.id !== 'e-spec');
+    store.rev++;
+    return chrome.storage.local.set({ 'workspace.v1': store });
+  });
+  await page.waitForFunction(() => document.querySelector('.folder .count').textContent === '1');
+  await rename.click();
+  assert.equal(await page.getByRole('textbox', { name: 'Name', exact: true }).count(), 0);
+});
+
 for (const width of [235, 145]) {
   test(`keyboard actions rename and unpin a filtered result at ${width}px`, { skip }, async t => {
     const { page, folder, search } = await sidebar(t, 50, width);

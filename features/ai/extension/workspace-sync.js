@@ -9,6 +9,19 @@ export { SYNC_LOCAL_KEY };
 export const SYNC_STATE_KEY = 'workspace.sync.state.v1';
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+// Chrome storage may reorder object keys. Projected fields are scalar values,
+// with each item's position stored explicitly in its index field.
+function sameProjection(projected, saved) {
+  const keys = Object.keys(projected);
+  return keys.length === Object.keys(saved).length && keys.every(key => {
+    if (!Object.hasOwn(saved, key)) return false;
+    const record = saved[key];
+    if (!record || typeof record !== 'object') return false;
+    const fields = Object.keys(projected[key]);
+    return fields.length === Object.keys(record).length && fields.every(field => Object.hasOwn(record, field) && record[field] === projected[key][field]);
+  });
+}
+
 function decode(value) {
   if (value === '') return emptySyncModel();
   return validateSyncModel(JSON.parse(value));
@@ -83,13 +96,14 @@ export class WorkspaceSync {
     const appearance = normalizeAppearance(await this.bridge.getAppearance());
     const current = projectWorkspace(store, appearance);
     let local = values[SYNC_LOCAL_KEY];
-    let persistedLocal = JSON.stringify(local);
+    // Treat captured recovery data as a read-only snapshot. Replace the
+    // envelope on change so captures never need to serialize the whole model.
+    let persistedLocal = local;
     const capture = async (writes = {}) => {
-      const serialized = JSON.stringify(local);
-      if (serialized !== persistedLocal) writes[SYNC_LOCAL_KEY] = local;
+      if (local !== persistedLocal) writes[SYNC_LOCAL_KEY] = local;
       if (Object.keys(writes).length) {
         await this.storage.local.set(writes);
-        persistedLocal = serialized;
+        persistedLocal = local;
       }
     };
     const defaults = projectWorkspace(defaultStore(), DEFAULT_APPEARANCE);
@@ -109,17 +123,19 @@ export class WorkspaceSync {
       local = { version: 1, providerId: remote.providerId, vaultId: remote.vaultId, clientId: this.makeClientId(), model, baseline, ...(skip.length ? { skip } : {}) };
     }
     if (local.version !== 1 || !local.baseline || typeof local.baseline !== 'object') throw new Error('Local sync recovery data is invalid. Local data is preserved.');
-    local = { ...local, model: wellFormedSyncModel(local.model) };
+    const healed = wellFormedSyncModel(local.model);
     // An untouched skipped default is left out; one that was edited or holds
     // local pins is a real local change and is published.
     const recorded = Array.isArray(local.skip) ? Object.fromEntries(Object.entries(current).filter(([key, value]) => !(local.skip.includes(key) &&
-      !(key in local.model.records) && same(value, defaults[key]) && !Object.values(current).some(other => other.parent === key)))) : current;
-    local = { ...local, model: recordWorkspaceChanges(local.model, local.baseline, recorded, local.clientId), baseline: recorded };
+      !(key in healed.records) && same(value, defaults[key]) && !Object.values(current).some(other => other.parent === key)))) : current;
+    const updated = recordWorkspaceChanges(healed, local.baseline, recorded, local.clientId, { reuseUnchanged: true });
+    if (updated !== local.model || !sameProjection(recorded, local.baseline)) local = { ...local, model: updated, baseline: recorded };
     // Capture before attempting transport. A crash, disconnect or provider
     // failure cannot erase edits that have not reached the remote preference.
     await capture();
     for (let attempt = 0; attempt < 4; attempt += 1) {
-      local.model = mergeSyncModels(local.model, decode(remote.model));
+      const merged = mergeSyncModels(local.model, decode(remote.model), { reuseUnchanged: true });
+      if (merged !== local.model) local = { ...local, model: merged };
       await capture();
       const applied = materializeWorkspace(local.model, store);
       const model = serializeSyncModel(local.model);
@@ -150,8 +166,11 @@ export class WorkspaceSync {
       }
       const changed = !same(projectWorkspace(store), projectWorkspace(applied.store));
       applied.store.rev = store.rev + (changed ? 1 : 0);
-      local.baseline = projectWorkspace(applied.store, { ...appearance, ...applyAppearance });
-      delete local.skip;
+      const baseline = projectWorkspace(applied.store, { ...appearance, ...applyAppearance });
+      if (Object.hasOwn(local, 'skip') || !sameProjection(baseline, local.baseline)) {
+        local = { ...local, baseline };
+        delete local.skip;
+      }
       const writes = {};
       if (changed) writes[STORE_KEY] = applied.store;
       // Announce only a real change: this worker also listens for the

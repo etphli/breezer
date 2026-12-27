@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { browserSuite, captureScreenshot, collectErrors, evidenceDir, serveFavicons, skip as noBrowser } from './browser-test-utils.mjs';
+import { installFixture as installNewTabFixture } from './newtab-browser-fixture.mjs';
 
 // Geometry and screenshot checks for the favourites tile grid in the sidebar
 // and the one-row site shortcuts on the new tab. Drives the shipped HTML/CSS/JS
@@ -301,41 +302,13 @@ const NEW_TAB_SITES = [
   ['Ninth', 'https://ninth.example.com/'],
 ].map(([title, url]) => ({ title, url }));
 
-function installNewTabFixture({ view, appearance }) {
-  window.fx = { requests: [] };
-  const preferences = { breezerExperiments: { newTabComposer: false } };
-  const listeners = [], localListeners = [];
-  window.chrome = {
-    runtime: {
-      connect: ({ name }) => {
-        const handlers = [];
-        return {
-          name,
-          onMessage: { addListener: (fn) => handlers.push(fn) },
-          onDisconnect: { addListener() {} },
-          postMessage(message) { window.fx.requests.push(message); setTimeout(() => handlers.forEach((fn) => fn({ type: 'view', id: message.id, ...structuredClone(view) })), 0); },
-          disconnect() {},
-        };
-      },
-      getURL: (path) => `${location.origin}/${String(path).replace(/^\//, '')}`,
-      getManifest: () => ({ permissions: ['favicon'] }),
-      lastError: undefined,
-    },
-    storage: {
-      local: {
-        onChanged: { addListener: fn => localListeners.push(fn), removeListener(fn) { const index = localListeners.indexOf(fn); if (index >= 0) localListeners.splice(index, 1); } },
-        async get(key) { return { [key]: structuredClone(preferences[key]) }; },
-        async set(values) { Object.assign(preferences, structuredClone(values)); for (const fn of localListeners) fn(Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { newValue: structuredClone(value) }]))); for (const fn of listeners) fn(Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { newValue: value }])), 'local'); },
-      },
-      onChanged: { addListener: (fn) => listeners.push(fn), removeListener() {} },
-    },
-    breezerPrivate: { getAppearance: async () => appearance },
-  };
-}
-
 async function withNewTab(browser, base, { width, height = 720, appearance = { theme: 'tide', colorMode: 'dark' }, reducedMotion = 'no-preference' }, fn) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, reducedMotion, locale: 'en-US' });
-  await context.addInitScript(installNewTabFixture, { view: { topSites: NEW_TAB_SITES, organato: { enabled: false } }, appearance });
+  await context.addInitScript(installNewTabFixture, {
+    view: { topSites: NEW_TAB_SITES, organato: { enabled: false } },
+    appearance,
+    experiments: { newTabComposer: false },
+  });
   const page = await context.newPage();
   const errors = collectErrors(page);
   try {

@@ -21,7 +21,9 @@ async function harness(t) {
   t.after(() => assert.deepEqual(errors, []));
   const open = async ({ width = 1280, height = 800, reducedMotion = 'reduce', bridge = true, layout = 'sidebar', local, platform = 'mac', record = false, path = 'first-run.html', init = null } = {}) => {
     const context = await browser.newContext({
-      viewport: { width, height }, deviceScaleFactor: 1, colorScheme: 'light', reducedMotion,
+      viewport: { width, height }, colorScheme: 'light', reducedMotion,
+      // Keep CSS geometry and animation timing, but shade fewer sky pixels on software GPUs.
+      deviceScaleFactor: evidenceEnabled || record ? 1 : 0.5,
       ...(record ? { recordVideo: { dir: videoDir, size: { width, height } } } : {}),
     });
     t.after(() => context.close());

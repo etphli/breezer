@@ -178,9 +178,10 @@ test('review and save distinct older visits locally without history access, then
   await page.getByText('No imported visits yet.').waitFor();
   const old = Date.UTC(2018, 1, 10) * 1000;
   const first = { url: urls[0], title: '<img src=x> Railway', time_usec: old };
+  const longTitle = 'Later ' + 'é'.repeat(505) + '🚆' + 'x'.repeat(16_384);
   const file = takeout([
     first, { ...first, url: 'https://EXAMPLE.test/one' },
-    { ...first, time_usec: old + 1, title: 'Later' },
+    { ...first, time_usec: old + 1, title: longTitle },
     ...Array.from({ length: 250 }, (_, i) => ({ url: 'https://example.test/p' + i, time_usec: old + i + 2 })),
     ...['javascript:alert(1)', 'file:///private', 'https://user:pass@example.test'].map(url => ({ ...first, url })),
     { ...first, time_usec: 'bad' }, { ...first, incognito: true }, null,
@@ -190,7 +191,8 @@ test('review and save distinct older visits locally without history access, then
   assert.equal(await page.locator('.entry').count(), 250);
   assert.equal(await page.locator('small').first().textContent(), 'https://example.test/p249');
   await page.click('#older');
-  assert.deepEqual(await page.locator('.entry span').allTextContents(), ['Later', first.title]);
+  await page.getByText('251–252').waitFor();
+  assert.deepEqual(await page.locator('.entry span').allTextContents(), [longTitle.slice(0, 512), first.title]);
   assert.equal(await page.locator('img, input[type=checkbox]').count(), 0);
   await page.keyboard.press('Enter');
   assert.deepEqual(await page.evaluate(() => fx.opened), []);
@@ -259,6 +261,72 @@ test('malformed and excessive imports leave the archive empty', { skip }, async 
   await page.getByText(/Limit exceeded/).waitFor();
   assert.equal(await page.isVisible('#save'), false);
   assert.equal(await page.locator('.entry').count(), 0);
+});
+
+test('large v1 archives release their heap after paging and preserve sparse search order', { skip }, async t => {
+  const page = await open(t, { denied: true });
+  await page.waitForSelector('#allow');
+  await page.evaluate(async () => {
+    // Seed the original on-disk representation, independently of the import code.
+    const open = indexedDB.open('breezer-imported-history', 1);
+    open.onupgradeneeded = () => open.result.createObjectStore('history');
+    const db = await new Promise((resolve, reject) => {
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const time = Date.now() - 60_000;
+    const items = Array.from({ length: 100_000 }, (_, i) => ({
+      url: 'https://example.test/' + (i % 200 === 0 ? 'match/' : 'article/') + i,
+      title: i === 99_999 ? 'Match in title only' : 'Sample article ' + i,
+      usec: time * 1000 - i, time: time - Math.ceil(i / 1000),
+    }));
+    const tx = db.transaction('history', 'readwrite');
+    tx.objectStore('history').put({ revision: 'v1 fixture', items }, 'archive');
+    db.close();
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+    });
+  });
+  const cdp = await page.context().newCDPSession(page);
+  async function heapSize() {
+    await cdp.send('HeapProfiler.collectGarbage');
+    return (await cdp.send('Runtime.getHeapUsage')).usedSize;
+  }
+  const baseline = await heapSize();
+  await page.click('#imported');
+  await page.getByText('1–250', { exact: true }).waitFor();
+  await page.click('#older');
+  await page.getByText('251–500').waitFor();
+  const retained = (await heapSize()) - baseline;
+  assert.ok(retained < 4 * 1024 * 1024, `History retained ${retained} heap bytes after paging`);
+
+  await page.fill('#query', '  MaTcH  ');
+  const urls = Array.from({ length: 500 }, (_, i) => 'https://example.test/match/' + i * 200);
+  urls.push('https://example.test/article/99999');
+  await page.getByText('1–250', { exact: true }).waitFor();
+  assert.deepEqual(await page.locator('small').allTextContents(), urls.slice(0, 250));
+  await page.locator('input[type=checkbox]').first().click();
+  await page.click('#older');
+  await page.getByText('251–500').waitFor();
+  assert.equal(await page.locator('#selection').isVisible(), false);
+  assert.deepEqual(await page.locator('small').allTextContents(), urls.slice(250, 500));
+  await page.keyboard.press('PageDown');
+  await page.getByText('501–501').waitFor();
+  assert.deepEqual(await page.locator('small').allTextContents(), urls.slice(500));
+  assert.ok(await page.locator('#older').isDisabled());
+  assert.equal(await page.locator('.entry:focus').getAttribute('title'), urls[500]);
+
+  // Detect a change even when the other writer's broadcast has not arrived.
+  await page.evaluate(async url => {
+    const { archive } = await import('./history-view-import.js');
+    const { items, revision } = await archive();
+    await archive(revision, { remove: [items.find(item => item.url === url)] });
+  }, urls[0]);
+  await page.keyboard.press('PageUp');
+  await page.getByText(/Imported history changed in another tab/).waitFor();
+  await page.getByText('1–250', { exact: true }).waitFor();
+  assert.deepEqual(await page.locator('small').allTextContents(), urls.slice(1, 251));
 });
 
 test('selection removes exact imported visits without touching native history or other visits to the URL', { skip }, async t => {

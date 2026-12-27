@@ -3,8 +3,7 @@ import { installAddressSuggestions } from './address-suggestions.js';
 import { localStorageChanges } from './storage-events.js';
 import { installShortcutAdder } from './shortcut-add.js';
 import { ShortcutPreferences, installShortcutActions, HIDDEN_SITES_KEY, CUSTOM_SITES_KEY } from './top-sites.js';
-import { startPanelTheme } from './panel-theme.js';
-import { startThemeArtwork } from './browser-theme.js';
+import { startNewTabTheme } from './browser-theme.js';
 import { COMPONENT_KEY, assistantState } from './assistant-component.js';
 import { HAS_NATIVE_HELPER } from './platform.js';
 import { PERSONALITIES, glassMode, handoffKey, listChats, openChatKey, readExperiments, recentChats, watchExperiments, wireClearChats, CHAT_INDEX_KEY, CONVERSATION_PREFIX, FULL_CHAT_PATH, FULL_CHAT_PREFIX, MAX_RECENT_CHATS, MAX_SAVED_CHATS } from './experiments.js';
@@ -122,6 +121,8 @@ export function normalizeView(raw) {
   const todos = collect([{ value: source.todos }]);
   const todoIds = new Set(todos.map((item) => item.id).filter(Boolean));
   const work = (value) => (Array.isArray(value) ? value.filter((item) => item?.kind !== 'todo') : []);
+  const upcoming = collect([{ value: work(source.exams), exam: true }, { value: work(source.assignments) }], todoIds);
+  // The open tab only needs the visible rows for repaints and the full totals.
   return { topSites, organato: {
     enabled: true,
     connected: source.connected === true,
@@ -130,8 +131,9 @@ export function normalizeView(raw) {
     updatedAt: Number.isFinite(source.updatedAt) ? source.updatedAt : null,
     cached: source.cached === true,
     syncedAt: typeof source.syncedAt === 'string' && Number.isFinite(Date.parse(source.syncedAt)) ? source.syncedAt : null,
-    todos,
-    upcoming: collect([{ value: work(source.exams), exam: true }, { value: work(source.assignments) }], todoIds),
+    todos: todos.slice(0, MAX_ITEMS.todos),
+    upcoming: upcoming.slice(0, MAX_ITEMS.upcoming),
+    counts: { todos: todos.length, upcoming: upcoming.length },
   } };
 }
 
@@ -397,13 +399,13 @@ export function renderOrganato(root, organato, now = new Date(), problem = null)
   if (notice) status.textContent = notice;
   status.hidden = !notice;
   for (const list of LISTS) {
-    const items = organato[list], limit = MAX_ITEMS[list];
-    const rows = items.slice(0, limit).map((item) => itemRow(item, now, list));
-    if (!items.length) rows.push(el('li', 'item-empty', {}, EMPTY[list]));
-    else if (items.length > limit) rows.push(el('li', 'item-more', {}, `${items.length - limit} more in Organato`));
+    const items = organato[list], count = organato.counts[list];
+    const rows = items.map((item) => itemRow(item, now, list));
+    if (!count) rows.push(el('li', 'item-empty', {}, EMPTY[list]));
+    else if (count > items.length) rows.push(el('li', 'item-more', {}, `${count - items.length} more in Organato`));
     lanes.querySelector(`[data-list="${list}"]`).replaceChildren(...rows);
-    lanes.querySelector(`[data-count="${list}"]`).textContent = items.length ? String(items.length) : '';
-    lanes.querySelector(`button[data-lane="${list}"] .lane-count`).textContent = String(items.length);
+    lanes.querySelector(`[data-count="${list}"]`).textContent = count ? String(count) : '';
+    lanes.querySelector(`button[data-lane="${list}"] .lane-count`).textContent = String(count);
   }
 }
 
@@ -595,7 +597,10 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
 
   const renderShortcuts = (retryIcons = false, paintGrid = true) => {
     const composerOn = experiments?.newTabComposer, show = Boolean(composerOn && experiments.newTabShortcuts);
-    if (paintGrid && haveSites && !composerOn) renderSites(api, root, sites, favicons, retryIcons);
+    if (paintGrid && !composerOn) {
+      if (haveSites) renderSites(api, root, sites, favicons, retryIcons);
+      else if (!root.getElementById('sites').firstChild) renderPlaceholders(root);
+    }
     root.getElementById('shortcut-feedback').hidden = Boolean(composerOn && !experiments.newTabShortcuts);
     sitesList.hidden = !show;
     if (!show) { sitesList.replaceChildren(); return; }
@@ -622,9 +627,18 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
     if (targetWindow !== windowId) await api.windows.update(targetWindow, { focused: true });
   };
 
+  // Background New Tabs can receive the same chat updates. Defer the
+  // window and history reads until this page is visible again.
+  let chatsDirty = false;
   const renderChats = async () => {
     const request = ++chatsRequest;
-    if (!(askable() && experiments.newTabRecentChats)) { chatsSection.hidden = true; chatsList.replaceChildren(); return; }
+    const enabled = askable() && experiments.newTabRecentChats;
+    chatsDirty = enabled && root.hidden;
+    if (!enabled || chatsDirty) {
+      chatsSection.hidden = true;
+      if (chatsList.firstChild) chatsList.replaceChildren();
+      return;
+    }
     let chats = [];
     // One more than the short list shows whether there is anything to expand.
     try { chats = await recentChats(api, windowId, allChats ? MAX_SAVED_CHATS * 2 : MAX_RECENT_CHATS + 1); } catch { chats = []; }
@@ -882,7 +896,10 @@ export function startNewTabExperiments({ api = globalThis.chrome, root = documen
     prewarmAsk();
     void renderChats();
   });
-  listen(root, 'visibilitychange', prewarmAsk);
+  listen(root, 'visibilitychange', () => {
+    prewarmAsk();
+    if (!root.hidden && chatsDirty) void renderChats();
+  });
   cleanups.push(releaseAsk);
   listen(root, 'visibilitychange', focusSearch);
   start();
@@ -947,6 +964,7 @@ export function startNewTab({ api = globalThis.chrome, root = document, now = ()
     const [sites] = await Promise.all([shortcuts.filter(allSites, MAX_SITES), favicons.ready]);
     if (disposed || revision !== siteRevision || !allSites) return;
     visibleSites = normalizeView({ topSites: sites }).topSites;
+    return revision;
   };
   const updateSites = async () => {
     await filterSites(true);
@@ -1036,10 +1054,17 @@ export function startNewTab({ api = globalThis.chrome, root = document, now = ()
     if (pending) { again = true; return; }
     pending = refreshButton.disabled = refreshButton.hidden = true;
     refreshButton.setAttribute('aria-busy', 'true');
+    // Early sites, the cached dashboard and the final reply can carry the
+    // same recommendations. Reuse only a completed filter for this request,
+    // and only while shortcut preferences have not changed.
+    let filteredRevision;
     const acceptSites = async sites => {
       if (disposed) return;
-      allSites = Array.isArray(sites) ? sites : [];
-      await filterSites();
+      const next = Array.isArray(sites) ? sites : [];
+      if (filteredRevision === siteRevision && next.length === allSites.length &&
+          next.every((site, i) => site?.url === allSites[i]?.url && site?.title === allSites[i]?.title)) return;
+      allSites = next;
+      filteredRevision = await filterSites();
     };
     const recoverSites = async () => {
       if (allSites?.length) return;
@@ -1104,14 +1129,13 @@ export function startNewTab({ api = globalThis.chrome, root = document, now = ()
   };
 
   renderToday(root, now());
-  renderPlaceholders(root);
+  if (root.documentElement.dataset.composer !== 'on') renderPlaceholders(root);
   refreshButton.addEventListener('click', () => void load(true));
   scheduleMidnight();
   return load(false);
 }
 
 if (typeof document !== 'undefined' && document.getElementById('organato')) {
-  void startPanelTheme();
-  void startThemeArtwork();
+  startNewTabTheme();
   void startNewTab();
 }

@@ -33,6 +33,14 @@ class Node {
   dispatch(name, event = {}) { for (const fn of this.listeners?.[name] || []) fn({target:this,currentTarget:this,preventDefault(){},stopPropagation(){},...event}); }
   focus() { this.focusCalls = (this.focusCalls || 0) + 1; }
   select() { this.selectCalls = (this.selectCalls || 0) + 1; this.selectionStart = 0; this.selectionEnd = this.value?.length || 0; }
+  cloneNode(deep) {
+    const node = new Node(this.tag);
+    node.attrs = { ...this.attrs };
+    node.dataset = { ...this.dataset };
+    node.classes = new Set(this.classes);
+    if (deep) node.append(...this.children.map(child => child.cloneNode(true)));
+    return node;
+  }
   set className(value) { this.classes = new Set(value.split(' ').filter(Boolean)); }
   get textContent() { return this.text + this.children.map(n => n.textContent).join(''); }
   set textContent(value) { this.text = String(value); this.replaceChildren(); }
@@ -156,7 +164,7 @@ export async function harness(source, sharedStorage, options = {} = {}) {
   context.createPeekOptions = createPeekOptions;
   const loaded = source.replace(/^import \{[\s\S]*?from '\.\/workspace-store.js';\n/, '').replace(/^export /gm, '').replace('void boot();', '')
     .replace('function draw() {', 'function draw() { globalThis.countDraw();')
-    .replace('function reconcile(container, items) {', 'function reconcile(container, items) { globalThis.countOp("reconciles");')
+    .replace(/(function reconcile\([^\n]*\) \{)/, '$1 globalThis.countOp("reconciles");')
     .replace('const existing = new Map();', 'globalThis.countOp("reconcileMaps"); const existing = new Map();')
     .replace('function updateRow(row, { title, tab, url, active, asleep, actionLabel, actionIcon, selected }) {', 'function updateRow(row, { title, tab, url, active, asleep, actionLabel, actionIcon, selected }) { globalThis.countOp("rowUpdates");')
     .replace("  const sidebar = $('sidebar');", "  globalThis.beforePaint(); const sidebar = $('sidebar');")

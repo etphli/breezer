@@ -26,7 +26,7 @@ test('patchMembers never requests, reads, normalizes or stringifies the saved st
   };
   try { await env.instance().patchMembers({ 1: { s: 'work', u: 'https://example.invalid/' } }); }
   finally { JSON.stringify = stringify; }
-  assert.equal(serializations, 2);
+  assert.equal(serializations, 0, 'adding a tab should not serialize the full membership table');
   assert.deepEqual(env.local.get(STORE_KEY), saved, 'all saved pins and revision preserved');
   assert.deepEqual(localWrites(env).map(e => e.keys), [[MEMBERS_KEY]]);
 });
@@ -115,4 +115,21 @@ test('a failed membership write rejects and releases the lock for the next write
   await assert.rejects(a.patchMembers({ 1: { s: 'work' } }), /synthetic write failure/);
   await b.patchMembers({ 2: { s: 'home' } });
   assert.deepEqual(Object.keys(env.local.get(MEMBERS_KEY).tabs), ['2']);
+});
+
+test('changing one of a thousand memberships compares only the affected record', async () => {
+  const tabs = Object.fromEntries(Array.from({ length: 1000 }, (_, i) => [i + 1, { s: 'work', u: '', k: 'current' }]));
+  const env = fakeEnvironment(module, { members: membersFor(tabs) });
+  const stringify = JSON.stringify;
+  JSON.stringify = function (value, ...args) {
+    assert.equal(value?.tabs, undefined, 'should not serialize all memberships');
+    return stringify(value, ...args);
+  };
+  try {
+    await env.instance().patchMembers({ 42: { s: 'other', u: '' } });
+    await env.instance().patchMembers({ 42: { s: 'other', u: '' } });
+  } finally { JSON.stringify = stringify; }
+  assert.equal(localWrites(env).length, 1);
+  assert.equal(env.local.get(MEMBERS_KEY).tabs[42].s, 'other');
+  assert.equal(Object.keys(env.local.get(MEMBERS_KEY).tabs).length, 1000);
 });

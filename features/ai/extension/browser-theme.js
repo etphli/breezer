@@ -18,7 +18,7 @@
 // The image is never model output: the panel resolves the model's attachment
 // index to the person's own attachment. It is still re-validated as a raster
 // data: URL (never a URL or SVG) on every read and shown in a plain <img>.
-import { ARTWORK_KEY, THEME_LOOKS, THEME_REFRESH_MESSAGE, activeLook } from './panel-theme.js';
+import { ARTWORK_KEY, THEME_LOOKS, THEME_REFRESH_MESSAGE, activeLook, startPanelTheme } from './panel-theme.js';
 import { localStorageChanges } from './storage-events.js';
 import { APPEARANCE_REV_KEY, normalizeAppearance, validateAppearancePatch } from './workspace-store.js';
 
@@ -738,10 +738,19 @@ function afterArtworkPaint(view) {
   return new Promise((resolve) => view.requestAnimationFrame(() => view.requestAnimationFrame(resolve)));
 }
 
+// Read the potentially large image just once on open. Later changes and
+// visibility events always make a fresh read with their own revision guard.
+export function startNewTabTheme({ api = globalThis.chrome, doc = globalThis.document } = {}) {
+  const keys = doc.hidden ? [ARTWORK_KEY] : [ARTWORK_KEY, FIRST_FRAME_KEY];
+  const initial = readKeys(api?.storage?.local, keys).catch(() => ({}));
+  void startPanelTheme({ api, root: doc.documentElement, initialRecord: initial.then(values => values[ARTWORK_KEY]) });
+  void startThemeArtwork({ api, doc, initial });
+}
+
 // Paints the applied image and artwork behind the page and follows later
 // applies and restores. root gets data-artwork="on" while either is showing,
 // and data-theme-image="on" while the image is.
-export function startThemeArtwork({ api = globalThis.chrome, doc = globalThis.document } = {}) {
+export function startThemeArtwork({ api = globalThis.chrome, doc = globalThis.document, initial } = {}) {
   const root = doc.documentElement;
   const view = doc.defaultView;
   let artwork = null;
@@ -836,7 +845,7 @@ export function startThemeArtwork({ api = globalThis.chrome, doc = globalThis.do
     }
     mark();
   };
-  const refresh = async () => {
+  const refresh = async valuesPromise => {
     const id = ++request;
     if (doc.hidden) {
       clearArtwork();
@@ -845,7 +854,7 @@ export function startThemeArtwork({ api = globalThis.chrome, doc = globalThis.do
     }
     let values;
     try {
-      values = await readKeys(storageArea(api), [ARTWORK_KEY, FIRST_FRAME_KEY]);
+      values = await (valuesPromise ?? readKeys(storageArea(api), [ARTWORK_KEY, FIRST_FRAME_KEY]));
     } catch { return; }
     if (id === request) show(readArtworkRecord(values[ARTWORK_KEY]), values[FIRST_FRAME_KEY]);
   };
@@ -853,5 +862,5 @@ export function startThemeArtwork({ api = globalThis.chrome, doc = globalThis.do
     if (changes?.[ARTWORK_KEY]) void refresh();
   });
   doc.addEventListener('visibilitychange', () => void refresh());
-  return refresh();
+  return refresh(initial);
 }

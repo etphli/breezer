@@ -134,7 +134,10 @@ test('Windows settings, setup and new tab expose the supported features', { skip
   newPage.on('pageerror', error => errors.push(error.message));
   await newPage.goto(`${base}/newtab.html`);
   await newPage.waitForSelector('html[data-loaded="true"]');
-  assert.ok(await newPage.locator('.site-name').count() > 0);
+  const firstSite = CONNECTED.topSites[0];
+  const shortcut = newPage.getByRole('link', { name: firstSite.title, exact: true });
+  assert.equal(await shortcut.isVisible(), true);
+  assert.equal(await shortcut.getAttribute('href'), firstSite.url);
   assert.equal(await newPage.locator('#organato').isVisible(), true);
   assert.equal(await newPage.locator('#organato').getAttribute('data-state'), 'ready');
   assert.deepEqual(errors, []);

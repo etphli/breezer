@@ -116,6 +116,27 @@ class BuildProfileTests(unittest.TestCase):
         self.assertFalse((self.tree / "out/ReleasePerformance").exists())
         self.assertEqual((self.default / "args.gn").read_text(), "existing developer args\n")
 
+    def test_thinlto_keeps_pgo_and_uses_an_independent_output(self):
+        profile = "thinlto-performance"
+        settings = {"use_lld": "true", "use_thin_lto": "true",
+                    "thin_lto_enable_optimizations": "true", "concurrent_links": "-1"}
+        self.assertEqual(assignments(gn_overrides(profile)),
+                         {**assignments(gn_overrides("pgo-performance")), **settings})
+        result = self.run_config({"BREEZER_BUILD_PROFILE": profile})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        actual = assignments((self.tree / "out/ThinLTOPerformance/args.gn").read_text())
+        self.assertEqual(actual["chrome_pgo_phase"], "2")
+        self.assertEqual(actual["is_official_build"], "false")
+        self.assertEqual({key: actual[key] for key in settings}, settings)
+        for name in ("Default", "ReleasePerformance", "PGOPerformance", "PCMacPerformance"):
+            directory = self.tree / "out" / name
+            directory.mkdir(exist_ok=True)
+            alias = self.tree / "out" / ("alias-" + name)
+            alias.symlink_to(directory, target_is_directory=True)
+            for path in (directory, alias, alias / "child"):
+                with self.subTest(path=path), self.assertRaises(ValueError):
+                    output_directory(self.tree, profile, path)
+
     def test_independent_copy_of_default_can_be_reconfigured_without_removing_objects(self):
         performance = self.tree / "out/ReleasePerformance"
         shutil.copytree(self.default, performance)

@@ -81,6 +81,8 @@ The local build uses an ad hoc signature. It is not a notarized public release. 
 - `upstream` is the default. It retains the inherited official build and PGO phase 2 settings and uses `out/Default`.
 - `development` retains the existing `BREEZER_DEVELOPMENT_BUILD=1` behavior. It sets `is_official_build=false`, `chrome_pgo_phase=0`, `symbol_level=0`, and `enable_precompiled_headers=false`, and uses `out/Default`. The legacy environment variable remains supported. Do not combine it with a different explicit profile.
 - `release-performance` uses the same four development overrides and adds `is_debug=false`, `dcheck_always_on=false`, and `enable_expensive_dchecks=false`. Its default output is `out/ReleasePerformance`. It is a release-performance experiment without PGO or ThinLTO, not an official distribution build.
+- `pgo-performance` adds profile-guided optimization and uses `out/PGOPerformance`.
+- `thinlto-performance` adds LLVM link-time optimization to the PGO profile and uses `out/ThinLTOPerformance`. Both are opt-in experiments.
 
 Chromium's pinned `build/config/dcheck_always_on.gni` defaults DCHECKs on for non-official Chromium builds, even with `is_debug=false`. Expensive DCHECKs follow that setting. `v8/BUILD.gn` derives debug code, write-barrier verification, heap-accounting checks, and test-only hooks from it; `v8/gni/v8.gni` also enables cppgc API checks. The previously compiled development output therefore had `-DDCHECK_ALWAYS_ON=1`, `V8_ENABLE_DEBUG_CODE`, and `CPPGC_ENABLE_API_CHECKS`, despite already using `-O2`.
 
@@ -140,6 +142,34 @@ The optional compiled filter-list experiment has a separate generation and
 source-contract check. See [its guide](../features/performance/README.md). It is
 disabled in ordinary builds and must use an isolated build directory until its
 native performance and feature-preservation gates pass.
+
+## ThinLTO experiment
+
+Compare `thinlto-performance` with `pgo-performance` on the same source revision.
+The new profile keeps the same PGO data, release checks and browser features.
+It enables LLD, ThinLTO code generation and the linker's optimization passes.
+Chromium 156 rejects an explicit link slot count with ThinLTO, so the profile
+restores its automatic pool with `concurrent_links = -1`. Apply the overrides
+last if combining them with cross-build settings.
+
+Inspect the configuration without starting a build or touching a cache.
+
+```sh
+python3 script/breezer_build_profile.py --profile thinlto-performance
+python3 -B script/check_breezer_build_profile.py
+```
+
+Use an isolated prepared source copy with a separate output. The profile
+rejects the default, release, PGO and PCMacPerformance directories and their
+aliases. The link step can use every CPU even when Ninja has few jobs. Check
+the host's memory and paging limits before reserving a builder.
+
+On 26 December an isolated GN generation against the PC's 1.4.2 source at
+`4e2c31a3a` produced 45,061 targets. The generated Blink and V8 commands
+retained `-fprofile-use` and gained `-flto=thin`. The browser framework link
+gained `--lto-O2`. The release configuration and both top-level Ninja files
+retained their SHA-256 hashes. No Chromium compilation or linking ran in this
+check. Runtime performance remains unmeasured.
 
 ## Install and launch
 

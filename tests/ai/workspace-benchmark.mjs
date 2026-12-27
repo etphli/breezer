@@ -9,6 +9,8 @@ const runs = Number(process.env.RUNS ?? 12);
 if (!Number.isSafeInteger(runs) || runs < 1) throw Error('RUNS must be a positive integer');
 // Collect heap samples separately so GC does not influence the latency measurements.
 const profile = process.argv.includes('--profile');
+const measureUpdates = process.argv.includes('--updates');
+const updateWork = [[], []], switchWork = [[], []];
 const browser = await chromium.launch();
 const heap = [[], []], work = [[], []];
 const samples = [[], []],
@@ -95,6 +97,48 @@ obs.observe(document,{attributes:true,attributeFilter:['hidden'],subtree:true});
           heap[id].push(usedSize);
         }
       }
+      if (measureUpdates) {
+        // Include deferred reconciliation. Comparing just the synchronous
+        // listener rewards moving work into the next animation frame.
+        for (const change of ['activate', 'title']) {
+          const average = await page.evaluate(async ({ pins, change }) => {
+            const rows = document.querySelectorAll((pins ? '#pinned' : '#today') + ' > .row');
+            const count = 10;
+            const frame = window.requestAnimationFrame;
+            let work = 0;
+            // Charge both the event dispatch and the callbacks it queues.
+            // Exclude waiting for vsync and the benchmark's own assertions.
+            window.requestAnimationFrame = callback => frame.call(window, time => {
+              const start = performance.now();
+              callback(time);
+              work += performance.now() - start;
+            });
+            for (let j = 0; j < count; j++) {
+              const index = j % 2 ? 0 : 1;
+              const tab = fx.tabs[index];
+              const title = 'Revision ' + j;
+              const start = performance.now();
+              if (change === 'activate') {
+                fx.tabs[0].active = index === 0;
+                fx.tabs[1].active = index === 1;
+                for (const fn of fx.listeners['tabs.onActivated']) fn({ tabId: tab.id, windowId: 7 });
+              } else {
+                tab.title = title;
+                for (const fn of fx.listeners['tabs.onUpdated']) fn(tab.id, { title }, structuredClone(tab));
+              }
+              work += performance.now() - start;
+              await new Promise(done => frame.call(window, done));
+              if (change === 'activate'
+                ? !rows[index].classList.contains('active') || rows[1 - index].classList.contains('active')
+                : rows[index].querySelector('.title').textContent !== title) throw Error('Stale ' + change);
+            }
+            window.requestAnimationFrame = frame;
+            return work / count;
+          }, { pins, change });
+          if (errors.length) throw errors[0];
+          if (i >= 0) (change === 'activate' ? switchWork : updateWork)[id].push(average);
+        }
+      }
       const result = await page.evaluate(
         ({ pins, size }) => {
           if (document.querySelectorAll((pins ? '#pinned' : '#today') + ' > .row').length !== size)
@@ -125,6 +169,7 @@ obs.observe(document,{attributes:true,attributeFilter:['hidden'],subtree:true});
         size,
         sidebarMs: stats(samples[id]),
         activationMs: stats(switches[id]),
+        ...(measureUpdates && { switchScriptMs: stats(switchWork[id]), titleScriptMs: stats(updateWork[id]) }),
         ...(profile && { retainedJsBytes: stats(heap[id]), scriptLayoutStyleMs: stats(work[id]) }),
         resourceBytes: [...bytes[id].values()].reduce((a, b) => a + b, 0),
       }),

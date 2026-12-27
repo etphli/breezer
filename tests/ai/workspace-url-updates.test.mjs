@@ -43,11 +43,16 @@ test('URL updates with unreported structural changes still replace the complete 
   assert.notStrictEqual(both[1].state.tabs.get(3), previous); assert.equal(both[1].state.tabs.get(3).index, 90);
 });
 
-test('a saved or favorite URL still uses complete reconciliation', async () => {
-  for (const id of [1, 8]) {
+test('visible pin URLs retain saved bindings with row work while favorites still reconcile', async () => {
+  for (const [id, entry, draws] of [[1, 'e-linear', 0], [2, 'e-figma', 0], [8, 'v-cal', 1]]) {
     const both = await pair();
-    for (const h of both) { h.update(id, { url: 'https://example.invalid/saved' }); h.flushFrames(); }
-    equal(both); assert.equal(both[1].counters.models, 1);
+    const url = 'https://example.invalid/saved';
+    for (const h of both) { h.update(id, { url }); h.flushFrames(); await h.timers(150); }
+    equal(both);
+    assert.deepEqual(both.map(h => h.counters.models), [1, draws]);
+    const record = both[1].counters.writes.find(write => write[0] === 'members')[1][id];
+    assert.equal(record.e, entry);
+    assert.equal(record.u, url);
   }
 });
 
