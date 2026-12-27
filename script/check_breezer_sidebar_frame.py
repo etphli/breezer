@@ -409,6 +409,14 @@ def check_order(tree, ai_first):
             caption.index('IsHitInView(workspace, point)') <
             caption.index('IsHitInView(bottom_button_container_, point)'),
             'Sidebar document body must be client input before native fallback tests')
+    hover = region.split('void VerticalTabStripRegionView::UpdateExpandOnHoverState(', 1)[1].split('\n}', 1)[0]
+    require('hovered == false && is_expanded_on_hover_ && IsBreezerAutoHideSidebar()' in hover and
+            'browser_view()->UsesBreezerSidebarAddress()' in hover and
+            'workspace->GetFocusableView()->HasFocus()' in hover and
+            '!workspace->IsEditingText()' in hover and
+            hover.index('keep_expanded_lock_count_ > 0') < hover.index('contents->Focus();') <
+            hover.index('Contains(GetFocusManager()->GetFocusedView())'),
+            'Auto-hide must release button focus on exit but preserve typing and the address shortcut')
     collapse_changed = region.split('void VerticalTabStripRegionView::OnCollapseStateChanged(', 1)[1]
     collapse_changed = collapse_changed.split('\n}', 1)[0]
     require('PostTask(' in collapse_changed and
