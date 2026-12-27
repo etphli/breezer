@@ -642,19 +642,14 @@ html[data-phase="setup"] body { overflow: hidden; background: var(--look-air, #1
 .mark .ico { color: var(--text-muted); }
 .bz-toolbar { grid-row: 1; }
 
-/* Address bar in the sidebar: the field sits under the window controls and the
-   toolbar tucks away above the page until you hover the top edge. */
-.side-address { display: flex; padding: 2px 2px 8px; }
+/* Address bar in the sidebar: the toolbar is gone, and its buttons sit beside
+   the window controls with the address below them. */
+.side-top .nav-btns { min-width: 0; margin-left: auto; }
+.side-address { display: flex; align-items: center; gap: 2px; padding: 0 0 6px 2px; }
+.side-address .address-slot { flex: 1; }
 .side-address .address-field { justify-content: flex-start; height: 32px; background: var(--tint-strong); }
-
-/* The hover strip spans the window's own top edge, gutter included. */
 .bz[data-address="sidebar"] .bz-main { position: relative; }
-.bz[data-address="sidebar"] .bz-toolbar {
-  /* Out of the grid row, so it anchors to the top of the page card itself. */
-  grid-row: auto; position: absolute; inset: 0 0 auto; z-index: 5;
-  background: var(--bz-card); box-shadow: 0 8px 20px -14px var(--shade);
-  transform: translateY(-101%); transition: transform 240ms var(--ease-out);
-}
+.bz[data-address="sidebar"] .bz-toolbar { display: none; }
 .bz[data-address="sidebar"][data-side="right"] .bz-main { padding-top: 34px; }
 .bz[data-address="sidebar"] .bz-float-layer { inset: 0; }
 .bz-marks { grid-row: 2; }

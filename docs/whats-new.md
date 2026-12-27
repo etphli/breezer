@@ -42,7 +42,7 @@ A patch may add a second `.patch-pair` and end with a `.patch-limit` block that 
 
 The 1.4.0 page introduces the toolbar wind button, Split View, six landscapes, chat, downloads, the new homes for settings and the optional clock. Patches share the 1.4.0 seen key. The [1.3 edition](https://github.com/etphli/breezer/blob/v1.3.7/features/ai/extension/whats-new.html) stays available with its release.
 
-The [1.4.1 patch section](../features/ai/extension/whats-new.html#patch-141) covers folder search, returning to an offscreen tab, saved splits, screenshot previews and the new launch and setup. The [desktop implementation record](ardia-implementation.md) tracks candidate testing and outstanding work.
+The [1.4.1 patch section](../features/ai/extension/whats-new.html#patch-141) covers folder search, returning to an offscreen tab, saved splits, screenshot previews and the new launch and setup. The [1.4.2 patch section](../features/ai/extension/whats-new.html#patch-142) covers the sidebar address and tab containers. The [desktop implementation record](ardia-implementation.md) tracks candidate testing and outstanding work.
 
 ## Page contract
 

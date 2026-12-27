@@ -31,8 +31,9 @@ test('every feature but the clock defaults on and explicit preferences are prese
     assert.equal(normalizeExperiments({})[key], true);
     assert.equal(normalizeExperiments({ [key]: false })[key], false);
   }
-  assert.deepEqual(Object.keys(DEFAULT_EXPERIMENTS).sort(), ['glass', 'glassOpacity', 'newTabClock', 'newTabComposer', 'newTabRecentChats', 'newTabShortcuts', 'personality', 'sidebarSearch', 'spaceDock', 'version']);
+  assert.deepEqual(Object.keys(DEFAULT_EXPERIMENTS).sort(), ['glass', 'glassOpacity', 'newTabClock', 'newTabComposer', 'newTabRecentChats', 'newTabShortcuts', 'personality', 'sidebarSearch', 'spaceDock', 'tabContainers', 'version']);
   assert.equal(DEFAULT_EXPERIMENTS.newTabClock, false);
+  assert.equal(DEFAULT_EXPERIMENTS.tabContainers, false);
   assert.equal(DEFAULT_EXPERIMENTS.glassOpacity, 67);
   assert.equal(normalizeExperiments({ newTabClock: true }).newTabClock, true);
 });

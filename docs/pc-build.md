@@ -139,6 +139,21 @@ work has exited, Ubuntu can be stopped with `wsl --terminate BreezerBuild`.
 Do not terminate it while any owned work is active, and do not start it just to
 read the Windows log, state file or progress square.
 
+## Windows compiler notes
+
+These came from the 1.4.2 Windows build. The PC has six fast cores (threads 0–11),
+four slow ones and 16 GB of RAM.
+
+- Windows keeps a build started without a window on the four slow cores. Set the
+  worker's `ProcessorAffinity` to `0x0FFF` before it starts Ninja. Child processes
+  inherit it. The step rate rose about five times.
+- Use 8 jobs. Twelve ran out of memory in Blink. With `-k 0` a memory failure
+  does not stop the rest, and a second pass with 5 jobs finishes what failed.
+- Changing the release version regenerates Mojo message IDs, which recompiles much
+  of the browser. Move the tree to the release version before a long compile.
+- Remove an older `*.0.manifest` from the output before packaging. The package
+  takes every one it finds.
+
 ## Open the optional progress square later
 
 Use **PowerShell on the PC's visible desktop**, not an SSH session. SSH normally

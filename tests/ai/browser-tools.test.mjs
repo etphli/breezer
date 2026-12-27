@@ -631,6 +631,18 @@ test('worker forwards reasoning and only Codex speed to the native host', async 
   assert.equal(Object.hasOwn(claude, 'speed'), false);
 });
 
+test('the sidebar’s Breezer AI button opens the assistant, and only from the sidebar', async () => {
+  const fake = fakeChrome();
+  installBackground(fake.api);
+  const click = url => fake.api.runtime.onMessage.emit({ type: 'toggle-assistant', tab: fake.tab }, { id: 'fixture', url }, () => {});
+  click('chrome-extension://fixture/newtab.html');
+  await tick();
+  assert.ok(!fake.calls.some(([name]) => name === 'open'));
+  click('chrome-extension://fixture/workspace.html#/sidebar?w=3');
+  await tick();
+  assert.ok(fake.calls.some(([name]) => name === 'open'));
+});
+
 test('worker rejects tools without control and cancels on disconnect and tab switches', async () => {
   const fake = fakeChrome();
   installBackground(fake.api);

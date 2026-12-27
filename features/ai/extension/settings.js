@@ -1,6 +1,7 @@
 import { createPortChannel, el, mountStoredToggle, mountUpdates, setRadioValue, wireRadioGroup } from './settings-controls.js';
 export { mountUpdates };
 import { localStorageChanges } from './storage-events.js';
+import { readExperiments, watchExperiments } from './experiment-preferences.js';
 // Full-page settings route: workspace.html#/settings/<category>. Layout and theme go through
 // chrome.breezerPrivate (native prefs); spaces and tab behavior live in the workspace store.
 import {
@@ -401,7 +402,7 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
   nav = mountSettingsNav({ api });
   mountBrowserControls({ api, callBridge, container: $('browser-controls'), privacy: $('browser-privacy-controls'), onChange: nav.refreshAvailability });
   void featuresReady.then(() => nav.refreshAvailability());
-  let [{ appearance, available, error }, store] = await Promise.all([appearanceReady, workspace.readStore()]);
+  let [{ appearance, available, error }, store, experiments] = await Promise.all([appearanceReady, workspace.readStore(), readExperiments(api)]);
 
   // ------------------------------------------------------------ appearance
 
@@ -436,6 +437,8 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
   const ranges = [...document.querySelectorAll('input[type="range"][data-field]')];
   const appearanceControls = [...groups.flatMap((group) => [...group.querySelectorAll('[role="radio"]')]), ...swatches.children, $('custom-theme-color'), $('custom-theme-apply'), ...ranges, ...switches];
   const rowOf = (selector) => document.querySelector(selector).closest('.setting-row');
+  // The sidebar address takes the top bar's place, but only beside sidebar tabs.
+  const topBarReplaced = () => experiments.sidebarSearch && appearance.layout !== 'top';
   // Rows whose setting is kept but has no visible effect with the current layout or frame.
   const mutedRows = [
     [rowOf('[data-field="sidebarMode"]'), () => appearance.layout === 'top'],
@@ -443,7 +446,7 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
     [rowOf('[data-field="sidebarFontSize"]'), () => appearance.layout === 'top'],
     [rowOf('[data-pref="folderColors"]'), () => appearance.layout === 'top'],
     [rowOf('[data-field="alwaysShowSidebar"]'), () => !appearance.frameless],
-    [rowOf('[data-field="alwaysShowTopBar"]'), () => !appearance.frameless],
+    [rowOf('[data-field="alwaysShowTopBar"]'), () => !appearance.frameless || topBarReplaced()],
   ];
 
   // Writes go to the browser one at a time. The newest request per field waits
@@ -461,14 +464,14 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
     preview.dataset.tabs = appearance.layout;
     preview.dataset.sidebar = !appearance.alwaysShowSidebar && appearance.frameless
       ? 'autoHide' : appearance.sidebarMode;
-    preview.dataset.topBar = !appearance.frameless || appearance.alwaysShowTopBar ? 'visible' : 'autoHide';
+    preview.dataset.topBar = topBarReplaced() ? 'none' : !appearance.frameless || appearance.alwaysShowTopBar ? 'visible' : 'autoHide';
     preview.dataset.address = appearance.centeredAddressBar ? 'center' : 'left';
     preview.dataset.url = appearance.minimalUrl ? 'minimal' : 'full';
     const sidebarNames = { expanded: 'Expanded sidebar', compact: 'Compact sidebar', autoHide: 'Sidebar on hover' };
     const tabs = appearance.layout === 'top' ? 'Tabs across the top'
       : appearance.frameless && preview.dataset.sidebar === 'autoHide' && appearance.sidebarMode !== 'autoHide'
         ? `${sidebarNames[appearance.sidebarMode]} on hover in frameless mode` : sidebarNames[preview.dataset.sidebar];
-    $('layout-preview-summary').textContent = `${tabs}. ${preview.dataset.topBar === 'autoHide' ? 'Top bar on hover.' : 'Top bar visible.'}`;
+    $('layout-preview-summary').textContent = `${tabs}. ${{ none: 'Address in the sidebar.', autoHide: 'Top bar on hover.', visible: 'Top bar visible.' }[preview.dataset.topBar]}`;
     for (const group of groups) setRadioValue(group, appearance[group.dataset.field]);
     // A look counts only while the browser still shows its seed.
     const look = lookState.look && THEME_LOOKS[lookState.look]?.seed === String(appearance.theme).toLowerCase() ? lookState.look : null;
@@ -745,6 +748,7 @@ export async function mountSettings({ api, workspace, callBridge, loadAppearance
     if (changes[APPEARANCE_REV_KEY]) void refreshAppearance();
   });
 
+  watchExperiments(api, next => { experiments = next; renderAppearance(); });
   renderAppearance();
   void refreshLook();
   renderSpaces();

@@ -5,8 +5,7 @@ import { test } from 'node:test';
 import { chromium } from './ai/node_modules/playwright/index.mjs';
 
 const source = new URL('../features/ai/extension/', import.meta.url);
-const moduleText = await readFile(new URL('containers.js', source), 'utf8');
-const { validateContainers } = await import('data:text/javascript;base64,' + Buffer.from(moduleText).toString('base64'));
+const { validateContainers } = await import(new URL('containers.js', source));
 const a = { name: 'Work', color: 'Mint', id: crypto.randomUUID() };
 const b = { name: 'Home', color: 'Dusk', id: crypto.randomUUID() };
 test('distinct local UUIDs, visible names and bounded colours', () => {
@@ -24,9 +23,10 @@ test('sidebar offers explicit choices and rechecks the active native identity', 
   page.setDefaultTimeout(4000);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
-  await page.route('**/*', route => {
-    if (route.request().url().endsWith('/containers.js')) {
-      return route.fulfill({ contentType: 'text/javascript', body: moduleText });
+  await page.route('**/*', async route => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname.endsWith('.js')) {
+      return route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL('.' + pathname, source), 'utf8') });
     }
     return route.fulfill({ contentType: 'text/html', body: '<html data-tone="mint"><body><div class="sidebar"><footer id="space-dock"></footer></div></body></html>' });
   });
@@ -39,14 +39,24 @@ test('sidebar offers explicit choices and rechecks the active native identity', 
     if (document.querySelector('#tab-containers')) throw Error('Unbacked controls');
     const events = {};
     const listener = name => ({ addListener: callback => { events[name] = callback; } });
-    const state = window.state = { events, calls: [], reads: 0, identities: 0, local: {}, tab: {
+    const state = window.state = { events, calls: [], reads: 0, identities: 0,
+      local: { breezerExperiments: { tabContainers: true } }, tab: {
       tabId: 9, documentId: 'D1', containerId: '', url: 'https://example.test/account',
     } };
     const runtime = {};
     mountContainers({ windowId: 4, api: {
       runtime,
-      storage: { local: { get: async () => { state.reads++; return state.local; }, set: async obj => Object.assign(state.local, obj) },
-        onChanged: listener('storage') },
+      storage: {
+        local: {
+          get: async key => {
+            if (key === 'breezer.tab-containers.v1') state.reads++;
+            return state.local;
+          },
+          set: async obj => Object.assign(state.local, obj),
+          onChanged: listener('localStorage'),
+        },
+        onChanged: listener('storage'),
+      },
       tabs: { onActivated: listener('active'), onReplaced: listener('replace'), onUpdated: listener('update') },
       breezerPrivate: {
         getTabContainer(done) { state.identities++; done({ ...state.tab }); },

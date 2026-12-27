@@ -1,3 +1,5 @@
+import { readExperiments, watchExperiments } from './experiment-preferences.js';
+
 // Only local names and colours live here. Native SiteInstances own tab identity.
 const KEY = 'breezer.tab-containers.v1';
 const COLORS = { Tide: '#3576c4', Mint: '#168361', Rose: '#c34f71', Dusk: '#9560cc', Amber: '#b37416' };
@@ -79,6 +81,7 @@ export function mountContainers({ api, windowId }) {
   let items = [];
   let labelsCurrent = false;
   let revision = 0;
+  let enabled = false;
   let busy = false;
   let saving;
 
@@ -114,6 +117,10 @@ export function mountContainers({ api, windowId }) {
     button.removeAttribute('aria-label');
     button.style.removeProperty('--container-color');
     if (dialog.open) controls();
+    if (!enabled) {
+      button.hidden = true;
+      return;
+    }
     try {
       // Only names and colours survive a switch. Always ask native code for
       // identity, and read fresh settings on a gesture or external change.
@@ -227,5 +234,13 @@ export function mountContainers({ api, windowId }) {
     labelsCurrent = false;
     changed();
   });
-  void refresh();
+  // Off by default. Turning it off hides the button; container tabs keep their logins.
+  const setEnabled = value => {
+    if (value === enabled) return;
+    enabled = value;
+    changed();
+  };
+  let live = false;
+  watchExperiments(api, next => { live = true; setEnabled(next.tabContainers); });
+  void readExperiments(api).then(initial => { if (!live) setEnabled(initial.tabContainers); });
 }

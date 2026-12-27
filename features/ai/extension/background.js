@@ -649,6 +649,10 @@ export function installBackground(api) {
   };
   installCommands(api, toggle);
   api.action.onClicked.addListener(toggle);
+  // The sidebar's own button. The message carries its click.
+  api.runtime.onMessage.addListener((message, sender) => {
+    if (message?.type === 'toggle-assistant' && ownPage(api, { sender }) === api.runtime.getURL('workspace.html')) toggle(message.tab);
+  });
   if (!ASSISTANT_BUILD) {
     if (!api.extension?.inIncognitoContext) enable({ source: true });
     return active;

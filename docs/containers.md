@@ -4,6 +4,8 @@ This is the desktop source for `ardia-02`. The same-window path needs a rebuilt 
 
 ## Using the sidebar
 
+Tab containers are off by default. Turn them on in **Settings → Layout → Sidebar tools → Tab containers**. Turning them off hides the button. Tabs already in a container stay in it and keep their storage.
+
 Choose **Tab containers** above the space dock. Enter a name and colour, save, then choose **New blank tab**. Type an address in that tab. The button shows the active container’s name and colour. An existing container can be selected from any space in the same profile. **Regular tabs** refers to this profile’s ordinary site storage.
 
 **Open a copy** and **Move this tab** reopen the full current address in the chosen container. If the address includes a query or fragment, both actions stay disabled until you agree to include it. Changing the destination or reopening the picker resets that choice. A link can contain personal data and sign-in codes, even in its path. Use **New blank tab** to avoid transferring the address. Neither operation clones form data, opener, referrer, cookies, navigation history or the session storage namespace. Move requests a normal close only after Chromium accepts the new load. A failed load or cancelled unload may leave both tabs open. A started navigation does not guarantee a successful response.

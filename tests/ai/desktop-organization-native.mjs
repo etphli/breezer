@@ -32,7 +32,7 @@ async function open() {
   const page = await context.newPage();
   page.on('pageerror', error => console.error(error.message));
   await page.goto(origin + 'browser-setup.html');
-  assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '1.4.1');
+  assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '1.4.2');
   return page;
 }
 

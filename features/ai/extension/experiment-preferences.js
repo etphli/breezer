@@ -4,7 +4,7 @@ export const EXPERIMENTS_KEY = 'breezerExperiments';
 // Version 2 stores only the choices a person made, so later default changes reach
 // everyone who has not chosen. Version 1 records held every field and are kept as saved.
 export const EXPERIMENTS_VERSION = 2;
-const FLAGS = ['glass', 'sidebarSearch', 'newTabComposer', 'newTabRecentChats', 'newTabShortcuts', 'spaceDock', 'newTabClock'];
+const FLAGS = ['glass', 'sidebarSearch', 'newTabComposer', 'newTabRecentChats', 'newTabShortcuts', 'spaceDock', 'newTabClock', 'tabContainers'];
 
 export const PERSONALITIES = Object.freeze({
   off: { label: 'Standard', description: 'Breezer AI answers in its usual style.', instruction: '' },
@@ -44,6 +44,8 @@ export const DEFAULT_EXPERIMENTS = Object.freeze({
   spaceDock: true,
   // Still an experiment, so it starts off.
   newTabClock: false,
+  // Most people never need separate logins, so the sidebar leaves this out.
+  tabContainers: false,
   glassOpacity: 67,
   personality: 'off',
 });

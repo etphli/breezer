@@ -223,6 +223,9 @@ test('What\'s new page renders, closes its tab and opens Settings', { skip }, as
       await captureScreenshot(page.locator('#patch-141'), {
         path: `${evidence}/whats-new-141-1366-125.png`, style: '.page-index { position: static }',
       });
+      await captureScreenshot(page.locator('#patch-142'), {
+        path: `${evidence}/whats-new-142-1366-125.png`, style: '.page-index { position: static }',
+      });
     });
 
     await withPage(browser, base, { viewport: { width: 390, height: 844 } }, async (page) => {
@@ -235,6 +238,9 @@ test('What\'s new page renders, closes its tab and opens Settings', { skip }, as
       // Keep the sticky index out of a stitched section-only capture.
       await captureScreenshot(page.locator('#patch-141'), {
         path: `${evidence}/whats-new-141-narrow.png`, style: '.page-index { position: static }',
+      });
+      await captureScreenshot(page.locator('#patch-142'), {
+        path: `${evidence}/whats-new-142-narrow.png`, style: '.page-index { position: static }',
       });
       const stacked = await page.$$eval('.feature', rows => rows.map(row =>
         row.querySelector('.feature-copy').getBoundingClientRect().top >= row.querySelector('.plate').getBoundingClientRect().bottom));
