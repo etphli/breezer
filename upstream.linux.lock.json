@@ -1,0 +1,8 @@
+{
+  "repository": "https://github.com/imputnet/helium-linux.git",
+  "commit": "473c0f72d7db2e8492f0fa975b8544bc719bb027",
+  "source_sha256": {
+    "chromium-156.0.8078.47-base.tar.zst": "d086d3b8c01b6d192bb54383459979641d2fa57e7c2599b9cb1f70b96c6a10be",
+    "chromium-156.0.8078.47-linux-x64.tar.zst": "7a4026f47b473314709d1289759af5ba9c13745ae0b72650727b47429d780c0a"
+  }
+}

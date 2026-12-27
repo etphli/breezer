@@ -56,6 +56,8 @@ try {
     await settings.waitForTimeout(800);
     assert.equal(await height(), full, reason);
   };
+  // A fixed point can land on a settings row and change it.
+  const leaveSidebar = () => settings.getByRole('heading', { level: 1 }).click();
   await appearance({ alwaysShowTopBar: false });
   await stays('An unpinned top bar changes nothing.');
   await appearance({ alwaysShowTopBar: true });
@@ -111,7 +113,7 @@ try {
   await press('#sidebar-address');
   assert.equal(await evaluate('document.activeElement.id'), 'sidebar-address', 'The address field takes focus inside the sidebar.');
   await stays('Editing the address keeps the top bar away.');
-  await settings.locator('body').click({ position: { x: 420, y: 360 } });
+  await leaveSidebar();
 
   // The window controls keep a band at the top, with the page buttons in it.
   const band = await evaluate(`parseFloat(getComputedStyle(document.getElementById('sidebar')).paddingTop)`);
@@ -124,7 +126,7 @@ try {
   await press('#sidebar-extensions');
   await stays('The extensions menu keeps the top bar away.');
   assert.equal(context.pages().length, pages, 'The native menu opens instead of the extensions page.');
-  await settings.locator('body').click({ position: { x: 420, y: 360 } });
+  await leaveSidebar();
 
   // Page buttons act on the selected tab.
   await settings.evaluate(() => { location.hash = '#/settings/general'; });

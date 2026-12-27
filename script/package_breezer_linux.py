@@ -27,6 +27,8 @@ REQUIRED = {
 OPTIONAL = {'libvulkan.so.1', 'libvk_swiftshader.so', 'vk_swiftshader_icd.json',
             'snapshot_blob.bin'}
 EXECUTABLES = {'helium', 'helium_crashpad_handler', 'chrome_sandbox'}
+# Chromium adds a grammatical gender to some translations, as in fr_FEMININE.pak.
+LOCALE = r'[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*(?:_(?:FEMININE|MASCULINE|NEUTER))?\.pak'
 DESKTOP = {
     'usr/bin/breezer': LINUX / 'breezer',
     'usr/share/applications/breezer.desktop': LINUX / 'breezer.desktop',
@@ -121,7 +123,7 @@ def payload(build):
         raise ValueError('Missing or linked locales directory')
     names = REQUIRED | {name for name in OPTIONAL if os.path.lexists(build / name)}
     for path in locales.glob('*.pak'):
-        if not re.fullmatch(r'[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*\.pak', path.name):
+        if not re.fullmatch(LOCALE, path.name):
             raise ValueError(f'Unexpected locale {path.name}')
         names.add(f'locales/{path.name}')
     check_swiftshader(names)
